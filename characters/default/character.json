@@ -1,0 +1,16 @@
+{
+  "name": "Nova",
+  "model": "model.vrm",
+  "animations": {
+    "idle": "animations/idle_loop.vrma",
+    "greeting": "animations/greeting.vrma",
+    "peaceSign": "animations/peaceSign.vrma",
+    "modelPose": "animations/modelPose.vrma"
+  },
+  "voice": {
+    "engine": "gpt-sovits",
+    "refAudio": "voice_ref.wav",
+    "promptText": "",
+    "promptLang": "zh"
+  }
+}

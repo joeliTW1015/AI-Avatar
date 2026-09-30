@@ -1,0 +1,150 @@
+import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+
+const TIMEOUT_MS = 20_000
+
+function textOf(m: { message: { content: unknown } }): string {
+  const content = m.message.content
+  return Array.isArray(content)
+    ? content
+        .map((b: { type: string; text?: string }) => (b.type === 'text' ? (b.text ?? '') : ''))
+        .join('')
+    : ''
+}
+
+/** One small-model call with no tools: spawns the CLI, answers, exits. */
+export async function askOnce(system: string, prompt: string, model: string): Promise<string> {
+  const q = query({
+    prompt,
+    options: {
+      model,
+      systemPrompt: system,
+      tools: [],
+      settingSources: [],
+      persistSession: false,
+      thinking: { type: 'disabled' },
+      maxTurns: 1
+    }
+  })
+  let answer = ''
+  for await (const m of q) {
+    if (m.type === 'assistant' && !m.parent_tool_use_id) answer += textOf(m)
+    if (m.type === 'result') break
+  }
+  return answer.trim()
+}
+
+/**
+ * A warm small-model helper for latency-sensitive calls (dictation clean-up): one CLI process
+ * kept alive in streaming-input mode, restarted every `maxTurns` asks to keep its context small.
+ */
+export class WarmHelper {
+  private q: Query | null = null
+  private push: ((m: SDKUserMessage) => void) | null = null
+  private backlog: SDKUserMessage[] = []
+  private waiting: ((t: string | null) => void) | null = null
+  private turns = 0
+  /** Each turn produces an assistant frame and then a result frame; answer from the first only. */
+  private answered = false
+  private chain: Promise<unknown> = Promise.resolve()
+
+  constructor(
+    private system: () => string,
+    private model: () => string,
+    private maxTurns = 20
+  ) {}
+
+  prewarm(): void {
+    this.ensure()
+  }
+
+  close(): void {
+    this.q?.close()
+    this.q = null
+    this.push = null
+    this.backlog = []
+    this.resolve(null)
+  }
+
+  ask(prompt: string): Promise<string | null> {
+    const run = this.chain.then(() => this.askNow(prompt))
+    this.chain = run.catch(() => null)
+    return run
+  }
+
+  private resolve(t: string | null): void {
+    const w = this.waiting
+    this.waiting = null
+    w?.(t)
+  }
+
+  private ensure(): void {
+    if (this.q && this.turns < this.maxTurns) return
+    this.close()
+    this.turns = 0
+    const input: AsyncIterable<SDKUserMessage> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => {
+          const m = this.backlog.shift()
+          if (m) return Promise.resolve({ value: m, done: false })
+          return new Promise((r) => (this.push = (v) => r({ value: v, done: false })))
+        }
+      })
+    }
+    const q = query({
+      prompt: input,
+      options: {
+        model: this.model(),
+        systemPrompt: this.system(),
+        tools: [],
+        settingSources: [],
+        persistSession: false,
+        thinking: { type: 'disabled' }
+      }
+    })
+    this.q = q
+    void (async () => {
+      try {
+        for await (const m of q) {
+          if (m.type === 'assistant' && !m.parent_tool_use_id) {
+            const t = textOf(m)
+            if (t && !this.answered) {
+              this.answered = true
+              this.resolve(t)
+            }
+          } else if (m.type === 'result') {
+            if (!this.answered) this.resolve(m.subtype === 'success' ? m.result : null)
+            this.answered = false
+          }
+        }
+      } catch (err) {
+        console.error('[helper] session ended:', err)
+      } finally {
+        if (this.q === q) this.close()
+      }
+    })()
+  }
+
+  private async askNow(prompt: string): Promise<string | null> {
+    this.ensure()
+    this.turns++
+    const reply = new Promise<string | null>((resolve) => {
+      this.waiting = resolve
+      setTimeout(() => {
+        if (this.waiting !== resolve) return
+        this.resolve(null)
+        this.close() // a late answer would be mistaken for the next one
+      }, TIMEOUT_MS)
+    })
+    const msg: SDKUserMessage = {
+      type: 'user',
+      message: { role: 'user', content: prompt },
+      parent_tool_use_id: null
+    }
+    if (this.push) {
+      const p = this.push
+      this.push = null
+      p(msg)
+    } else this.backlog.push(msg)
+    return reply
+  }
+}

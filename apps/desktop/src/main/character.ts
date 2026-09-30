@@ -1,0 +1,169 @@
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { app } from 'electron'
+import type {
+  CharacterBundle,
+  CharacterConfig,
+  CharacterInfo,
+  SpokenLine,
+  VoiceCandidate
+} from '../shared/types'
+
+export interface Character {
+  id: string
+  dir: string
+  config: CharacterConfig
+  persona: string
+}
+
+const line = (speech: string, subtitle?: string): SpokenLine => ({ speech, subtitle })
+
+/** English speech with Traditional Chinese subtitles; characters can override any key. */
+const DEFAULT_LINES: Record<string, SpokenLine[]> = {
+  ack: [
+    line('On it.', '收到。'),
+    line('Let me take a look.', '我來看看。'),
+    line('Starting now.', '現在開始。')
+  ],
+  permission: [
+    line('I need your approval for this.', '這一步需要你的批准。'),
+    line('Please confirm this action.', '請確認這個操作。')
+  ],
+  interrupt: [line('Stopping now.', '已停止。'), line('Understood. Stopped.', '了解，已中斷。')],
+  'tool:Read': [line('Reading the file.', '正在讀取檔案。')],
+  'tool:Edit': [line('Making changes.', '正在修改。')],
+  'tool:Write': [line('Creating the file.', '正在建立檔案。')],
+  'tool:Bash': [line('Running a command.', '執行指令中。')],
+  'tool:Grep': [line('Searching.', '搜尋中。')],
+  'tool:Glob': [line('Scanning the project.', '掃描專案結構。')],
+  'tool:WebSearch': [line('Searching the web.', '上網查詢中。')],
+  'tool:WebFetch': [line('Reading the page.', '讀取網頁中。')],
+  'tool:Task': [line('Sending a helper.', '派出分身處理。')],
+  'tool:Agent': [line('Sending a helper.', '派出分身處理。')]
+}
+
+const DEFAULT_CONFIG: CharacterConfig = {
+  name: 'Default',
+  model: 'model.vrm',
+  animations: {},
+  voice: { engine: 'gpt-sovits', refAudio: 'voice_ref.wav', promptText: '', promptLang: 'en' },
+  lines: {}
+}
+
+export function charactersRoot(): string {
+  if (process.env.AVATAR_CHARACTERS_DIR) return resolve(process.env.AVATAR_CHARACTERS_DIR)
+  // apps/desktop -> repo root
+  return resolve(app.getAppPath(), '../../characters')
+}
+
+function characterDir(id: string): string {
+  const dir = resolve(charactersRoot(), id)
+  const r = relative(charactersRoot(), dir)
+  if (!r || r.startsWith('..') || isAbsolute(r)) throw new Error(`Invalid character id: ${id}`)
+  return dir
+}
+
+/** Accept both the old string lines and { speech, subtitle } objects. */
+function normalizeLines(raw: unknown): Record<string, SpokenLine[]> {
+  if (!raw || typeof raw !== 'object') return {}
+  const out: Record<string, SpokenLine[]> = {}
+  for (const [k, v] of Object.entries(raw)) {
+    if (!Array.isArray(v)) continue
+    out[k] = v
+      .map((x) => (typeof x === 'string' ? { speech: x } : x))
+      .filter((x): x is SpokenLine => !!x && typeof x.speech === 'string' && x.speech.trim() !== '')
+  }
+  return out
+}
+
+function readRawConfig(dir: string): Partial<CharacterConfig> {
+  const p = join(dir, 'character.json')
+  return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as Partial<CharacterConfig>) : {}
+}
+
+export function loadCharacter(id: string): Character {
+  const dir = characterDir(id)
+  const raw = readRawConfig(dir)
+  const config: CharacterConfig = {
+    ...DEFAULT_CONFIG,
+    ...raw,
+    voice: { ...DEFAULT_CONFIG.voice, ...raw.voice },
+    lines: { ...DEFAULT_LINES, ...normalizeLines(raw.lines) }
+  }
+  const personaPath = join(dir, 'persona.md')
+  const persona = existsSync(personaPath) ? readFileSync(personaPath, 'utf8') : ''
+  return { id, dir, config, persona }
+}
+
+export function listCharacters(): { id: string; name: string }[] {
+  const root = charactersRoot()
+  return readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(root, d.name, 'character.json')))
+    .map((d) => ({ id: d.name, name: loadCharacter(d.name).config.name }))
+}
+
+/** Editable view: only what the character file sets itself (defaults are not written back). */
+export function getBundle(id: string): CharacterBundle {
+  const ch = loadCharacter(id)
+  const raw = readRawConfig(ch.dir)
+  return {
+    id,
+    config: { ...ch.config, lines: { ...DEFAULT_LINES, ...normalizeLines(raw.lines) } },
+    persona: ch.persona
+  }
+}
+
+export function saveCharacter(
+  id: string,
+  data: { config?: Partial<CharacterConfig>; persona?: string }
+): void {
+  const dir = characterDir(id)
+  if (data.config) {
+    const raw = readRawConfig(dir)
+    const next = { ...raw, ...data.config, voice: { ...raw.voice, ...data.config.voice } }
+    writeFileSync(join(dir, 'character.json'), JSON.stringify(next, null, 2) + '\n')
+  }
+  if (data.persona !== undefined) writeFileSync(join(dir, 'persona.md'), data.persona)
+}
+
+export function listVoiceCandidates(id: string): VoiceCandidate[] {
+  const p = join(characterDir(id), 'voice', 'candidates', 'candidates.json')
+  return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as VoiceCandidate[]) : []
+}
+
+/** Make an extracted candidate the reference clip, with its transcript as the prompt text. */
+export function useVoiceCandidate(id: string, file: string): void {
+  const dir = characterDir(id)
+  const cand = listVoiceCandidates(id).find((c) => c.file === file)
+  if (!cand) throw new Error(`Unknown candidate: ${file}`)
+  copyFileSync(join(dir, cand.file), join(dir, 'voice_ref.wav'))
+  saveCharacter(id, {
+    config: {
+      voice: {
+        ...readRawConfig(dir).voice,
+        refAudio: 'voice_ref.wav',
+        promptText: cand.text
+      } as CharacterConfig['voice']
+    }
+  })
+}
+
+/** avatar:// URLs for the renderer; assets may live in a sibling character (e.g. ../default). */
+export function characterInfo(ch: Character): CharacterInfo {
+  const root = charactersRoot()
+  const toUrl = (p: string): string =>
+    `avatar://assets/${relative(root, resolve(ch.dir, p)).split(/[\\/]/).map(encodeURIComponent).join('/')}`
+  return {
+    name: ch.config.name,
+    modelUrl: toUrl(ch.config.model),
+    animations: Object.fromEntries(
+      Object.entries(ch.config.animations).map(([k, v]) => [k, toUrl(v)])
+    )
+  }
+}
+
+export function pickLine(ch: Character, key: string): SpokenLine | null {
+  const lines = ch.config.lines[key]
+  if (!lines?.length) return null
+  return lines[Math.floor(Math.random() * lines.length)]
+}

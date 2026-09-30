@@ -1,0 +1,114 @@
+{
+  "name": "Chloe",
+  "model": "model.vrm",
+  "animations": {
+    "idle": "../default/animations/idle_loop.vrma",
+    "greeting": "../default/animations/greeting.vrma",
+    "peaceSign": "../default/animations/peaceSign.vrma",
+    "modelPose": "../default/animations/modelPose.vrma"
+  },
+  "voice": {
+    "engine": "gpt-sovits",
+    "refAudio": "voice_ref.wav",
+    "promptText": "I'm glad to see you again. I'm impatient to find out what will happen next in your story.",
+    "promptLang": "en",
+    "sovitsWeights": "voice/models/sovits.pth",
+    "gptWeights": "voice/models/gpt.ckpt"
+  },
+  "lines": {
+    "ack": [
+      {
+        "speech": "Of course. I'll take a look.",
+        "subtitle": "當然，我來看看。"
+      },
+      {
+        "speech": "Understood. Starting now.",
+        "subtitle": "了解，現在開始。"
+      },
+      {
+        "speech": "Alright. Leave it to me.",
+        "subtitle": "好的，交給我。"
+      }
+    ],
+    "permission": [
+      {
+        "speech": "I need your approval for this step.",
+        "subtitle": "這一步需要你的批准。"
+      },
+      {
+        "speech": "Could you confirm this action, please?",
+        "subtitle": "請確認這個操作。"
+      }
+    ],
+    "interrupt": [
+      {
+        "speech": "Stopping now.",
+        "subtitle": "已停止。"
+      },
+      {
+        "speech": "Understood. I've stopped.",
+        "subtitle": "了解，我停下來了。"
+      }
+    ],
+    "tool:Read": [
+      {
+        "speech": "Reading the file.",
+        "subtitle": "正在讀取檔案。"
+      }
+    ],
+    "tool:Edit": [
+      {
+        "speech": "Making the changes.",
+        "subtitle": "正在修改。"
+      }
+    ],
+    "tool:Write": [
+      {
+        "speech": "Creating the file.",
+        "subtitle": "正在建立檔案。"
+      }
+    ],
+    "tool:Bash": [
+      {
+        "speech": "Running a command.",
+        "subtitle": "執行指令中。"
+      }
+    ],
+    "tool:Grep": [
+      {
+        "speech": "Searching.",
+        "subtitle": "搜尋中。"
+      }
+    ],
+    "tool:Glob": [
+      {
+        "speech": "Scanning the project.",
+        "subtitle": "掃描專案結構。"
+      }
+    ],
+    "tool:WebSearch": [
+      {
+        "speech": "Searching the web.",
+        "subtitle": "上網查詢中。"
+      }
+    ],
+    "tool:WebFetch": [
+      {
+        "speech": "Reading the page.",
+        "subtitle": "讀取網頁中。"
+      }
+    ],
+    "tool:Task": [
+      {
+        "speech": "Sending a helper.",
+        "subtitle": "派出分身處理。"
+      }
+    ],
+    "tool:Agent": [
+      {
+        "speech": "Sending a helper.",
+        "subtitle": "派出分身處理。"
+      }
+    ]
+  }
+}

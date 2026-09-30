@@ -1,0 +1,75 @@
+---
+name: avatar-app-verify
+description: Launch and drive the AI Avatar Electron app headlessly with Playwright to verify a change end to end — take cropped screenshots, send prompts to Claude, approve/deny the permission dial, open panels (Sessions, Git, Extensions, Settings), check narration events, dictation, camera and expressions. Use this whenever you have changed anything under apps/desktop and need to see it working, whenever the user asks to test/check/screenshot the app, or before reporting a UI or IPC feature as done — even if they only say "確認一下" or "跑跑看".
+---
+
+# Verify the AI Avatar app
+
+The app can't be seen through the built-in browser (no WebGL there, and it's Electron). Use the bundled
+driver instead: it launches the built app, runs a list of steps, and prints only what matters
+(avatar speech events, errors, eval results, screenshot paths).
+
+## 1. Build, then drive
+
+```bash
+cd apps/desktop && npm run typecheck && npm run lint && npx electron-vite build
+node .claude/skills/avatar-app-verify/scripts/drive.mjs '<steps JSON>'
+```
+
+The driver runs `out/` (the build), not the dev server — always rebuild after edits.
+Screenshots land in `$SHOTS` (default `/tmp/ai-avatar-shots`).
+
+## 2. Step reference
+
+Each step is an object; keys run in this order: `wait`, `type`, `key`, `click`, `waitFor`,
+`approveUntilResult`/`denyUntilResult`, `dictateFile`, `eval`, `shot`.
+
+| key | meaning |
+|---|---|
+| `wait: ms` | sleep (start with ~8000 so the model and CLI are ready) |
+| `type: "text"` | fill the input and press Enter (sends to Claude) |
+| `key: "Control+g"` | keypress (`Control+o` Sessions, `Control+g` Git, `Control+e` Extensions, `Control+Comma` Settings, `Control+m` mic, `Escape`) |
+| `click: "selector"` | Playwright selector, e.g. `button:has-text(\"Generate message\")` |
+| `waitFor: "selector"`, `timeout` | e.g. `.entry-result` = the turn finished |
+| `approveUntilResult` / `denyUntilResult` | answer every permission dial until the turn ends |
+| `dictateFile: "/path.wav"` | run the dictation pipeline (STT + polish) on a file |
+| `eval: "js"` | evaluate in the renderer; `window.api.*` and `window.__viewer` are available |
+| `shot: "name"`, `crop: [x0,y0,x1,y1]`, `scale` | screenshot; crop is fractions of the window |
+
+**Save tokens with crops.** A full screenshot costs far more than a crop. Crop to the region you are checking:
+- stage (character + HUD): `[0,0,0.6,1]`
+- log panel: `[0.6,0,1,1]`
+- input bar: `[0.6,0.85,1,1]`
+- top HUD (nav + objective): `[0,0,0.6,0.2]`
+- bottom HUD (status + meters): `[0,0.85,0.6,1]`
+
+Prefer `eval` over screenshots when a value answers the question (e.g. read `.entry-text` text, a store value, `window.api.getSettings()`).
+
+## 3. Recipes
+
+```bash
+D=.claude/skills/avatar-app-verify/scripts/drive.mjs
+# A full turn with narration (prints AVATAR say … | subtitle, audio:N bytes when TTS is up)
+node $D '[{"wait":8000},{"type":"用一句話介紹這個專案"},{"waitFor":".entry-result"},{"wait":4000,"shot":"turn","crop":[0,0,0.6,1]}]'
+# Permission flow
+node $D '[{"wait":8000},{"type":"在 /tmp/x 建立 a.txt"},{"denyUntilResult":true},{"eval":"[...document.querySelectorAll(\".entry-text\")].map(e=>e.innerText).join(\" / \")"}]'
+# Panels
+node $D '[{"wait":8000},{"key":"Control+g"},{"wait":2000,"shot":"git","crop":[0,0,0.35,1]}]'
+# Camera: dblclick on the canvas resets framing; window.__viewer.camera / .controls for exact checks
+# Expressions: use chloe-avatar-pipeline's face_grid.sh
+```
+
+Useful `window.api` calls: `getSettings/updateSettings`, `getCapabilities` (models, slash commands), `getLimits`,
+`listSessions`, `listMcp`, `listSkills`, `gitStatus`, `previewVoice()`, `transcribe(buffer)`.
+Debug hook: `window.__viewer.setExpressionOverride(name, weight|null)`, `.head`, `.idle`, `.camera`, `.controls`.
+
+Git tests: never commit in this repo — make a throwaway repo with a bare remote under the scratchpad and set `AVATAR_CWD` to it.
+Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=/path/48k_mono.wav%noloop"`; record longer than the clip.
+
+## 4. Environment quirks
+
+- The window manager tiles windows (Pop!_OS): the window ends up ~1271×1356 CSS px at DPR 1.5 regardless of `setBounds`. Crops are fractions, so they still work.
+- Services are optional: without TTS (9880) the avatar mimes speech with subtitles; without STT (9881) dictation reports that `npm run stt` is needed. Start them with `npm run voice` when testing audio.
+- Tests write `~/.config/ai-avatar/settings.json`. Delete it afterwards (`rm -f ~/.config/ai-avatar/settings.json`) unless the user wants the change kept.
+- Stop any TTS/STT servers you started: `kill $(ss -ltnp | grep -E ':988[01] ' | grep -oP 'pid=\K[0-9]+')`.
+- Each launch spawns a Claude Code session in `AVATAR_CWD`, which appears in the user's session list; prompts cost real usage, so keep test prompts short.

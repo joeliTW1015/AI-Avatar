@@ -1,0 +1,13 @@
+node_modules/
+out/
+dist/
+*.log
+.eslintcache
+services/tts/GPT-SoVITS/
+# personal voice samples
+characters/*/voice_ref.wav
+# extracted voice data (personal use only)
+characters/*/voice/
+# ripped game assets (personal use only)
+characters/*/source/
+characters/chloe/model.vrm

@@ -1,0 +1,14 @@
+{
+  "name": "ai-avatar-workspace",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix apps/desktop run dev",
+    "build": "npm --prefix apps/desktop run build",
+    "typecheck": "npm --prefix apps/desktop run typecheck",
+    "tts:install": "services/tts/install.sh",
+    "tts": "services/tts/start.sh",
+    "stt": "services/stt/start.sh",
+    "voice": "services/tts/start.sh & services/stt/start.sh; wait",
+    "avatar:convert": "services/avatar/convert-xps.sh"
+  }
+}

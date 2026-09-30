@@ -1,0 +1,92 @@
+import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { AttachmentSummary, ClaudeEvent, TodoItem } from '../../shared/types'
+
+export const MAX_TOOL_RESULT_CHARS = 20_000
+
+export function stringifyToolResult(content: unknown): string {
+  if (content == null) return ''
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map((c) =>
+        c && typeof c === 'object' && 'text' in c
+          ? String((c as { text: unknown }).text)
+          : `[${(c as { type?: string })?.type ?? 'block'}]`
+      )
+      .join('\n')
+  }
+  return JSON.stringify(content)
+}
+
+type Block = { type: string; [k: string]: unknown }
+
+/** Transcript noise Claude Code stores as user turns: command echoes, reminders, caveats. */
+function isMetaText(text: string): boolean {
+  const t = text.trimStart()
+  return (
+    t.startsWith('<command-') ||
+    t.startsWith('<local-command') ||
+    t.startsWith('<system-reminder>') ||
+    t.startsWith('Caveat: The messages below')
+  )
+}
+
+/** Turn a stored transcript into the same events a live session emits, for the log panel. */
+export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
+  const out: ClaudeEvent[] = []
+  for (const m of messages) {
+    const msg = m.message as { content?: unknown } | undefined
+    const content = msg?.content
+    if (m.type === 'user') {
+      if (typeof content === 'string') {
+        if (!isMetaText(content)) out.push({ t: 'user', text: content })
+        continue
+      }
+      if (!Array.isArray(content)) continue
+      const texts: string[] = []
+      const attachments: AttachmentSummary[] = []
+      for (const b of content as Block[]) {
+        if (b.type === 'tool_result') {
+          out.push({
+            t: 'tool-result',
+            toolUseId: String(b.tool_use_id),
+            content: stringifyToolResult(b.content).slice(0, MAX_TOOL_RESULT_CHARS),
+            isError: !!b.is_error
+          })
+        } else if (b.type === 'text' && typeof b.text === 'string' && !isMetaText(b.text)) {
+          texts.push(b.text)
+        } else if (b.type === 'image') {
+          attachments.push({ kind: 'image', name: 'image' })
+        } else if (b.type === 'document') {
+          attachments.push({ kind: 'pdf', name: 'document.pdf' })
+        }
+      }
+      if (texts.length || attachments.length) {
+        out.push({
+          t: 'user',
+          text: texts.join('\n'),
+          attachments: attachments.length ? attachments : undefined
+        })
+      }
+    } else if (m.type === 'assistant' && Array.isArray(content)) {
+      ;(content as Block[]).forEach((b, i) => {
+        if (b.type === 'text' && typeof b.text === 'string' && !m.parent_tool_use_id) {
+          out.push({ t: 'text', blockKey: `${m.uuid}:${i}`, text: b.text })
+        } else if (b.type === 'tool_use') {
+          const input = (b.input ?? {}) as Record<string, unknown>
+          out.push({
+            t: 'tool-use',
+            id: String(b.id),
+            name: String(b.name),
+            input,
+            parentId: m.parent_tool_use_id
+          })
+          if (b.name === 'TodoWrite' && Array.isArray(input.todos)) {
+            out.push({ t: 'todos', todos: input.todos as TodoItem[] })
+          }
+        }
+      })
+    }
+  }
+  return out
+}

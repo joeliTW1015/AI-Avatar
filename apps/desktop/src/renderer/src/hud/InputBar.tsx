@@ -1,0 +1,265 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Attachment, CommandInfo } from '../../../shared/types'
+import { useStore } from '../store/store'
+import { CommandPalette } from './CommandPalette'
+import { filterCommands } from './commands'
+import { MicButton } from './MicButton'
+
+const MAX_PASTED_IMAGE = 5 * 1024 * 1024
+/** Stable fallback: a fresh [] in a store selector would re-render forever. */
+const NO_PINS: string[] = []
+
+function readBlobAsAttachment(file: File): Promise<Attachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const url = String(reader.result)
+      resolve({
+        kind: 'image',
+        name: file.name || `pasted-${Date.now()}.png`,
+        size: file.size,
+        mediaType: file.type,
+        data: url.slice(url.indexOf(',') + 1)
+      })
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+export function InputBar(): React.JSX.Element {
+  const [text, setText] = useState('')
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [active, setActive] = useState(0)
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const busy = useStore((s) => s.busy)
+  const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
+  const commands = useStore((s) => s.commands)
+  const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
+  const ref = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
+
+  // The palette follows a leading "/word" until a space is typed or it is dismissed.
+  const slash = /^\/(\S*)$/.exec(text)
+  const paletteOpen = !!slash && dismissed !== text
+  const items = paletteOpen ? filterCommands(commands, slash![1], pinned) : []
+  const activeIndex = Math.min(active, Math.max(0, items.length - 1))
+
+  const submit = (value: string, files: Attachment[]): void => {
+    const t = value.trim()
+    if (!t && !files.length) return
+    setText('')
+    setAttachments([])
+    setActive(0)
+    void window.api.send(t, files.length ? files : undefined)
+  }
+
+  // Commands whose arguments are all optional run immediately; required ones wait for input.
+  const needsArgs = (c: CommandInfo): boolean => {
+    const hint = c.argumentHint.trim()
+    return !!hint && !hint.startsWith('[') && !/optional/i.test(hint)
+  }
+
+  const pick = (c: CommandInfo): void => {
+    if (needsArgs(c)) {
+      setText(`/${c.name} `)
+      ref.current?.focus()
+    } else {
+      submit(`/${c.name}`, attachments)
+    }
+  }
+
+  const togglePin = (name: string): void => {
+    const next = pinned.includes(name) ? pinned.filter((n) => n !== name) : [...pinned, name]
+    void window.api.updateSettings({ ui: { pinnedCommands: next } })
+  }
+
+  const addFiles = async (files: File[]): Promise<void> => {
+    const loaded: Attachment[] = []
+    for (const f of files) {
+      const path = window.api.getPathForFile(f)
+      if (path) loaded.push(await window.api.readAttachment(path))
+      else if (f.type.startsWith('image/') && f.size <= MAX_PASTED_IMAGE)
+        loaded.push(await readBlobAsAttachment(f))
+    }
+    if (loaded.length) setAttachments((a) => [...a, ...loaded])
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (paletteOpen && items.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const d = e.key === 'ArrowDown' ? 1 : -1
+        setActive((activeIndex + d + items.length) % items.length)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        e.preventDefault()
+        pick(items[activeIndex])
+        return
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        setText(`/${items[activeIndex].name} `)
+        return
+      }
+    }
+    if (paletteOpen && e.key === 'Escape') {
+      e.preventDefault()
+      e.nativeEvent.stopPropagation() // don't also interrupt Claude
+      setDismissed(text)
+      return
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      submit(text, attachments)
+    }
+  }
+
+  const canSend = !!text.trim() || attachments.length > 0
+  const pinnedCommands = pinned.map(
+    (name) => commands.find((c) => c.name === name) ?? { name, description: '', argumentHint: '' }
+  )
+
+  return (
+    <div
+      className="input-bar"
+      data-dragging={dragging ? '1' : '0'}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          setDragging(true)
+        }
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        void addFiles([...e.dataTransfer.files])
+      }}
+    >
+      {pinnedCommands.length > 0 && (
+        <div className="quick-commands" aria-label="快捷指令">
+          {pinnedCommands.map((c) => (
+            <button
+              key={c.name}
+              className="quick-command"
+              title={c.description || `/${c.name}`}
+              disabled={busy}
+              onClick={() => submit(`/${c.name}`, attachments)}
+            >
+              /{c.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {attachments.length > 0 && (
+        <div className="attachments">
+          {attachments.map((a, i) => (
+            <div className="attachment" key={`${a.name}-${i}`} data-kind={a.kind}>
+              {a.kind === 'image' && a.data ? (
+                <img src={`data:${a.mediaType};base64,${a.data}`} alt="" />
+              ) : (
+                <span className="attachment-kind">{a.kind === 'pdf' ? 'PDF' : 'FILE'}</span>
+              )}
+              <span className="attachment-name" title={a.path ?? a.name}>
+                {a.name}
+              </span>
+              <button
+                className="attachment-remove"
+                aria-label={`移除 ${a.name}`}
+                onClick={() => setAttachments((list) => list.filter((_, j) => j !== i))}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="input-shell">
+        {paletteOpen && (
+          <CommandPalette
+            items={items}
+            active={activeIndex}
+            pinned={pinned}
+            onPick={pick}
+            onHover={setActive}
+            onTogglePin={togglePin}
+          />
+        )}
+        <div className="input-tools">
+          <button
+            className="tool-btn"
+            title="斜線指令"
+            onClick={() => {
+              setText('/')
+              setDismissed(null)
+              ref.current?.focus()
+            }}
+          >
+            /
+          </button>
+          <button
+            className="tool-btn"
+            title="附加檔案或圖片（也可拖放、貼上）"
+            onClick={async () => {
+              const picked = await window.api.pickAttachments()
+              if (picked.length) setAttachments((a) => [...a, ...picked])
+            }}
+          >
+            +
+          </button>
+          <MicButton
+            onText={(t) => {
+              const next = text.trim() ? `${text.trimEnd()} ${t}` : t
+              if (autoSend) submit(next, attachments)
+              else {
+                setText(next)
+                ref.current?.focus()
+              }
+            }}
+          />
+        </div>
+        <textarea
+          ref={ref}
+          rows={1}
+          value={text}
+          autoFocus
+          placeholder={busy ? '工作中，可以先輸入下一個指令' : '要 Claude 做什麼？輸入 / 叫出指令'}
+          onChange={(e) => {
+            setText(e.target.value)
+            setActive(0)
+          }}
+          onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            const files = [...e.clipboardData.files]
+            if (files.length) {
+              e.preventDefault()
+              void addFiles(files)
+            }
+          }}
+        />
+        {busy && !canSend ? (
+          <button className="send" data-kind="stop" onClick={() => window.api.interrupt()}>
+            Stop
+          </button>
+        ) : (
+          <button className="send" onClick={() => submit(text, attachments)} disabled={!canSend}>
+            Send
+          </button>
+        )}
+      </div>
+      <div className="input-hint">
+        <span className="label">Enter 送出 · / 指令 · Ctrl+M 語音 · 拖放或貼上附件</span>
+        <span className="label">Esc 中斷</span>
+      </div>
+    </div>
+  )
+}

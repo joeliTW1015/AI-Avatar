@@ -1,0 +1,34 @@
+/** One-line description of a tool call for cards and the permission dial. */
+export function toolSummary(name: string, input: Record<string, unknown>): string {
+  const s = (k: string): string => (typeof input[k] === 'string' ? (input[k] as string) : '')
+  switch (name) {
+    case 'Bash':
+      return s('command')
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+      return s('file_path')
+    case 'NotebookEdit':
+      return s('notebook_path')
+    case 'Grep':
+      return `${s('pattern')}${s('path') ? `  in ${s('path')}` : ''}`
+    case 'Glob':
+      return s('pattern')
+    case 'WebFetch':
+      return s('url')
+    case 'WebSearch':
+      return s('query')
+    case 'Task':
+    case 'Agent':
+      return s('description')
+    case 'TodoWrite':
+      return Array.isArray(input.todos) ? `${input.todos.length} 項目標` : ''
+    case 'ExitPlanMode':
+      return '計畫已完成，等待核准'
+    default: {
+      const first = Object.values(input).find((v) => typeof v === 'string')
+      return typeof first === 'string' ? first : ''
+    }
+  }
+}

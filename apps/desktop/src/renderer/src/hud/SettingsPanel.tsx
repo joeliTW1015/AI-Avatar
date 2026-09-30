@@ -1,0 +1,701 @@
+import { useEffect, useRef, useState } from 'react'
+import type {
+  AppSettings,
+  CharacterBundle,
+  Lang,
+  PermissionMode,
+  SettingsPatch,
+  SpokenLine,
+  VoiceCandidate
+} from '../../../shared/types'
+import { restartSession, useStore } from '../store/store'
+
+type Tab = 'character' | 'voice' | 'narrator' | 'claude'
+
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: 'character', label: 'Character', hint: '角色、個性、聲線' },
+  { id: 'voice', label: 'Voice', hint: '語音與字幕' },
+  { id: 'narrator', label: 'Narrator', hint: '旁白與 prompt' },
+  { id: 'claude', label: 'Claude Code', hint: '模型與附加 prompt' }
+]
+
+const LANGS: { value: Lang; label: string }[] = [
+  { value: 'en', label: '英文' },
+  { value: 'zh', label: '中文' },
+  { value: 'ja', label: '日文' }
+]
+
+const MODELS = ['claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5-5', 'claude-fable-5-1']
+
+const PLACEHOLDERS: [string, string][] = [
+  ['{{name}}', '角色名字'],
+  ['{{persona}}', '角色個性（persona.md）'],
+  ['{{speechLang}}', '說話語言'],
+  ['{{maxSpeech}}', '語音長度上限'],
+  ['{{subtitleRule}}', '字幕翻譯規則（不需要字幕時自動改寫）'],
+  ['{{format}}', '輸出 JSON 格式（依字幕設定自動產生）']
+]
+
+const LINE_KEYS: [string, string][] = [
+  ['ack', '收到指令'],
+  ['permission', '請求權限'],
+  ['interrupt', '被中斷'],
+  ['tool:Read', '讀檔'],
+  ['tool:Edit', '修改檔案'],
+  ['tool:Write', '建立檔案'],
+  ['tool:Bash', '執行指令'],
+  ['tool:Grep', '搜尋內容'],
+  ['tool:Glob', '搜尋檔案'],
+  ['tool:WebSearch', '網路搜尋'],
+  ['tool:WebFetch', '讀取網頁'],
+  ['tool:Agent', '派出子代理']
+]
+
+/* ---------- small form primitives ---------- */
+
+function Field(props: {
+  label: string
+  hint?: string
+  children: React.ReactNode
+  wide?: boolean
+}): React.JSX.Element {
+  return (
+    <label className={`field${props.wide ? ' field-wide' : ''}`}>
+      <span className="field-label">{props.label}</span>
+      {props.children}
+      {props.hint && <span className="field-hint">{props.hint}</span>}
+    </label>
+  )
+}
+
+function Toggle(props: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  label: string
+}): React.JSX.Element {
+  return (
+    <label className="toggle">
+      <input
+        type="checkbox"
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+      <span className="toggle-track" aria-hidden="true" />
+      <span>{props.label}</span>
+    </label>
+  )
+}
+
+function Segmented<T extends string>(props: {
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  label: string
+}): React.JSX.Element {
+  return (
+    <div className="modes" role="group" aria-label={props.label}>
+      {props.options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={props.value === o.value}
+          onClick={() => props.onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- panel ---------- */
+
+export function SettingsPanel(): React.JSX.Element | null {
+  const open = useStore((s) => s.settingsOpen)
+  const settings = useStore((s) => s.settings)
+  if (!open || !settings) return null
+  return <SettingsDialog initial={settings} />
+}
+
+function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Element {
+  const [tab, setTab] = useState<Tab>('character')
+  // Local draft keeps typing responsive; changes are saved (debounced) as patches.
+  const [draft, setDraft] = useState<AppSettings>(initial)
+  const pending = useRef<SettingsPatch>({})
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const close = (): void => useStore.getState().setSettingsOpen(false)
+
+  const flush = (): void => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const patch = pending.current
+    pending.current = {}
+    if (Object.keys(patch).length) void window.api.updateSettings(patch)
+  }
+
+  function set<K extends keyof AppSettings>(
+    section: K,
+    value: Partial<AppSettings[K]> | AppSettings[K]
+  ): void {
+    setDraft((d) => ({
+      ...d,
+      [section]: typeof value === 'object' ? { ...(d[section] as object), ...value } : value
+    }))
+    const prev = pending.current[section]
+    pending.current = {
+      ...pending.current,
+      [section]: typeof value === 'object' ? { ...(prev as object), ...value } : value
+    }
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(flush, 400)
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      flush()
+    }
+  }, [])
+
+  return (
+    <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="設定">
+      <div className="settings">
+        <header className="settings-head">
+          <div>
+            <div className="label settings-eyebrow">System configuration</div>
+            <h1 className="settings-title">設定</h1>
+          </div>
+          <button className="settings-close" onClick={close} aria-label="關閉設定">
+            <span className="label">Close · Esc</span>
+          </button>
+        </header>
+        <nav className="settings-nav" aria-label="設定分類">
+          {TABS.map((t) => (
+            <button key={t.id} aria-current={tab === t.id} onClick={() => setTab(t.id)}>
+              <span className="settings-nav-label">{t.label}</span>
+              <span className="settings-nav-hint">{t.hint}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-body">
+          {tab === 'character' && <CharacterTab settings={draft} set={set} />}
+          {tab === 'voice' && <VoiceTab settings={draft} set={set} />}
+          {tab === 'narrator' && <NarratorTab settings={draft} set={set} />}
+          {tab === 'claude' && <ClaudeTab settings={draft} set={set} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface TabProps {
+  settings: AppSettings
+  set: <K extends keyof AppSettings>(
+    section: K,
+    value: Partial<AppSettings[K]> | AppSettings[K]
+  ) => void
+}
+
+/* ---------- character ---------- */
+
+function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
+  const [list, setList] = useState<{ id: string; name: string }[]>([])
+  const [id, setId] = useState(settings.character)
+  const [bundle, setBundle] = useState<CharacterBundle | null>(null)
+  const [candidates, setCandidates] = useState<VoiceCandidate[]>([])
+  const [dirty, setDirty] = useState(false)
+  const [status, setStatus] = useState('')
+
+  useEffect(() => {
+    void window.api.listCharacters().then(setList)
+  }, [])
+
+  const reload = (target: string): void => {
+    void window.api.getCharacterBundle(target).then((b) => {
+      setBundle(b)
+      setDirty(false)
+    })
+    void window.api.listVoiceCandidates(target).then(setCandidates)
+  }
+  useEffect(() => reload(id), [id])
+
+  if (!bundle) return <div className="label">Loading…</div>
+  const c = bundle.config
+  const edit = (patch: Partial<CharacterBundle>): void => {
+    setBundle({ ...bundle, ...patch })
+    setDirty(true)
+  }
+  const editVoice = (patch: Partial<typeof c.voice>): void =>
+    edit({ config: { ...c, voice: { ...c.voice, ...patch } } })
+  const editLines = (key: string, lines: SpokenLine[]): void =>
+    edit({ config: { ...c, lines: { ...c.lines, [key]: lines } } })
+
+  const save = async (): Promise<void> => {
+    await window.api.saveCharacter(id, { config: bundle.config, persona: bundle.persona })
+    setDirty(false)
+    setStatus('已儲存')
+  }
+  const active = settings.character === id
+
+  return (
+    <div className="settings-section">
+      <div className="settings-row">
+        <Field label="角色">
+          <select value={id} onChange={(e) => setId(e.target.value)}>
+            {list.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}（{x.id}）
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="settings-actions">
+          {active ? (
+            <span className="badge">目前使用中</span>
+          ) : (
+            <button className="btn" onClick={() => set('character', id)}>
+              切換成這個角色
+            </button>
+          )}
+          <button className="btn btn-primary" disabled={!dirty} onClick={save}>
+            儲存角色
+          </button>
+          {status && !dirty && <span className="field-hint">{status}</span>}
+        </div>
+      </div>
+
+      <Field label="名字">
+        <input value={c.name} onChange={(e) => edit({ config: { ...c, name: e.target.value } })} />
+      </Field>
+      <Field label="個性" hint="寫進旁白 prompt 的 {{persona}}。存在角色資料夾的 persona.md。" wide>
+        <textarea
+          rows={6}
+          value={bundle.persona}
+          onChange={(e) => edit({ persona: e.target.value })}
+        />
+      </Field>
+
+      <h2 className="settings-h2">Voice reference</h2>
+      <div className="settings-grid">
+        <Field label="參考音檔" hint="相對於角色資料夾，3–10 秒">
+          <input
+            value={c.voice.refAudio}
+            onChange={(e) => editVoice({ refAudio: e.target.value })}
+          />
+        </Field>
+        <Field label="參考音語言">
+          <select
+            value={c.voice.promptLang}
+            onChange={(e) => editVoice({ promptLang: e.target.value as Lang })}
+          >
+            {LANGS.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <Field label="參考音逐字稿" hint="必須和參考音內容完全一致" wide>
+        <input
+          value={c.voice.promptText}
+          onChange={(e) => editVoice({ promptText: e.target.value })}
+        />
+      </Field>
+      {candidates.length > 0 && (
+        <div className="candidates">
+          <span className="field-label">擷取出的候選參考音</span>
+          {candidates.map((cand) => {
+            const current = cand.text === c.voice.promptText
+            return (
+              <div className="candidate" key={cand.file} data-current={current ? '1' : '0'}>
+                <span className="candidate-meta">
+                  {cand.seconds}s · sim {cand.sim.toFixed(2)}
+                </span>
+                <span className="candidate-text">{cand.text}</span>
+                {current ? (
+                  <span className="badge">使用中</span>
+                ) : (
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      await window.api.useVoiceCandidate(id, cand.file)
+                      reload(id)
+                    }}
+                  >
+                    使用
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {active && (
+        <button className="btn" onClick={() => void window.api.previewVoice()}>
+          試聽目前聲線
+        </button>
+      )}
+
+      <h2 className="settings-h2">Canned lines</h2>
+      <p className="field-hint">
+        不經過 AI、立即播放的短句。每個時機可放多句，隨機挑一句。「字幕」留空時直接顯示語音文字。
+      </p>
+      {LINE_KEYS.map(([key, label]) => (
+        <LinesEditor
+          key={key}
+          label={label}
+          lines={c.lines[key] ?? []}
+          onChange={(l) => editLines(key, l)}
+        />
+      ))}
+    </div>
+  )
+}
+
+function LinesEditor(props: {
+  label: string
+  lines: SpokenLine[]
+  onChange: (lines: SpokenLine[]) => void
+}): React.JSX.Element {
+  const update = (i: number, patch: Partial<SpokenLine>): void =>
+    props.onChange(props.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  return (
+    <div className="lines">
+      <span className="field-label">{props.label}</span>
+      {props.lines.map((l, i) => (
+        <div className="line-row" key={i}>
+          <input
+            placeholder="語音"
+            value={l.speech}
+            onChange={(e) => update(i, { speech: e.target.value })}
+          />
+          <input
+            placeholder="字幕"
+            value={l.subtitle ?? ''}
+            onChange={(e) => update(i, { subtitle: e.target.value || undefined })}
+          />
+          <button
+            className="btn btn-quiet"
+            aria-label="刪除這句"
+            onClick={() => props.onChange(props.lines.filter((_, j) => j !== i))}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        className="btn btn-quiet"
+        onClick={() => props.onChange([...props.lines, { speech: '' }])}
+      >
+        ＋ 新增一句
+      </button>
+    </div>
+  )
+}
+
+/* ---------- voice ---------- */
+
+function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
+  const v = settings.voice
+  const tts = useStore((s) => s.tts)
+  return (
+    <div className="settings-section">
+      <Toggle
+        checked={v.enabled}
+        onChange={(enabled) => set('voice', { enabled })}
+        label="播放語音（關閉時只顯示字幕）"
+      />
+      <div className="settings-grid">
+        <Field label="說話語言">
+          <Segmented
+            label="說話語言"
+            value={v.speechLang}
+            options={LANGS}
+            onChange={(speechLang) => set('voice', { speechLang })}
+          />
+        </Field>
+        <Field label="字幕語言">
+          <Segmented
+            label="字幕語言"
+            value={v.subtitleLang}
+            options={[...LANGS, { value: 'off' as const, label: '關閉' }]}
+            onChange={(subtitleLang) => set('voice', { subtitleLang })}
+          />
+        </Field>
+        <Field label="字幕內容">
+          <Segmented
+            label="字幕內容"
+            value={v.subtitleMode}
+            options={[
+              { value: 'translated', label: '只顯示翻譯' },
+              { value: 'both', label: '翻譯＋原文' }
+            ]}
+            onChange={(subtitleMode) => set('voice', { subtitleMode })}
+          />
+        </Field>
+      </div>
+      <div className="settings-grid">
+        <Field label={`語速 ${v.speedFactor.toFixed(2)}×`}>
+          <input
+            type="range"
+            min={0.6}
+            max={1.5}
+            step={0.05}
+            value={v.speedFactor}
+            onChange={(e) => set('voice', { speedFactor: Number(e.target.value) })}
+          />
+        </Field>
+        <Field label={`音量 ${Math.round(v.volume * 100)}%`}>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={v.volume}
+            onChange={(e) => set('voice', { volume: Number(e.target.value) })}
+          />
+        </Field>
+      </div>
+      <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
+        <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
+      </Field>
+      <button className="btn" onClick={() => void window.api.previewVoice()}>
+        試聽
+      </button>
+
+      <h2 className="settings-h2">Dictation</h2>
+      <Toggle
+        checked={settings.dictation.enabled}
+        onChange={(enabled) => set('dictation', { enabled })}
+        label="語音輸入（輸入框的麥克風鈕，Ctrl+M）"
+      />
+      <div className="settings-grid">
+        <Field label="辨識語言">
+          <Segmented
+            label="辨識語言"
+            value={settings.dictation.language}
+            options={[
+              { value: 'auto', label: '自動' },
+              { value: 'zh', label: '中文' },
+              { value: 'en', label: '英文' },
+              { value: 'ja', label: '日文' }
+            ]}
+            onChange={(language) => set('dictation', { language })}
+          />
+        </Field>
+        <Field label="STT 服務位址" hint="npm run stt 啟動">
+          <input
+            value={settings.dictation.endpoint}
+            onChange={(e) => set('dictation', { endpoint: e.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.dictation.polish}
+          onChange={(polish) => set('dictation', { polish })}
+          label="用小模型潤飾（去贅字、加標點）"
+        />
+        <Toggle
+          checked={settings.dictation.autoSend}
+          onChange={(autoSend) => set('dictation', { autoSend })}
+          label="辨識完直接送出"
+        />
+      </div>
+    </div>
+  )
+}
+
+/* ---------- narrator ---------- */
+
+function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
+  const n = settings.narrator
+  const unit = settings.voice.speechLang === 'en' ? '個英文單字' : '字'
+  return (
+    <div className="settings-section">
+      <Toggle
+        checked={n.enabled}
+        onChange={(enabled) => set('narrator', { enabled })}
+        label="角色旁白"
+      />
+      <div className="settings-grid">
+        <Field label="旁白模型" hint="每輪結束時寫摘要的模型">
+          <input
+            list="narrator-models"
+            value={n.model}
+            onChange={(e) => set('narrator', { model: e.target.value })}
+          />
+          <datalist id="narrator-models">
+            {MODELS.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label={`語音長度上限（${unit}）`}>
+          <input
+            type="number"
+            min={4}
+            max={80}
+            value={n.maxSpeech}
+            onChange={(e) => set('narrator', { maxSpeech: Number(e.target.value) })}
+          />
+        </Field>
+        <Field label="字幕長度上限（字）">
+          <input
+            type="number"
+            min={8}
+            max={120}
+            value={n.maxSubtitle}
+            onChange={(e) => set('narrator', { maxSubtitle: Number(e.target.value) })}
+          />
+        </Field>
+        <Field label="工具播報間隔（秒）" hint="兩次工具短句之間至少間隔">
+          <input
+            type="number"
+            min={0}
+            max={600}
+            value={n.toolLineGapSec}
+            onChange={(e) => set('narrator', { toolLineGapSec: Number(e.target.value) })}
+          />
+        </Field>
+      </div>
+      <div className="field">
+        <span className="field-label">什麼時候說話</span>
+        <div className="toggle-row">
+          {(
+            [
+              ['ack', '收到指令'],
+              ['tools', '使用工具'],
+              ['permission', '請求權限'],
+              ['summary', '每輪結束摘要']
+            ] as const
+          ).map(([k, label]) => (
+            <Toggle
+              key={k}
+              checked={n.speakOn[k]}
+              label={label}
+              onChange={(v) => set('narrator', { speakOn: { ...n.speakOn, [k]: v } })}
+            />
+          ))}
+        </div>
+      </div>
+      <Field label="旁白 prompt 模板" wide>
+        <textarea
+          className="mono"
+          rows={16}
+          value={n.promptTemplate}
+          onChange={(e) => set('narrator', { promptTemplate: e.target.value })}
+        />
+      </Field>
+      <div className="placeholders">
+        {PLACEHOLDERS.map(([k, v]) => (
+          <span key={k}>
+            <code>{k}</code> {v}
+          </span>
+        ))}
+      </div>
+      <button
+        className="btn"
+        onClick={async () =>
+          set('narrator', { promptTemplate: await window.api.defaultPromptTemplate() })
+        }
+      >
+        還原預設模板
+      </button>
+    </div>
+  )
+}
+
+/* ---------- claude ---------- */
+
+function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
+  const c = settings.claude
+  const cwd = useStore((s) => s.cwd)
+  const busy = useStore((s) => s.busy)
+  const [restarted, setRestarted] = useState(false)
+  return (
+    <div className="settings-section">
+      <p className="notice">這一頁的變更在「開始新對話」後生效。</p>
+      <div className="settings-grid">
+        <Field label="模型" hint="留空使用 Claude Code 預設">
+          <input
+            list="claude-models"
+            value={c.model}
+            placeholder="預設"
+            onChange={(e) => set('claude', { model: e.target.value.trim() })}
+          />
+          <datalist id="claude-models">
+            {MODELS.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="預設權限模式">
+          <select
+            value={c.defaultPermissionMode}
+            onChange={(e) =>
+              set('claude', { defaultPermissionMode: e.target.value as PermissionMode })
+            }
+          >
+            <option value="default">逐步確認</option>
+            <option value="acceptEdits">自動接受編輯</option>
+            <option value="plan">只做規劃</option>
+          </select>
+        </Field>
+      </div>
+      <Field label="預設專案資料夾" hint="留空時用 AVATAR_CWD 或家目錄">
+        <div className="input-with-button">
+          <input
+            value={c.defaultCwd}
+            onChange={(e) => set('claude', { defaultCwd: e.target.value })}
+          />
+          <button
+            className="btn"
+            onClick={async () => {
+              const dir = await window.api.pickDirectory()
+              if (dir) set('claude', { defaultCwd: dir })
+            }}
+          >
+            選擇…
+          </button>
+        </div>
+      </Field>
+      <Field
+        label="附加 system prompt"
+        hint="接在 Claude Code 內建 system prompt 之後，例如語言、回覆風格、專案慣例"
+        wide
+      >
+        <textarea
+          className="mono"
+          rows={10}
+          value={c.appendSystemPrompt}
+          onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
+        />
+      </Field>
+      <div className="settings-actions">
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={async () => {
+            // Let the debounced save land first so the new session reads it.
+            await new Promise((r) => setTimeout(r, 450))
+            await restartSession(cwd)
+            setRestarted(true)
+          }}
+        >
+          開始新對話
+        </button>
+        {restarted && <span className="field-hint">已用新設定開始新對話</span>}
+      </div>
+    </div>
+  )
+}

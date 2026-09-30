@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { SessionSummary } from '../../../shared/types'
+import { restartSession, useStore } from '../store/store'
+
+const PER_GROUP = 6
+
+function ago(ms: number): string {
+  const s = Math.max(0, (Date.now() - ms) / 1000)
+  if (s < 60) return '剛剛'
+  if (s < 3600) return `${Math.floor(s / 60)} 分鐘前`
+  if (s < 86400) return `${Math.floor(s / 3600)} 小時前`
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`
+  return new Date(ms).toLocaleDateString()
+}
+
+const folderName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
+
+interface Group {
+  cwd: string
+  latest: number
+  sessions: SessionSummary[]
+}
+
+export function SessionsPanel(): React.JSX.Element | null {
+  const open = useStore((s) => s.sessionsOpen)
+  return open ? <SessionsDrawer /> : null
+}
+
+function SessionsDrawer(): React.JSX.Element {
+  const [sessions, setSessions] = useState<SessionSummary[] | null>(null)
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const currentId = useStore((s) => s.sessionId)
+  const currentCwd = useStore((s) => s.cwd)
+  const busy = useStore((s) => s.busy)
+  const close = (): void => useStore.getState().setSessionsOpen(false)
+
+  const refresh = (): void => {
+    void window.api.listSessions().then(setSessions)
+  }
+  useEffect(refresh, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      // Escape inside the rename box only cancels the rename.
+      if (e.key === 'Escape' && !(e.target as HTMLElement).classList.contains('session-rename')) {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  const groups = useMemo<Group[]>(() => {
+    const q = query.trim().toLowerCase()
+    const byCwd = new Map<string, SessionSummary[]>()
+    for (const s of sessions ?? []) {
+      if (q && !s.title.toLowerCase().includes(q) && !s.cwd.toLowerCase().includes(q)) continue
+      const list = byCwd.get(s.cwd) ?? []
+      list.push(s)
+      byCwd.set(s.cwd, list)
+    }
+    // Keep the current folder visible even before it has any saved session.
+    if (currentCwd && !byCwd.has(currentCwd) && !q) byCwd.set(currentCwd, [])
+    return [...byCwd]
+      .map(([cwd, list]) => ({
+        cwd,
+        sessions: list.sort((a, b) => b.lastModified - a.lastModified),
+        latest: cwd === currentCwd ? Infinity : Math.max(0, ...list.map((s) => s.lastModified))
+      }))
+      .sort((a, b) => b.latest - a.latest)
+  }, [sessions, query, currentCwd])
+
+  const openSession = async (s: SessionSummary): Promise<void> => {
+    close()
+    if (s.id !== currentId) await window.api.openSession(s.id, s.cwd)
+  }
+  const newSession = async (cwd: string): Promise<void> => {
+    close()
+    await restartSession(cwd)
+  }
+  const addFolder = async (): Promise<void> => {
+    const dir = await window.api.pickDirectory()
+    if (dir) await newSession(dir)
+  }
+  const saveRename = async (s: SessionSummary): Promise<void> => {
+    const title = renaming?.title.trim()
+    setRenaming(null)
+    if (!title || title === s.title) return
+    await window.api.renameSession(s.id, title, s.cwd)
+    refresh()
+  }
+  const remove = async (s: SessionSummary): Promise<void> => {
+    if (confirmDelete !== s.id) {
+      setConfirmDelete(s.id)
+      return
+    }
+    setConfirmDelete(null)
+    await window.api.deleteSession(s.id, s.cwd)
+    refresh()
+  }
+
+  return (
+    <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="對話與專案">
+        <header className="drawer-head">
+          <div>
+            <div className="label settings-eyebrow">Sessions</div>
+            <h1 className="settings-title">對話與專案</h1>
+          </div>
+          <button className="settings-close" onClick={close}>
+            <span className="label">Close · Esc</span>
+          </button>
+        </header>
+        <div className="drawer-tools">
+          <input
+            className="drawer-search"
+            placeholder="搜尋標題或路徑"
+            value={query}
+            autoFocus
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button className="btn" onClick={addFolder} disabled={busy}>
+            ＋ 開啟資料夾
+          </button>
+        </div>
+        <div className="drawer-body">
+          {sessions === null && <div className="label drawer-empty">Loading…</div>}
+          {sessions !== null && groups.length === 0 && (
+            <div className="drawer-empty">沒有符合的對話。</div>
+          )}
+          {groups.map((g) => {
+            const showAll = expanded.has(g.cwd) || !!query
+            const visible = showAll ? g.sessions : g.sessions.slice(0, PER_GROUP)
+            return (
+              <section
+                className="project"
+                key={g.cwd}
+                data-current={g.cwd === currentCwd ? '1' : '0'}
+              >
+                <div className="project-head">
+                  <div className="project-title">
+                    <span className="project-name">{folderName(g.cwd) || '(未知資料夾)'}</span>
+                    <span className="project-path">{g.cwd}</span>
+                  </div>
+                  <button
+                    className="btn btn-quiet"
+                    disabled={busy}
+                    onClick={() => newSession(g.cwd)}
+                  >
+                    ＋ 新對話
+                  </button>
+                </div>
+                <ul className="session-list">
+                  {visible.map((s) => (
+                    <li
+                      key={s.id}
+                      className="session-item"
+                      data-current={s.id === currentId ? '1' : '0'}
+                    >
+                      {renaming?.id === s.id ? (
+                        <input
+                          className="session-rename"
+                          value={renaming.title}
+                          autoFocus
+                          onChange={(e) => setRenaming({ id: s.id, title: e.target.value })}
+                          onBlur={() => void saveRename(s)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void saveRename(s)
+                            if (e.key === 'Escape') {
+                              e.stopPropagation()
+                              setRenaming(null)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          className="session-open"
+                          disabled={busy && s.id !== currentId}
+                          onClick={() => void openSession(s)}
+                        >
+                          <span className="session-title">{s.title}</span>
+                          <span className="session-meta-line">
+                            {ago(s.lastModified)}
+                            {s.gitBranch && <span className="session-branch">⎇ {s.gitBranch}</span>}
+                            {s.id === currentId && <span className="badge">目前</span>}
+                          </span>
+                        </button>
+                      )}
+                      <div className="session-actions">
+                        <button
+                          className="btn btn-quiet"
+                          onClick={() => setRenaming({ id: s.id, title: s.title })}
+                        >
+                          重新命名
+                        </button>
+                        {s.id !== currentId && (
+                          <button
+                            className="btn btn-quiet"
+                            data-danger={confirmDelete === s.id ? '1' : '0'}
+                            onClick={() => void remove(s)}
+                            onBlur={() => confirmDelete === s.id && setConfirmDelete(null)}
+                          >
+                            {confirmDelete === s.id ? '確定刪除？' : '刪除'}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {!showAll && g.sessions.length > PER_GROUP && (
+                  <button
+                    className="btn btn-quiet project-more"
+                    onClick={() => setExpanded((x) => new Set(x).add(g.cwd))}
+                  >
+                    顯示全部 {g.sessions.length} 筆
+                  </button>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      </aside>
+    </div>
+  )
+}
