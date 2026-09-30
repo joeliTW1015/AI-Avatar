@@ -6,11 +6,27 @@ import type { Character } from '../character'
 const BASE_GPT = 'GPT_SoVITS/pretrained_models/s1v3.ckpt'
 const BASE_SOVITS = 'GPT_SoVITS/pretrained_models/v2Pro/s2Gv2ProPlus.pth'
 
-/** Splitting short lines makes GPT-SoVITS pad fragments (". Hello."), so only split long ones. */
-function splitMethod(text: string, lang: Lang): 'cut0' | 'cut5' {
+/**
+ * Splitting short lines at every punctuation mark makes GPT-SoVITS pad fragments (". Hello."),
+ * so short lines stay whole, or (when streaming) split only at sentence ends: cut4 for English
+ * periods, cut3 for "。".
+ */
+function splitMethod(
+  text: string,
+  lang: Lang,
+  streaming: boolean
+): 'cut0' | 'cut3' | 'cut4' | 'cut5' {
   const size = lang === 'en' ? text.split(/\s+/).filter(Boolean).length : [...text].length
-  return size <= (lang === 'en' ? 25 : 40) ? 'cut0' : 'cut5'
+  if (size > (lang === 'en' ? 25 : 40)) return 'cut5'
+  return streaming ? (lang === 'en' ? 'cut4' : 'cut3') : 'cut0'
 }
+
+/**
+ * GPT-SoVITS streaming mode 1 returns each sentence as soon as it is synthesized. Measured on
+ * Chloe it keeps one-shot quality (sim 0.862 vs 0.860, flatness 0.0185 vs 0.0172), while the
+ * token-level modes 2/3 drop intelligibility to ~80%.
+ */
+const STREAMING_MODE = 1
 
 /**
  * Client for GPT-SoVITS `api_v2.py` (POST /tts). Returns WAV bytes, or null when voice is off
@@ -71,6 +87,104 @@ export class GptSovitsTts {
     }
   }
 
+  /** Cached audio for a line, if any (cached lines play whole, without streaming). */
+  cached(text: string): ArrayBuffer | null {
+    return this.cache.get(text)?.slice(0) ?? null
+  }
+
+  /**
+   * Synthesize with GPT-SoVITS streaming: PCM reaches `onChunk` sentence by sentence (in
+   * ≥0.25 s pieces) while the rest is still being generated. Resolves true when the line finished, false when the server
+   * failed before any audio (the caller falls back to subtitles). `stale()` aborts early.
+   */
+  async synthesizeStream(
+    text: string,
+    onChunk: (pcm: ArrayBuffer, sampleRate: number) => void,
+    stale: () => boolean,
+    cacheable = false
+  ): Promise<boolean> {
+    if (!this.enabled || !text.trim() || !(await this.loadWeights())) return false
+    this.live++
+    const gen = this.generation
+    const parts: Buffer[] = []
+    let sampleRate = 0
+    let sent = false
+    try {
+      const res = await this.post(text, STREAMING_MODE, 60_000)
+      if (!res.ok || !res.body)
+        throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
+      const reader = res.body.getReader()
+      let head = Buffer.alloc(0)
+      let pending = Buffer.alloc(0)
+      const flush = (all: boolean): void => {
+        const min = all ? 2 : Math.round(sampleRate * 0.25) * 2
+        if (pending.length < min) return
+        const len = pending.length - (pending.length % 2)
+        const out = pending.subarray(0, len)
+        pending = pending.subarray(len)
+        parts.push(Buffer.from(out))
+        onChunk(
+          out.buffer.slice(out.byteOffset, out.byteOffset + out.length) as ArrayBuffer,
+          sampleRate
+        )
+        sent = true
+      }
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (stale()) {
+          await reader.cancel()
+          return sent
+        }
+        if (done) break
+        let data = Buffer.from(value)
+        // The first 44 bytes are an empty WAV header carrying the sample rate.
+        if (!sampleRate) {
+          head = Buffer.concat([head, data])
+          if (head.length < 44) continue
+          sampleRate = head.readUInt32LE(24)
+          data = head.subarray(44)
+        }
+        pending = Buffer.concat([pending, data])
+        flush(false)
+      }
+      flush(true)
+      if (!sent) throw new Error('empty audio')
+      if (cacheable && gen === this.generation)
+        this.cache.set(text, toWav(Buffer.concat(parts), sampleRate))
+      this.report(true, 'GPT-SoVITS online')
+      return true
+    } catch (err) {
+      this.report(false, `GPT-SoVITS unavailable: ${(err as Error).message}`)
+      return sent
+    } finally {
+      this.live--
+    }
+  }
+
+  private post(raw: string, streamingMode: number, timeoutMs: number): Promise<Response> {
+    const v = this.ch.config.voice
+    const s = this.settings().voice
+    const text = speakable(raw, s.speechLang)
+    const refAudio = isAbsolute(v.refAudio) ? v.refAudio : join(this.ch.dir, v.refAudio)
+    return fetch(`${s.endpoint.replace(/\/$/, '')}/tts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        text_lang: s.speechLang,
+        ref_audio_path: refAudio,
+        prompt_text: v.promptText,
+        prompt_lang: v.promptLang,
+        text_split_method: splitMethod(text, s.speechLang, streamingMode > 0),
+        batch_size: 1,
+        media_type: 'wav',
+        streaming_mode: streamingMode,
+        speed_factor: s.speedFactor
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+  }
+
   private loadWeights(): Promise<boolean> {
     if (!this.weights) {
       const v = this.ch.config.voice
@@ -100,27 +214,8 @@ export class GptSovitsTts {
   private async request(text: string, cacheable: boolean): Promise<ArrayBuffer | null> {
     if (!this.enabled || !(await this.loadWeights())) return null
     const gen = this.generation
-    const v = this.ch.config.voice
-    const s = this.settings().voice
-    const refAudio = isAbsolute(v.refAudio) ? v.refAudio : join(this.ch.dir, v.refAudio)
     try {
-      const res = await fetch(`${s.endpoint.replace(/\/$/, '')}/tts`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          text_lang: s.speechLang,
-          ref_audio_path: refAudio,
-          prompt_text: v.promptText,
-          prompt_lang: v.promptLang,
-          text_split_method: splitMethod(text, s.speechLang),
-          batch_size: 1,
-          media_type: 'wav',
-          streaming_mode: false,
-          speed_factor: s.speedFactor
-        }),
-        signal: AbortSignal.timeout(20_000)
-      })
+      const res = await this.post(text, 0, 20_000)
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
       const buf = await res.arrayBuffer()
       if (cacheable && gen === this.generation) this.cache.set(text, buf.slice(0))
@@ -137,4 +232,46 @@ export class GptSovitsTts {
     this.lastOk = ok
     this.onStatus(ok, detail)
   }
+}
+
+/** Wrap 16-bit mono PCM in a WAV header. */
+function toWav(pcm: Buffer, sampleRate: number): ArrayBuffer {
+  const h = Buffer.alloc(44)
+  h.write('RIFF', 0)
+  h.writeUInt32LE(36 + pcm.length, 4)
+  h.write('WAVEfmt ', 8)
+  h.writeUInt32LE(16, 16)
+  h.writeUInt16LE(1, 20)
+  h.writeUInt16LE(1, 22)
+  h.writeUInt32LE(sampleRate, 24)
+  h.writeUInt32LE(sampleRate * 2, 28)
+  h.writeUInt16LE(2, 32)
+  h.writeUInt16LE(16, 34)
+  h.write('data', 36)
+  h.writeUInt32LE(pcm.length, 40)
+  const out = Buffer.concat([h, pcm])
+  return out.buffer.slice(out.byteOffset, out.byteOffset + out.length) as ArrayBuffer
+}
+
+/**
+ * GPT-SoVITS's text front end drops dashes and ellipses, so "here—did you" runs together with no
+ * pause. Turn them into the commas and full stops it does pause on (the subtitle keeps the original).
+ */
+export function speakable(text: string, lang: Lang): string {
+  if (lang !== 'en')
+    return text
+      .replace(/[—–]+/g, '，')
+      .replace(/…+|\.{3,}/g, '。')
+      .trim()
+  return text
+    .replace(/\s*(?:…|\.{3,})\s*(?=\S)/g, '. ')
+    .replace(/\s*(?:…|\.{3,})\s*$/g, '.')
+    .replace(/\s*[—–]+\s*/g, ', ')
+    .replace(/\s+-{2,}\s+/g, ', ')
+    .replace(/\s*[;:]\s+/g, ', ')
+    .replace(/([,.!?])(?=[A-Za-z])/g, '$1 ')
+    .replace(/,\s*([.!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/,$/, '.')
 }

@@ -3,6 +3,7 @@
 Run in the GPT-SoVITS venv from the GPT-SoVITS checkout (needs the TTS server on :9880):
   cd services/tts/GPT-SoVITS && source .venv/bin/activate
   python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py <character> [--setup NAME=GPT,SOVITS ...]
+      [--streaming 2]   (score audio from GPT-SoVITS streaming mode 1–3 instead of one-shot)
 
 For each setup (default: the character's own weights, or base models) it synthesizes a fixed set of
 lines with the character's reference clip, then reports per setup:
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+import wave
 
 import numpy as np
 import torch  # noqa: F401  (loads CUDA libs before faster-whisper)
@@ -50,16 +52,26 @@ def get(path):
     urllib.request.urlopen(API + path, timeout=180).read()
 
 
-def synth(text, lang, voice, char_dir, out):
+def synth(text, lang, voice, char_dir, out, streaming=0):
     body = json.dumps({
         "text": text, "text_lang": lang,
         "ref_audio_path": os.path.join(char_dir, voice["refAudio"]),
         "prompt_text": voice["promptText"], "prompt_lang": voice["promptLang"],
-        "text_split_method": "cut0", "batch_size": 1, "media_type": "wav", "streaming_mode": False,
+        "text_split_method": "cut0", "batch_size": 1, "media_type": "wav", "streaming_mode": streaming,
     }).encode()
     req = urllib.request.Request(API + "/tts", body, {"content-type": "application/json"})
-    with open(out, "wb") as f:
-        f.write(urllib.request.urlopen(req, timeout=180).read())
+    data = urllib.request.urlopen(req, timeout=180).read()
+    if not streaming:
+        with open(out, "wb") as f:
+            f.write(data)
+        return
+    # Streaming sends an empty WAV header (sizes 0) followed by raw PCM; rewrite a proper file.
+    sr = int.from_bytes(data[24:28], "little")
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(data[44:])
 
 
 def main():
@@ -67,6 +79,7 @@ def main():
     ap.add_argument("character")
     ap.add_argument("--lang", default="en")
     ap.add_argument("--setup", action="append", default=[], help="NAME=gpt_path,sovits_path (repeatable)")
+    ap.add_argument("--streaming", type=int, default=0, help="GPT-SoVITS streaming_mode (0 = off)")
     args = ap.parse_args()
 
     char_dir = os.path.join(REPO, "characters", args.character)
@@ -111,7 +124,7 @@ def main():
         sims, accs, fls = [], [], []
         for i, text in enumerate(LINES[args.lang]):
             p = os.path.join(tmp, f"{name}_{i}.wav")
-            synth(text, args.lang, voice, char_dir, p)
+            synth(text, args.lang, voice, char_dir, p, args.streaming)
             sims.append(emb(p) @ centroid)
             fls.append(flat(p))
             hyp = "".join(s.text for s in asr.transcribe(p, language=args.lang)[0])

@@ -10,11 +10,31 @@ import {
 } from '@pixiv/three-vrm-animation'
 import type { AvatarMotion, CharacterInfo, Emotion } from '../../../shared/types'
 import { ExpressionController } from './expressions'
+import { Gestures } from './gestures'
+import { LedAnimator, ringFrame, type LedMode } from './led'
 import { LipSync } from './lipSync'
+import { MENU, MenuLook } from './menuLook'
+import { refineMaterials } from './materials'
+import { speechStreams } from './speechStreams'
+import { SpeechMotion } from './speechMotion'
 
 export type Gaze = 'user' | 'panel'
+export type StageLook = 'menu' | 'studio'
 
-const LED_LEVELS = { idle: 3, pulseMin: 1, pulseMax: 6 }
+/** Emissive strength of the model's LED; the circling arc and flashing come from LedAnimator. */
+const LED_INTENSITY = 4
+/** Cursor following: max head turn, share of the gaze the head takes, idle time before looking back. */
+const HEAD_FOLLOW_MAX = THREE.MathUtils.degToRad(15)
+const HEAD_FOLLOW_SHARE = 0.5
+const CURSOR_IDLE_MS = 3000
+/** Cursor glances: she looks at a moving pointer only now and then, briefly. */
+const GLANCE_MS = [1200, 2000]
+const GLANCE_GAP_MS = [15_000, 35_000]
+const GLANCE_CHANCE = 0.5
+/** Chance of a blink when the gaze jumps to a new target. */
+const GAZE_BLINK_CHANCE = 0.6
+/** How much of the idle animation's head drift is turned back toward the camera. */
+const EYE_CONTACT_SHARE = 0.8
 
 /** Offset of the status LED from the head bone, in world space at rest pose (character's right temple). */
 const LED_OFFSET = new THREE.Vector3(-0.068, 0.07, 0.035)
@@ -40,16 +60,45 @@ export class Viewer {
   private lookTarget = new THREE.Object3D()
   private gaze: Gaze = 'user'
   private pointer = new THREE.Vector2()
+  private pointerAt = 0
+  /** A cursor glance lasts until this time; the next one may start after nextGlanceAt. */
+  private glanceUntil = 0
+  private nextGlanceAt = 0
+  private followCursor = true
+  private lipMode: 'visemes' | 'volume' = 'visemes'
+  private busy = false
+  private speechMotion = new SpeechMotion()
+  private gestures: Gestures | null = null
+  /** Small random eye movements while looking at the user. */
+  private saccade = new THREE.Vector2()
+  private saccadeTimer = 0
+  private emotion: Emotion = 'neutral'
+  /** Where the gaze drifts away from the user (pensive/uneasy), and for how long. */
+  private away = new THREE.Vector2()
+  private awayTimer = 0
   private led: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null
   /** The model's own LED (DBH androids have one on the temple), driven through its emissive colour. */
   private modelLed: THREE.MeshStandardMaterial | null = null
-  private ledPulse = false
+  private ledAnim: LedAnimator | null = null
   private controls: OrbitControls
   /** Debug overrides applied after the expression controller each frame. */
   private exprOverrides = new Map<string, number>()
   private raf = 0
   private resizeObs: ResizeObserver
   private head = new THREE.Vector3(0, 1.4, 0)
+  private look: StageLook = 'studio'
+  /** Idle pose at t=0, used to damp the idle animation's sway in the menu look. */
+  private stillPose: [THREE.Object3D, THREE.Quaternion][] = []
+  /**
+   * The animation's own pose from the last mixer update. three.js only writes a track when its
+   * value changes, so any offset we add on top (damping, head turns, gestures) must be undone
+   * before the next update, or it sticks (and accumulates) while a track holds still.
+   */
+  private basePose: [THREE.Object3D, THREE.Quaternion][] = []
+  private oneShot = false
+  private menu: MenuLook
+  private studioLights = new THREE.Group()
+  private studioEnv: THREE.Texture
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
@@ -57,9 +106,11 @@ export class Viewer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     // Soft studio reflections so PBR models (real skin, fabric) don't look flat.
     const pmrem = new THREE.PMREMGenerator(this.renderer)
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    this.scene.environment = this.studioEnv
     this.scene.environmentIntensity = 0.7
     pmrem.dispose()
+    this.menu = new MenuLook(this.renderer, this.scene, this.camera)
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -74,7 +125,8 @@ export class Viewer {
     key.position.set(0.6, 1.6, 1.4)
     const fill = new THREE.DirectionalLight(0xdfe9f5, 0.9)
     fill.position.set(-1.2, 1.0, 0.8)
-    this.scene.add(key, fill, new THREE.AmbientLight(0xffffff, 0.55), this.lookTarget)
+    this.studioLights.add(key, fill, new THREE.AmbientLight(0xffffff, 0.55))
+    this.scene.add(this.studioLights, this.lookTarget)
 
     this.resizeObs = new ResizeObserver(() => this.resize())
     this.resizeObs.observe(canvas.parentElement!)
@@ -89,6 +141,8 @@ export class Viewer {
     window.removeEventListener('pointermove', this.onPointer)
     this.canvas.removeEventListener('dblclick', this.frame)
     this.controls.dispose()
+    this.menu.dispose()
+    this.studioEnv.dispose()
     this.lip.stop()
     if (this.vrm) VRMUtils.deepDispose(this.vrm.scene)
     this.renderer.dispose()
@@ -107,13 +161,24 @@ export class Viewer {
     VRMUtils.removeUnnecessaryVertices(gltf.scene)
     // No VRMUtils.combineSkeletons(): it corrupts skinning on large rigs (448-bone Chloe rip).
     VRMUtils.rotateVRM0(vrm)
-    vrm.scene.traverse((o) => (o.frustumCulled = false))
+    vrm.scene.traverse((o) => {
+      o.frustumCulled = false
+      // Cut-out hair and lashes: alpha-to-coverage turns the hard edge into MSAA-smoothed strands.
+      const mesh = o as THREE.Mesh
+      for (const m of mesh.isMesh ? [mesh.material].flat() : [])
+        if (m.alphaTest > 0) m.alphaToCoverage = true
+    })
     this.scene.add(vrm.scene)
     this.vrm = vrm
     this.mixer = new THREE.AnimationMixer(vrm.scene)
     this.mixer.addEventListener('finished', this.onMotionFinished)
     if (vrm.expressionManager) this.expr = new ExpressionController(vrm.expressionManager)
     if (vrm.lookAt) vrm.lookAt.target = this.lookTarget
+    this.basePose = Object.values(vrm.humanoid.normalizedHumanBones).map((b) => [
+      b.node,
+      b.node.quaternion.clone()
+    ])
+    this.gestures = new Gestures(vrm)
 
     vrm.scene.updateMatrixWorld(true)
     const head = vrm.humanoid.getRawBoneNode('head')
@@ -124,6 +189,15 @@ export class Viewer {
       if (led) this.modelLed = led
       else this.attachLed(head, p)
     }
+    // Realistic skin and hair; everything casts and receives the key light's soft shadow.
+    refineMaterials(vrm.scene)
+    vrm.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.castShadow = !/led|_edge$/i.test(mesh.name)
+      mesh.receiveShadow = true
+    })
+    this.menu.setFocus(this.head)
     this.frame()
 
     await Promise.all(
@@ -145,10 +219,15 @@ export class Viewer {
     if (idleClip) {
       this.idle = this.mixer.clipAction(idleClip)
       this.idle.play()
+      this.mixer.update(0)
+      this.stillPose = []
+      for (const node of Object.values(vrm.humanoid.normalizedHumanBones))
+        this.stillPose.push([node.node, node.node.quaternion.clone()])
     }
   }
 
   setEmotion(e: Emotion): void {
+    this.emotion = e
     this.expr?.setEmotion(e)
   }
 
@@ -160,13 +239,41 @@ export class Viewer {
     this.gaze = g
   }
 
-  setLed(color: string, pulse: boolean): void {
+  /** "menu": the game's bright main-menu shot (portrait framing, window light, bloom); "studio": plain. */
+  setLook(look: StageLook): void {
+    if (look === this.look) return
+    this.look = look
+    const menu = look === 'menu'
+    this.menu.setEnabled(menu)
+    this.studioLights.visible = !menu
+    this.scene.background = menu ? this.menu.background : null
+    this.scene.environment = menu ? this.menu.environment : this.studioEnv
+    this.scene.environmentIntensity = menu ? MENU.environmentIntensity : 0.7
+    this.renderer.toneMapping = menu ? THREE.NeutralToneMapping : THREE.NoToneMapping
+    this.renderer.toneMappingExposure = menu ? MENU.exposure : 1
+    this.frame()
+  }
+
+  setBusy(b: boolean): void {
+    this.busy = b
+  }
+
+  setFollowCursor(on: boolean): void {
+    this.followCursor = on
+  }
+
+  setLipSync(mode: 'visemes' | 'volume'): void {
+    this.lipMode = mode
+  }
+
+  setLed(color: string, mode: LedMode): void {
     this.led?.material.color.set(color)
     if (this.modelLed) {
       this.modelLed.emissive.set(color)
-      this.modelLed.color.set(color)
+      // Dark base colour so the unlit part of the ring reads as a dim ring, not a flat disc.
+      this.modelLed.color.set(color).multiplyScalar(0.25)
     }
-    this.ledPulse = pulse
+    this.ledAnim?.setMode(mode)
   }
 
   /** Debug/testing: hold an expression at a weight (null clears). */
@@ -176,6 +283,13 @@ export class Viewer {
   }
 
   playMotion(m: AvatarMotion): void {
+    // The menu close-up has no room for full-body clips (a wave moves her head ~9 cm out of
+    // the frame); answer with a small nod instead.
+    if (this.look === 'menu' && !Gestures.has(m) && m !== 'none') m = 'nod'
+    if (Gestures.has(m)) {
+      this.gestures?.play(m)
+      return
+    }
     const clip = m !== 'none' ? this.clips.get(m) : undefined
     if (!clip || !this.mixer) return
     const action = this.mixer.clipAction(clip)
@@ -183,6 +297,7 @@ export class Viewer {
     action.setLoop(THREE.LoopOnce, 1)
     action.clampWhenFinished = true
     action.play()
+    this.oneShot = true
     if (this.idle) action.crossFadeFrom(this.idle, 0.4, false)
   }
 
@@ -202,6 +317,19 @@ export class Viewer {
     await new Promise((r) => setTimeout(r, ms))
   }
 
+  /** Speak a line whose audio arrives in chunks (see speechStreams). */
+  async speakStream(id: string, text: string): Promise<void> {
+    this.stopSpeaking()
+    let played = 0
+    try {
+      played = await this.lip.playStream(speechStreams.read(id))
+    } catch (err) {
+      console.warn('stream playback failed', err)
+    }
+    // No audio came (voice server down): mime the line instead.
+    if (played === 0) await this.speak(null, text)
+  }
+
   stopSpeaking(): void {
     this.lip.stop()
     this.fakeTalkUntil = 0
@@ -209,6 +337,7 @@ export class Viewer {
 
   private onMotionFinished = (e: { action: THREE.AnimationAction }): void => {
     if (!this.idle || e.action === this.idle) return
+    this.oneShot = false
     this.idle.reset().play()
     this.idle.crossFadeFrom(e.action, 0.5, false)
   }
@@ -218,6 +347,17 @@ export class Viewer {
       (e.clientX / window.innerWidth) * 2 - 1,
       -(e.clientY / window.innerHeight) * 2 + 1
     )
+    const now = performance.now()
+    this.pointerAt = now
+    // Most pointer movement is ignored; once in a while she glances at it and looks back.
+    if (now >= this.nextGlanceAt && now >= this.glanceUntil) {
+      const rand = (r: number[]): number => r[0] + Math.random() * (r[1] - r[0])
+      this.nextGlanceAt = now + rand(GLANCE_GAP_MS)
+      if (Math.random() < GLANCE_CHANCE) {
+        this.glanceUntil = now + rand(GLANCE_MS)
+        if (Math.random() < GAZE_BLINK_CHANCE) this.expr?.blinkNow()
+      }
+    }
   }
 
   /** Find a mesh named "led" and give it its own emissive material we can recolour. */
@@ -229,12 +369,13 @@ export class Viewer {
       const mat = new THREE.MeshStandardMaterial({
         color: '#2f8fd8',
         emissive: '#2f8fd8',
-        emissiveIntensity: LED_LEVELS.idle,
+        emissiveIntensity: LED_INTENSITY,
         roughness: 0.2,
         toneMapped: false
       })
       mesh.material = mat
       found = mat
+      this.ledAnim = new LedAnimator(mat, ringFrame(mesh.geometry), 'emissive')
     })
     return found
   }
@@ -258,6 +399,11 @@ export class Viewer {
     this.scene.add(mesh)
     head.attach(mesh)
     this.led = mesh
+    this.ledAnim = new LedAnimator(
+      mesh.material,
+      { center: new THREE.Vector3(), u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 1, 0) },
+      'alpha'
+    )
   }
 
   /**
@@ -265,14 +411,22 @@ export class Viewer {
    * fits whatever the stage aspect is (tall tiled windows included).
    */
   private frame = (): void => {
-    const FRAME_H = 1.0
-    const FRAME_W = 0.66
+    const menu = this.look === 'menu'
+    // Menu: the game's shoulders-up portrait (top of the head just cropped). Studio: head to waist.
+    const FRAME_H = menu ? 0.3 : 1.0
+    const FRAME_W = menu ? 0.2 : 0.66
     const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     const dist = Math.max(FRAME_H / 2 / t, FRAME_W / 2 / (t * this.camera.aspect))
     const { x, y, z } = this.head
-    // Aim a little below the head so the HUD rows above and below stay clear of the face.
-    this.camera.position.set(x, y - 0.1, z + dist)
-    this.controls.target.set(x, y - 0.24, z)
+    if (menu) {
+      // Eye-level camera; eyes land about a third from the top like the menu shot.
+      this.camera.position.set(x, y + 0.02, z + dist)
+      this.controls.target.set(x, y - 0.01, z)
+    } else {
+      // Aim a little below the head so the HUD rows above and below stay clear of the face.
+      this.camera.position.set(x, y - 0.1, z + dist)
+      this.controls.target.set(x, y - 0.24, z)
+    }
     this.controls.update()
   }
 
@@ -281,10 +435,89 @@ export class Viewer {
     const w = el.clientWidth
     const h = el.clientHeight
     this.renderer.setSize(w, h, false)
+    this.menu.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
     this.camera.updateProjectionMatrix()
     // Keep the user's orbit; only frame automatically until a model is loaded.
     if (!this.vrm) this.frame()
+  }
+
+  /**
+   * Eye movements that carry the mood: small saccades always; pensive (and thinking) drifts
+   * down and aside for a few seconds, then back to the user; uneasy glances away in quick,
+   * wider saccades.
+   */
+  private updateMoodGaze(dt: number): void {
+    const e = this.emotion
+    const uneasy = e === 'uneasy'
+    const pensive = e === 'pensive' || e === 'thinking'
+    this.saccadeTimer -= dt
+    if (this.saccadeTimer <= 0) {
+      this.saccadeTimer = uneasy ? 0.5 + Math.random() * 0.8 : 2 + Math.random() * 3
+      const amp = uneasy ? 2.5 : 1
+      this.saccade.set(
+        (Math.random() - 0.5) * 0.1 * amp,
+        (Math.random() - 0.5) * 0.06 * amp - (uneasy ? 0.04 : 0)
+      )
+    }
+    this.awayTimer -= dt
+    if (this.awayTimer <= 0) {
+      const lookingAway = this.away.lengthSq() > 0
+      if (pensive && !lookingAway) {
+        this.away.set(-0.22 - Math.random() * 0.1, -0.12 - Math.random() * 0.06)
+        this.awayTimer = 2.5 + Math.random() * 2.5
+      } else if (uneasy && !lookingAway && Math.random() < 0.5) {
+        this.away.set((Math.random() < 0.5 ? -1 : 1) * 0.22, -0.1)
+        this.awayTimer = 0.7 + Math.random() * 0.6
+      } else {
+        this.away.set(0, 0)
+        this.awayTimer = pensive ? 1.2 + Math.random() : 1.5 + Math.random() * 2
+      }
+      // People often blink as their eyes jump to a new target.
+      const nowAway = this.away.lengthSq() > 0
+      if (nowAway !== lookingAway && Math.random() < GAZE_BLINK_CHANCE) this.expr?.blinkNow()
+    }
+  }
+
+  /**
+   * Extra head turn on top of the animation (call after the mixer): part of a cursor-following
+   * gaze, or, while looking at the user, a correction that turns the animated head toward the
+   * camera — the menu Chloe keeps eye contact with the player.
+   */
+  private updateHeadLook(dt: number, following: boolean): void {
+    if (!this.gestures || !this.vrm) return
+    let yaw = 0
+    let pitch = 0
+    if (following) {
+      const d = this.lookTarget.position.clone().sub(this.head)
+      yaw = Math.atan2(d.x, d.z) * HEAD_FOLLOW_SHARE
+      pitch = -Math.atan2(d.y, Math.hypot(d.x, d.z)) * HEAD_FOLLOW_SHARE
+    } else if (this.gaze === 'user') {
+      const node = this.vrm.humanoid.getNormalizedBoneNode('head')
+      if (node) {
+        node.updateWorldMatrix(true, false)
+        const pos = new THREE.Vector3().setFromMatrixPosition(node.matrixWorld)
+        const fwd = new THREE.Vector3(0, 0, 1).transformDirection(node.matrixWorld)
+        // The head follows the mood's glance away a little, not the saccades.
+        const d = this.camera.position
+          .clone()
+          .add(
+            new THREE.Vector3(
+              this.away.x * 0.6 + this.speechMotion.avert.x * 0.4,
+              this.away.y * 0.6 + this.speechMotion.avert.y * 0.4,
+              0
+            )
+          )
+          .sub(pos)
+          .normalize()
+        yaw = (Math.atan2(d.x, d.z) - Math.atan2(fwd.x, fwd.z)) * EYE_CONTACT_SHARE
+        pitch = -(Math.asin(d.y) - Math.asin(fwd.y)) * EYE_CONTACT_SHARE
+      }
+    }
+    const clamp = (v: number): number => THREE.MathUtils.clamp(v, -HEAD_FOLLOW_MAX, HEAD_FOLLOW_MAX)
+    const k = Math.min(1, dt * 3)
+    this.gestures.look.yaw += (clamp(yaw) - this.gestures.look.yaw) * k
+    this.gestures.look.pitch += (clamp(pitch) - this.gestures.look.pitch) * k
   }
 
   private loop = (): void => {
@@ -293,34 +526,72 @@ export class Viewer {
     const dt = Math.min(this.timer.getDelta(), 0.1)
     const now = performance.now()
 
-    // Gaze: follow the pointer, or glance toward the log panel while Claude works.
+    // Gaze: glance toward the log panel while Claude works; otherwise follow a moving pointer,
+    // and look back at the user (with small saccades) once it rests.
     const cam = this.camera.position
+    const following =
+      this.gaze === 'user' &&
+      this.followCursor &&
+      now < this.glanceUntil &&
+      now - this.pointerAt < CURSOR_IDLE_MS
+    this.updateMoodGaze(dt)
     if (this.gaze === 'panel') {
       this.lookTarget.position.lerp(new THREE.Vector3(cam.x + 0.9, cam.y - 0.35, cam.z), dt * 3)
-    } else {
+    } else if (following) {
       this.lookTarget.position.lerp(
         new THREE.Vector3(cam.x + this.pointer.x * 0.5, cam.y + this.pointer.y * 0.3, cam.z),
         dt * 5
       )
+    } else {
+      this.lookTarget.position.lerp(
+        new THREE.Vector3(
+          cam.x + this.saccade.x + this.away.x + this.speechMotion.avert.x,
+          cam.y + this.saccade.y + this.away.y + this.speechMotion.avert.y,
+          cam.z
+        ),
+        dt * 8
+      )
     }
-
-    let mouth = this.lip.volume()
-    if (now < this.fakeTalkUntil)
-      mouth = Math.max(0, Math.sin(now / 55) * 0.5 + Math.sin(now / 23) * 0.3 + 0.2)
-    this.expr?.setMouth(mouth)
+    if (now < this.fakeTalkUntil) {
+      const v = Math.max(0, Math.sin(now / 55) * 0.5 + Math.sin(now / 23) * 0.3 + 0.2)
+      this.expr?.setMouth({ aa: v * 0.73, ih: 0, ou: 0, ee: 0, oh: 0 })
+    } else if (this.lipMode === 'volume') {
+      this.expr?.setMouth({ aa: this.lip.volume() * 0.73, ih: 0, ou: 0, ee: 0, oh: 0 })
+    } else {
+      this.expr?.setMouth(this.lip.visemes(dt))
+    }
+    // Eyelids follow the gaze up and down.
+    const toTarget = this.lookTarget.position.clone().sub(this.head)
+    this.expr?.setGazePitch(Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z)))
+    // Brows, nods and blinks that follow the rhythm of what she says.
+    const speaking = this.lip.playing || now < this.fakeTalkUntil
+    const level = now < this.fakeTalkUntil ? 0 : this.lip.level
+    if (this.speechMotion.update(dt, level, speaking)) this.expr?.blinkNow()
+    this.expr?.setBrow(this.speechMotion.brow)
+    if (this.gestures) this.gestures.speechPitch = this.speechMotion.pitch
     this.expr?.update(dt)
     for (const [name, w] of this.exprOverrides) this.vrm?.expressionManager?.setValue(name, w)
 
-    const wave = 0.5 + 0.5 * Math.sin(now / 160)
-    if (this.led) this.led.material.opacity = this.ledPulse ? 0.55 + 0.45 * wave : 1
+    this.ledAnim?.update(dt)
     if (this.modelLed)
-      this.modelLed.emissiveIntensity = this.ledPulse
-        ? LED_LEVELS.pulseMin + (LED_LEVELS.pulseMax - LED_LEVELS.pulseMin) * wave
-        : LED_LEVELS.idle
+      this.modelLed.emissiveIntensity = LED_INTENSITY * (this.look === 'menu' ? MENU.ledScale : 1)
     this.controls.update()
 
+    for (const [node, q] of this.basePose) node.quaternion.copy(q)
     this.mixer?.update(dt)
+    for (const [node, q] of this.basePose) q.copy(node.quaternion)
+    // The menu Chloe barely moves: keep only part of the animation's sway.
+    if (this.look === 'menu') {
+      const damp = this.oneShot ? MENU.oneShotDamp : MENU.idleDamp
+      for (const [node, q] of this.stillPose) node.quaternion.slerp(q, damp)
+    }
+    this.updateHeadLook(dt, following)
+    // The hand-to-chin pose only reads in the wide studio shot; in the close-up it crosses the face.
+    this.gestures?.apply(dt, this.busy, this.look !== 'menu')
     this.vrm?.update(dt)
-    this.renderer.render(this.scene, this.camera)
+    if (this.look === 'menu') {
+      this.menu.setFocusDistance(this.camera.position.distanceTo(this.head))
+      this.menu.render()
+    } else this.renderer.render(this.scene, this.camera)
   }
 }

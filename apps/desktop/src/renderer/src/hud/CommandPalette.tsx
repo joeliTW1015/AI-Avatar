@@ -9,9 +9,9 @@ export function CommandPalette(props: {
   onTogglePin: (name: string) => void
 }): React.JSX.Element {
   return (
-    <div className="palette" role="listbox" aria-label="斜線指令">
-      <div className="palette-head label">Commands · ↑↓ 選擇 · Enter 執行 · Esc 關閉</div>
-      {props.items.length === 0 && <div className="palette-empty">沒有符合的指令</div>}
+    <div className="palette" role="listbox" aria-label="Slash commands">
+      <div className="palette-head label">Commands · ↑↓ choose · Enter run · Esc close</div>
+      {props.items.length === 0 && <div className="palette-empty">No matching commands</div>}
       <div className="palette-list">
         {props.items.map((c, i) => {
           const pinned = props.pinned.includes(c.name)
@@ -35,7 +35,7 @@ export function CommandPalette(props: {
               <button
                 className="palette-pin"
                 data-on={pinned ? '1' : '0'}
-                title={pinned ? '取消釘選' : '釘選為快捷鍵'}
+                title={pinned ? 'Unpin' : 'Pin as a quick command'}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   e.stopPropagation()

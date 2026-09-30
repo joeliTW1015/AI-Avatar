@@ -52,7 +52,28 @@ await page.evaluate(() =>
   )
 )
 
+/**
+ * "face" / "mouth" / "eyes": a box around the avatar's head, computed from where the head bone
+ * projects on screen, so face shots match whatever size the window manager gave the window.
+ */
+async function regionCrop(kind) {
+  return page.evaluate((kind) => {
+    const v = window.__viewer
+    const c = v.canvas.getBoundingClientRect()
+    const box = { face: [0.13, 0.16, 0.2], mouth: [0.05, -0.005, 0.06], eyes: [0.09, 0.085, -0.015] }[kind]
+    const at = (dx, dy) => {
+      const p = v.head.clone().add({ x: dx, y: dy, z: 0, isVector3: true }).project(v.camera)
+      return [((p.x + 1) / 2 * c.width + c.x) / innerWidth, ((1 - p.y) / 2 * c.height + c.y) / innerHeight]
+    }
+    const [x0, y0] = at(-box[0], box[1])
+    const [x1, y1] = at(box[0], -box[2])
+    const cl = (x) => Math.min(1, Math.max(0, x))
+    return [cl(x0), cl(y0), cl(x1), cl(y1)]
+  }, kind)
+}
+
 async function shot(name, crop, scale = 'css') {
+  if (typeof crop === 'string') crop = await regionCrop(crop)
   // crop: [x0, y0, x1, y1] as fractions of the window, to keep images (and tokens) small.
   let clip
   if (crop) {
@@ -71,12 +92,15 @@ for (const s of steps) {
       await page.fill('textarea', s.type)
       await page.keyboard.press('Enter')
     }
+    if (s.fill) await page.fill(s.fill[0], s.fill[1])
     if (s.key) await page.keyboard.press(s.key)
     if (s.click) await page.click(s.click)
     if (s.waitFor) await page.waitForSelector(s.waitFor, { timeout: s.timeout ?? 120000 })
     if (s.approveUntilResult || s.denyUntilResult) {
       const end = Date.now() + (s.timeout ?? 180000)
-      while (Date.now() < end && !(await page.$('.entry-result'))) {
+      // Results from earlier turns stay in the log; wait for a new one.
+      const before = (await page.$$('.entry-result')).length
+      while (Date.now() < end && (await page.$$('.entry-result')).length <= before) {
         if (await page.$('.dial')) {
           if (s.denyUntilResult) await page.keyboard.press('ArrowDown')
           await page.keyboard.press('Enter')
@@ -96,6 +120,8 @@ for (const s of steps) {
       console.log('dictate', r)
     }
     if (s.eval) console.log('eval', await page.evaluate(s.eval))
+    // Main-process eval: an expression over the electron module, e.g. "({ app }) => app.getName()"
+    if (s.mainEval) console.log('mainEval', await app.evaluate(new Function('electron', `return (${s.mainEval})(electron)`)))
     if (s.shot) await shot(s.shot, s.crop, s.scale)
   } catch (err) {
     console.log('step failed', JSON.stringify(s).slice(0, 120), '→', String(err.message).split('\n')[0])

@@ -147,8 +147,12 @@ for (const [finger, segs] of Object.entries(fingers)) {
 
 // --- expressions: bind every mesh that has a morph target with the preset's name ---
 const PRESETS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight']
+/** Extra emotions beyond the VRM presets (the app falls back when a model lacks them). */
+const CUSTOM = ['uneasy', 'pensive', 'browUp', 'blinkHalf', 'lidUp']
+const EMOTIONS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'uneasy', 'pensive']
 const preset = {}
-for (const p of PRESETS) {
+const custom = {}
+for (const p of [...PRESETS, ...CUSTOM]) {
   const binds = []
   json.nodes.forEach((n, ni) => {
     if (n.mesh === undefined) return
@@ -157,10 +161,10 @@ for (const p of PRESETS) {
     if (idx >= 0) binds.push({ node: ni, index: idx, weight: 1 })
   })
   if (binds.length)
-    preset[p] = {
+    (CUSTOM.includes(p) ? custom : preset)[p] = {
       morphTargetBinds: binds,
       isBinary: false,
-      overrideBlink: ['happy', 'angry', 'sad', 'relaxed', 'surprised'].includes(p) ? 'blend' : 'none',
+      overrideBlink: EMOTIONS.includes(p) ? 'blend' : 'none',
       overrideLookAt: 'none',
       overrideMouth: 'none'
     }
@@ -183,9 +187,21 @@ const lookAt = {
 for (const m of json.materials ?? []) {
   if (['hair', 'lashes', 'brows'].includes(m.name)) {
     m.alphaMode = 'MASK'
-    m.alphaCutoff = 0.4
+    // Lower cutoff keeps more of the fine strands; the viewer adds alpha-to-coverage on top.
+    m.alphaCutoff = m.name === 'hair' ? 0.3 : 0.4
     m.doubleSided = true
   }
+  // The rip's hair texture is grey; the game tints it in its hair shader. Bake the honey-blonde
+  // tint (linear factors, measured against the main-menu references) into the base colour.
+  const tint = (factor, extra = {}) =>
+    (m.pbrMetallicRoughness = { ...(m.pbrMetallicRoughness ?? {}), baseColorFactor: factor, ...extra })
+  if (m.name === 'hair') tint([1.35, 1.0, 0.6, 1])
+  // Eyes: the menu Chloe has pale blue-grey irises and wet, mirror-like corneas.
+  if (m.name === 'eyes') tint([0.9, 1.0, 1.15, 1], { roughnessFactor: 0.08 })
+  // The inner-eye corner texture reads magenta under bright light; pull it toward flesh pink.
+  if (m.name === 'caruncle') tint([0.95, 0.9, 0.8, 1])
+  // Skin: slightly cooler and less red, toward the menu shot's porcelain tone.
+  if (['head', 'body', 'arms'].includes(m.name)) tint([0.95, 0.97, 1.0, 1])
 }
 
 json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), 'VRMC_vrm'])]
@@ -209,12 +225,12 @@ json.extensions = {
       modification: 'prohibited'
     },
     humanoid: { humanBones },
-    expressions: { preset },
+    expressions: { preset, custom },
     lookAt
   }
 }
 
 writeFileSync(out, writeGlb(json, bin))
 console.log(
-  `[vrm] ${out}: ${Object.keys(humanBones).length} human bones, expressions: ${Object.keys(preset).join(', ')}`
+  `[vrm] ${out}: ${Object.keys(humanBones).length} human bones, expressions: ${[...Object.keys(preset), ...Object.keys(custom)].join(', ')}`
 )

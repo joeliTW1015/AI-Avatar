@@ -72,7 +72,7 @@ function GitDrawer(): React.JSX.Element {
       useStore
         .getState()
         .pushToast({ label: push ? 'PUSHED' : 'COMMITTED', detail: st?.branch, tone: 'ok' })
-      return out || (push ? '已 commit 並 push' : '已 commit')
+      return out || (push ? 'Committed and pushed' : 'Committed')
     })
 
   const staged = st?.files.filter(isStaged) ?? []
@@ -99,12 +99,12 @@ function GitDrawer(): React.JSX.Element {
         )}
         {st && !st.isRepo && (
           <div className="drawer-body">
-            <p className="drawer-empty">{st.cwd} 還不是 git repository。</p>
+            <p className="drawer-empty">{st.cwd} is not a git repository yet.</p>
             <button
               className="btn btn-primary"
               onClick={() => act('Initializing…', () => window.api.gitInit())}
             >
-              初始化 git
+              Initialize git
             </button>
           </div>
         )}
@@ -140,10 +140,10 @@ function GitDrawer(): React.JSX.Element {
                 </select>
               </label>
               <div className="git-sync">
-                <span className="git-upstream" title={st.upstream ?? '沒有 upstream'}>
+                <span className="git-upstream" title={st.upstream ?? 'No upstream'}>
                   {st.upstream ?? 'no upstream'}
                 </span>
-                <span className="git-ab" title="領先 / 落後">
+                <span className="git-ab" title="Ahead / behind">
                   ↑{st.ahead} ↓{st.behind}
                 </span>
                 <button
@@ -189,7 +189,7 @@ function GitDrawer(): React.JSX.Element {
                     </div>
                   )}
                 </div>
-                {st.files.length === 0 && <p className="field-hint">工作目錄是乾淨的。</p>}
+                {st.files.length === 0 && <p className="field-hint">Working tree clean.</p>}
                 <ul className="git-files">
                   {st.files.map((f) => (
                     <li key={f.path} className="git-file" data-staged={isStaged(f) ? '1' : '0'}>
@@ -221,7 +221,7 @@ function GitDrawer(): React.JSX.Element {
                   ))}
                 </ul>
                 {unstaged.length > 0 && staged.length > 0 && (
-                  <p className="field-hint">只有勾選（staged）的檔案會被 commit。</p>
+                  <p className="field-hint">Only checked (staged) files are committed.</p>
                 )}
               </section>
 
@@ -240,7 +240,7 @@ function GitDrawer(): React.JSX.Element {
                   className="git-message"
                   rows={5}
                   value={message}
-                  placeholder="按 Generate message 讓 AI 根據變更撰寫，或自己輸入"
+                  placeholder="Generate a message from the changes, or write your own"
                   onChange={(e) => setMessage(e.target.value)}
                 />
                 <div className="git-actions">
@@ -251,7 +251,7 @@ function GitDrawer(): React.JSX.Element {
                       onChange={(e) => setPush(e.target.checked)}
                     />
                     <span className="toggle-track" aria-hidden="true" />
-                    <span>Commit 後 push</span>
+                    <span>Push after commit</span>
                   </label>
                   <button
                     className="btn btn-primary"
@@ -283,9 +283,7 @@ function GitDrawer(): React.JSX.Element {
                       <span className="git-when">{c.date}</span>
                     </li>
                   ))}
-                  {st.log.length === 0 && (
-                    <li className="git-empty field-hint">還沒有任何 commit</li>
-                  )}
+                  {st.log.length === 0 && <li className="git-empty field-hint">No commits yet</li>}
                 </ul>
               </section>
             </div>

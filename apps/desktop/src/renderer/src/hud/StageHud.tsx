@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { ServiceState } from '../../../shared/types'
 import { avatarStatus, useStore, type AvatarStatus } from '../store/store'
 
 const STATUS_TEXT: Record<AvatarStatus, string> = {
@@ -19,7 +20,7 @@ export function Objective(): React.JSX.Element | null {
       <div className="label">Objective</div>
       <div className="objective-text">{objective}</div>
       {todos.length > 0 && (
-        <div className="objective-steps" aria-label="任務進度">
+        <div className="objective-steps" aria-label="Task progress">
           {todos.map((t, i) => (
             <span key={i} data-s={t.status} title={t.content} />
           ))}
@@ -77,6 +78,39 @@ export function Subtitle({ name }: { name: string }): React.JSX.Element | null {
   )
 }
 
+const SERVICE_TEXT: Record<ServiceState['status'], string> = {
+  stopped: 'stopped',
+  starting: 'starting',
+  ready: 'running',
+  error: 'error',
+  external: 'running (external)',
+  unmanaged: 'not managed'
+}
+
+/** One small light per local service (TTS, STT); click opens Settings. */
+function ServiceLights(): React.JSX.Element | null {
+  const services = useStore((s) => s.services)
+  if (!services.length) return null
+  return (
+    <button
+      className="svc-lights"
+      onClick={() => useStore.getState().setSettingsOpen(true)}
+      title="Voice services (Settings → Voice → Services)"
+    >
+      {services.map((sv) => (
+        <span
+          key={sv.name}
+          data-status={sv.status}
+          title={`${sv.name.toUpperCase()} · ${SERVICE_TEXT[sv.status]}${sv.detail ? ` · ${sv.detail}` : ''}`}
+        >
+          <i />
+          {sv.name.toUpperCase()}
+        </span>
+      ))}
+    </button>
+  )
+}
+
 export function StatusReadout(): React.JSX.Element {
   const status = useStore(avatarStatus)
   const tts = useStore((s) => s.tts)
@@ -99,6 +133,7 @@ export function StatusReadout(): React.JSX.Element {
         </span>
         <span className="status-state">{STATUS_TEXT[status]}</span>
       </div>
+      <ServiceLights />
     </div>
   )
 }
@@ -108,12 +143,21 @@ function Meter(props: {
   pct: number | null
   detail: string
   title?: string
+  /** Small line under the bar (reset time, token counts) */
+  sub?: string
+  onClick?: () => void
 }): React.JSX.Element {
   const pct = props.pct ?? 0
   const cells = Math.round(pct * 16)
   const level = pct > 0.95 ? 'critical' : pct > 0.8 ? 'warn' : 'ok'
   return (
-    <div className="meter" data-level={level} title={props.title}>
+    <div
+      className="meter"
+      data-level={level}
+      data-clickable={props.onClick ? '1' : '0'}
+      title={props.title}
+      onClick={props.onClick}
+    >
       <div className="meter-head">
         <span className="label">{props.label}</span>
         <span className="meter-value">{props.pct === null ? '—' : props.detail}</span>
@@ -130,20 +174,36 @@ function Meter(props: {
           <span key={i} data-on={i < cells ? '1' : '0'} />
         ))}
       </div>
+      <div className="meter-sub">{props.sub ?? '\u00a0'}</div>
     </div>
   )
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** When a usage window resets, spelled out: resets today 18:40 / tomorrow 01:00 / Thu 09:00. */
+function resetAt(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  const day = (x: Date): number => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((day(d) - day(new Date())) / 86_400_000)
+  const when = diff <= 0 ? 'today' : diff === 1 ? 'tomorrow' : WEEKDAYS[d.getDay()]
+  return `resets ${when} ${hm}`
 }
 
 function resetText(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   const ms = d.getTime() - Date.now()
-  if (ms <= 0) return '即將重置'
+  if (ms <= 0) return 'Resetting now'
   const h = Math.floor(ms / 3_600_000)
   const m = Math.floor((ms % 3_600_000) / 60_000)
   const when = d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
-  return `${h > 0 ? `${h} 小時 ` : ''}${m} 分鐘後重置（${when}）`
+  return `Resets in ${h > 0 ? `${h} h ` : ''}${m} min (${when})`
 }
+
+const openUsage = (): void => useStore.getState().setUsageOpen(true)
 
 /** Context window plus the plan's 5-hour and weekly usage windows. */
 export function Meters(): React.JSX.Element {
@@ -159,13 +219,17 @@ export function Meters(): React.JSX.Element {
         title={
           ctx ? `${ctx.used.toLocaleString()} / ${ctx.max.toLocaleString()} tokens` : undefined
         }
+        sub={ctx ? `of ${Math.round(ctx.max / 1000)}k` : undefined}
       />
       {limits.fiveHour && (
         <Meter
           label="5H limit"
           pct={limits.fiveHour.utilization}
           detail={`${Math.round(limits.fiveHour.utilization * 100)}%`}
-          title={resetText(limits.fiveHour.resetsAt)}
+          sub={resetAt(limits.fiveHour.resetsAt)}
+          title={`${resetText(limits.fiveHour.resetsAt)}
+Click for usage history`}
+          onClick={openUsage}
         />
       )}
       {limits.week && (
@@ -173,7 +237,10 @@ export function Meters(): React.JSX.Element {
           label="Week limit"
           pct={limits.week.utilization}
           detail={`${Math.round(limits.week.utilization * 100)}%`}
-          title={resetText(limits.week.resetsAt)}
+          sub={resetAt(limits.week.resetsAt)}
+          title={`${resetText(limits.week.resetsAt)}
+Click for usage history`}
+          onClick={openUsage}
         />
       )}
     </div>

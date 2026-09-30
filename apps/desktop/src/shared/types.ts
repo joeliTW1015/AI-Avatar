@@ -2,9 +2,27 @@
 
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
 
-export type Emotion = 'neutral' | 'happy' | 'sad' | 'angry' | 'surprised' | 'relaxed' | 'thinking'
+export type Emotion =
+  | 'neutral'
+  | 'happy'
+  | 'sad'
+  | 'angry'
+  | 'surprised'
+  | 'relaxed'
+  | 'thinking'
+  | 'uneasy'
+  | 'pensive'
 
-export type AvatarMotion = 'none' | 'greeting' | 'peaceSign' | 'modelPose'
+export type AvatarMotion =
+  | 'none'
+  | 'greeting'
+  | 'peaceSign'
+  | 'modelPose'
+  // Procedural gestures (stage/gestures.ts), available for every model
+  | 'nod'
+  | 'shake'
+  | 'bow'
+  | 'lookDown'
 
 export type Lang = 'en' | 'zh' | 'ja'
 
@@ -137,6 +155,10 @@ export interface AppSettings {
     endpoint: string
     speedFactor: number
     volume: number
+    /** Play audio as GPT-SoVITS produces it instead of waiting for the whole line */
+    streaming: boolean
+    /** Mouth shapes from the audio spectrum (aa/ih/ou/ee/oh) or open/close by loudness */
+    lipSync: 'visemes' | 'volume'
   }
   narrator: {
     enabled: boolean
@@ -146,7 +168,18 @@ export interface AppSettings {
     maxSpeech: number
     maxSubtitle: number
     toolLineGapSec: number
-    speakOn: { ack: boolean; tools: boolean; permission: boolean; summary: boolean }
+    speakOn: {
+      ack: boolean
+      tools: boolean
+      permission: boolean
+      summary: boolean
+      /** A personal welcome when the app opens */
+      welcome: boolean
+      /** Speak up on her own when the user has been idle (window focused) */
+      idle: boolean
+    }
+    /** Idle minutes before the first unprompted remark (then doubling) */
+    idleMinutes: number
   }
   claude: {
     /** Empty = Claude Code's default */
@@ -158,9 +191,29 @@ export interface AppSettings {
     /** Empty = $AVATAR_CWD or home */
     defaultCwd: string
   }
+  chat: {
+    /** Model for chat mode; empty = same as claude.model */
+    model: string
+    /** Empty = same as claude.effort */
+    effort: EffortLevel | ''
+  }
   ui: {
     /** Slash command names (without "/") shown as one-click chips */
     pinnedCommands: string[]
+    /** Eyes and head follow the mouse while idle */
+    followCursor: boolean
+    /** menu: the game's bright main-menu portrait; studio: plain head-to-waist view */
+    stageLook: 'menu' | 'studio'
+    /** Desktop notifications while the window is in the background */
+    notifications: { permission: boolean; done: boolean }
+  }
+  memory: {
+    /** Remember things about the user and use them in everything the avatar says */
+    enabled: boolean
+  }
+  services: {
+    /** Start local services with the app (only when their endpoint is on this machine) */
+    autoStart: { tts: boolean; stt: boolean }
   }
   extensions: {
     /** Skill ids hidden from Claude (applied when a session starts) */
@@ -248,6 +301,8 @@ export type ClaudeEvent =
       defaultToNo?: boolean
       /** Hide the "allow for this session" option */
       noAlwaysAllow?: boolean
+      /** Current file content for Write, so the dial can show a diff (null = new file) */
+      before?: string | null
     }
   | { t: 'permission-resolved'; reqId: string }
   | { t: 'todos'; todos: TodoItem[] }
@@ -261,6 +316,11 @@ export type ClaudeEvent =
       costUsd: number
       durationMs: number
       numTurns: number
+      /** This turn's share of costUsd (which is cumulative for the session) */
+      turnCostUsd?: number
+      /** This turn's tokens; cache = cache reads + cache writes */
+      tokens?: { input: number; output: number; cache: number }
+      model?: string
     }
   | { t: 'context'; used: number; max: number }
   | { t: 'capabilities'; models: ModelOption[]; commands: CommandInfo[] }
@@ -272,6 +332,80 @@ export type ClaudeEvent =
 
 export type PermissionDecision = 'allow' | 'allow-session' | 'deny' | 'explain'
 
+/** Extra data for a permission answer: a reason sent back to Claude, or a mode to switch to. */
+export interface PermissionExtra {
+  message?: string
+  mode?: PermissionMode
+}
+
+/** Which Claude session an event or command belongs to: project work, or chatting with the avatar. */
+export type SessionMode = 'work' | 'chat'
+
+export interface MemoryEntry {
+  ts: number
+  who: 'user' | 'chloe'
+  mode: SessionMode
+  text: string
+}
+
+/** The avatar's own memory of the user (separate from Claude Code's). */
+export interface MemoryState {
+  /** Long-term facts about the user, most important first */
+  facts: string[]
+  /** Summary of older conversation */
+  digest: string
+  /** Recent entries, verbatim */
+  recent: MemoryEntry[]
+  updatedAt: number
+}
+
+export type ServiceName = 'tts' | 'stt'
+
+export interface ServiceState {
+  name: ServiceName
+  /** external: something else already serves the port; unmanaged: remote endpoint or no script */
+  status: 'stopped' | 'starting' | 'ready' | 'error' | 'external' | 'unmanaged'
+  detail: string
+  /** Started by this app (so the app may stop it) */
+  owned: boolean
+}
+
+export interface UsageDay {
+  /** YYYY-MM-DD, local time */
+  date: string
+  costUsd: number
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+}
+
+export interface UsageHistory {
+  days: UsageDay[]
+  projects: { cwd: string; costUsd: number; turns: number }[]
+  limits: { ts: number; fiveHour: number | null; week: number | null }[]
+}
+
+export type ConfigScope = 'user' | 'project' | 'local'
+
+export interface MemoryFile {
+  path: string
+  scope: ConfigScope | 'auto'
+  label: string
+  exists: boolean
+}
+
+export interface HookEntry {
+  /** scope:event:group:index, stable until the file changes */
+  id: string
+  scope: ConfigScope
+  event: string
+  matcher: string
+  type: string
+  command: string
+  timeout?: number
+}
+
 /** Events from the narrator (main) that drive the avatar. */
 export type AvatarEvent =
   | {
@@ -282,7 +416,12 @@ export type AvatarEvent =
       emotion: Emotion
       motion: AvatarMotion
       audio: ArrayBuffer | null
+      /** Audio follows as say-chunk events, ended by say-end */
+      stream?: boolean
     }
+  /** 16-bit mono PCM for a streaming line */
+  | { t: 'say-chunk'; id: string; pcm: ArrayBuffer; sampleRate: number }
+  | { t: 'say-end'; id: string }
   | { t: 'emotion'; emotion: Emotion }
   | { t: 'tts-status'; ok: boolean; detail: string }
 
@@ -296,13 +435,22 @@ export interface CharacterInfo {
 export interface AppApi {
   pickDirectory(): Promise<string | null>
   startSession(opts: { cwd: string; resume?: string }): Promise<void>
-  send(text: string, attachments?: Attachment[]): Promise<void>
-  interrupt(): Promise<void>
+  send(text: string, attachments?: Attachment[], mode?: SessionMode): Promise<void>
+  interrupt(mode?: SessionMode): Promise<void>
+  /** Start the chat session if it isn't running */
+  chatEnsure(): Promise<void>
+  /** Fresh chat: stop the session, wipe the scratch folder, start again */
+  chatNew(): Promise<void>
+  chatFolder(): Promise<string>
   setPermissionMode(mode: PermissionMode): Promise<void>
-  respondPermission(reqId: string, decision: PermissionDecision): Promise<void>
+  respondPermission(
+    reqId: string,
+    decision: PermissionDecision,
+    extra?: PermissionExtra
+  ): Promise<void>
   getCharacter(): Promise<CharacterInfo>
   getDefaultCwd(): Promise<string>
-  onClaudeEvent(cb: (ev: ClaudeEvent) => void): () => void
+  onClaudeEvent(cb: (ev: ClaudeEvent, src: SessionMode) => void): () => void
   onAvatarEvent(cb: (ev: AvatarEvent) => void): () => void
 
   getSettings(): Promise<AppSettings>
@@ -321,9 +469,9 @@ export interface AppApi {
   /** Fired when the active character (model, voice or persona) is reloaded */
   onCharacterChanged(cb: () => void): () => void
 
-  setModel(model: string): Promise<void>
+  setModel(model: string, mode?: SessionMode): Promise<void>
   getCapabilities(): Promise<{ models: ModelOption[]; commands: CommandInfo[] } | null>
-  setEffort(effort: EffortLevel | ''): Promise<void>
+  setEffort(effort: EffortLevel | '', mode?: SessionMode): Promise<void>
   pickAttachments(): Promise<Attachment[]>
   /** Read a dropped file by path (use getPathForFile first) */
   readAttachment(path: string): Promise<Attachment>
@@ -358,4 +506,26 @@ export interface AppApi {
 
   transcribe(audio: ArrayBuffer): Promise<{ raw: string; text: string }>
   getLimits(): Promise<{ fiveHour: LimitWindow | null; week: LimitWindow | null }>
+
+  servicesStatus(): Promise<ServiceState[]>
+  serviceControl(name: ServiceName, action: 'start' | 'stop' | 'restart'): Promise<void>
+  serviceLogs(name: ServiceName): Promise<string>
+  onServices(cb: (s: ServiceState[]) => void): () => void
+
+  usageHistory(days: number): Promise<UsageHistory>
+
+  listMemory(): Promise<MemoryFile[]>
+  readMemory(path: string): Promise<string>
+  writeMemory(path: string, text: string): Promise<void>
+  deleteMemory(path: string): Promise<void>
+  listHooks(): Promise<{ hooks: HookEntry[]; files: Record<ConfigScope, string> }>
+  /** Add (no id) or replace a hook; returns the updated list */
+  saveHook(entry: Omit<HookEntry, 'id'>, replaceId?: string): Promise<HookEntry[]>
+  deleteHook(id: string): Promise<HookEntry[]>
+
+  memoryGet(): Promise<MemoryState>
+  memorySaveFacts(facts: string[]): Promise<MemoryState>
+  memoryConsolidate(): Promise<MemoryState>
+  memoryClear(what: 'recent' | 'all'): Promise<MemoryState>
+  onMemoryChanged(cb: (m: MemoryState) => void): () => void
 }

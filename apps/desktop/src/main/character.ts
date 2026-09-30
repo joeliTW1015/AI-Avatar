@@ -29,6 +29,12 @@ const DEFAULT_LINES: Record<string, SpokenLine[]> = {
     line('I need your approval for this.', '這一步需要你的批准。'),
     line('Please confirm this action.', '請確認這個操作。')
   ],
+  plan: [
+    line("I've drafted a plan. Please take a look.", '我擬好計畫了，請看一下。'),
+    line("Here's my plan. Tell me what you think.", '這是我的計畫，告訴我你的想法。')
+  ],
+  welcome: [line('Welcome back.', '歡迎回來。')],
+  idle: [line("I'm still here, whenever you're ready.", '我還在這裡，隨時等你。')],
   interrupt: [line('Stopping now.', '已停止。'), line('Understood. Stopped.', '了解，已中斷。')],
   'tool:Read': [line('Reading the file.', '正在讀取檔案。')],
   'tool:Edit': [line('Making changes.', '正在修改。')],

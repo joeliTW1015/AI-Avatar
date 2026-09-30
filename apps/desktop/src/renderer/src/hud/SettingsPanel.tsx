@@ -9,6 +9,8 @@ import type {
   VoiceCandidate
 } from '../../../shared/types'
 import { restartSession, useStore } from '../store/store'
+import { ServicesControl } from './ServicesControl'
+import { MemorySection } from './MemorySection'
 
 type Tab = 'character' | 'voice' | 'narrator' | 'claude'
 
@@ -25,11 +27,20 @@ const LANGS: { value: Lang; label: string }[] = [
   { value: 'ja', label: '日文' }
 ]
 
-const MODELS = ['claude-haiku-4-5', 'claude-sonnet-5', 'claude-opus-5-5', 'claude-fable-5-1']
+const MODELS = [
+  'haiku',
+  'sonnet',
+  'opus',
+  'claude-haiku-4-5',
+  'claude-sonnet-5',
+  'claude-opus-5-5',
+  'claude-fable-5-1'
+]
 
 const PLACEHOLDERS: [string, string][] = [
   ['{{name}}', '角色名字'],
   ['{{persona}}', '角色個性（persona.md）'],
+  ['{{memory}}', '她記得的使用者資訊與最近經過（Chloe 的記憶）'],
   ['{{speechLang}}', '說話語言'],
   ['{{maxSpeech}}', '語音長度上限'],
   ['{{subtitleRule}}', '字幕翻譯規則（不需要字幕時自動改寫）'],
@@ -39,6 +50,9 @@ const PLACEHOLDERS: [string, string][] = [
 const LINE_KEYS: [string, string][] = [
   ['ack', '收到指令'],
   ['permission', '請求權限'],
+  ['plan', '提出計畫'],
+  ['welcome', '開啟時歡迎（模型失敗時）'],
+  ['idle', '閒置時（模型失敗時）'],
   ['interrupt', '被中斷'],
   ['tool:Read', '讀檔'],
   ['tool:Edit', '修改檔案'],
@@ -283,6 +297,11 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
         />
       </Field>
 
+      <MemorySection
+        enabled={settings.memory.enabled}
+        onToggle={(enabled) => set('memory', { enabled })}
+      />
+
       <h2 className="settings-h2">Voice reference</h2>
       <div className="settings-grid">
         <Field label="參考音檔" hint="相對於角色資料夾，3–10 秒">
@@ -468,9 +487,66 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
       <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
         <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
       </Field>
+      <div className="toggle-row">
+        <Toggle
+          checked={v.streaming}
+          onChange={(streaming) => set('voice', { streaming })}
+          label="串流播放（邊生成邊說，開口更快）"
+        />
+      </div>
       <button className="btn" onClick={() => void window.api.previewVoice()}>
         試聽
       </button>
+
+      <h2 className="settings-h2">Avatar</h2>
+      <div className="settings-grid">
+        <Field label="畫面風格" hint="主選單：仿遊戲主選單的明亮窗光近景">
+          <Segmented
+            label="畫面風格"
+            value={settings.ui.stageLook}
+            options={[
+              { value: 'menu', label: '主選單' },
+              { value: 'studio', label: '簡潔' }
+            ]}
+            onChange={(stageLook) => set('ui', { stageLook })}
+          />
+        </Field>
+        <Field label="嘴型" hint="母音嘴型依聲音頻譜推估；音量模式只開合">
+          <Segmented
+            label="嘴型"
+            value={v.lipSync}
+            options={[
+              { value: 'visemes', label: '母音嘴型' },
+              { value: 'volume', label: '音量開合' }
+            ]}
+            onChange={(lipSync) => set('voice', { lipSync })}
+          />
+        </Field>
+      </div>
+      <Toggle
+        checked={settings.ui.followCursor}
+        onChange={(followCursor) => set('ui', { followCursor })}
+        label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"
+      />
+
+      <h2 className="settings-h2">Services</h2>
+      <ServicesControl />
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.services.autoStart.tts}
+          onChange={(tts) =>
+            set('services', { autoStart: { ...settings.services.autoStart, tts } })
+          }
+          label="開啟 app 時自動啟動 TTS"
+        />
+        <Toggle
+          checked={settings.services.autoStart.stt}
+          onChange={(stt) =>
+            set('services', { autoStart: { ...settings.services.autoStart, stt } })
+          }
+          label="開啟 app 時自動啟動 STT（否則第一次語音輸入時才啟動）"
+        />
+      </div>
 
       <h2 className="settings-h2">Dictation</h2>
       <Toggle
@@ -492,7 +568,7 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
             onChange={(language) => set('dictation', { language })}
           />
         </Field>
-        <Field label="STT 服務位址" hint="npm run stt 啟動">
+        <Field label="STT 服務位址" hint="本機位址會自動啟動（見 Services）">
           <input
             value={settings.dictation.endpoint}
             onChange={(e) => set('dictation', { endpoint: e.target.value })}
@@ -544,7 +620,7 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
           <input
             type="number"
             min={4}
-            max={80}
+            max={120}
             value={n.maxSpeech}
             onChange={(e) => set('narrator', { maxSpeech: Number(e.target.value) })}
           />
@@ -553,7 +629,7 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
           <input
             type="number"
             min={8}
-            max={120}
+            max={240}
             value={n.maxSubtitle}
             onChange={(e) => set('narrator', { maxSubtitle: Number(e.target.value) })}
           />
@@ -567,6 +643,15 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
             onChange={(e) => set('narrator', { toolLineGapSec: Number(e.target.value) })}
           />
         </Field>
+        <Field label="閒置多久後主動說話（分鐘）" hint="之後間隔加倍；只在視窗在前景時">
+          <input
+            type="number"
+            min={1}
+            max={120}
+            value={n.idleMinutes}
+            onChange={(e) => set('narrator', { idleMinutes: Number(e.target.value) })}
+          />
+        </Field>
       </div>
       <div className="field">
         <span className="field-label">什麼時候說話</span>
@@ -576,7 +661,9 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
               ['ack', '收到指令'],
               ['tools', '使用工具'],
               ['permission', '請求權限'],
-              ['summary', '每輪結束摘要']
+              ['summary', '每輪結束摘要'],
+              ['welcome', '開啟時歡迎'],
+              ['idle', '閒置時主動說話']
             ] as const
           ).map(([k, label]) => (
             <Toggle
@@ -681,6 +768,51 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
           onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
         />
       </Field>
+      <h2 className="settings-h2">Chat mode</h2>
+      <div className="settings-grid">
+        <Field
+          label="對話模式的模型 Chat model"
+          hint="留空＝和上面的 Claude Code 模型相同；對話建議用快的模型"
+        >
+          <input
+            list="claude-models"
+            value={settings.chat.model}
+            placeholder="Same as Claude Code"
+            onChange={(e) => set('chat', { model: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="對話模式的 effort Chat effort">
+          <Segmented
+            label="Chat effort"
+            value={settings.chat.effort || 'same'}
+            options={[
+              { value: 'same', label: 'Same' },
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Med' },
+              { value: 'high', label: 'High' }
+            ]}
+            onChange={(v) =>
+              set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
+            }
+          />
+        </Field>
+      </div>
+
+      <h2 className="settings-h2">Notifications</h2>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.ui.notifications.permission}
+          onChange={(permission) =>
+            set('ui', { notifications: { ...settings.ui.notifications, permission } })
+          }
+          label="視窗在背景時，需要批准就通知"
+        />
+        <Toggle
+          checked={settings.ui.notifications.done}
+          onChange={(done) => set('ui', { notifications: { ...settings.ui.notifications, done } })}
+          label="視窗在背景時，工作完成（超過 10 秒）就通知"
+        />
+      </div>
       <div className="settings-actions">
         <button
           className="btn btn-primary"

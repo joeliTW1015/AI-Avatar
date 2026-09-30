@@ -9,16 +9,31 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
   max: 'Max'
 }
 
-/** Model picker and effort level for the running session; choices persist in settings. */
+/** Chat: "follow the work session's model" is an extra choice, stored as an empty setting. */
+const SAME = '__same'
+
+/**
+ * Model picker and effort level for the visible session; choices persist in settings (chat
+ * mode has its own, and can follow the work settings).
+ */
 export function ModelSwitch(): React.JSX.Element {
+  const view = useStore((s) => s.view)
+  const chat = view === 'chat'
   const models = useStore((s) => s.models)
   const live = useStore((s) => s.model)
-  const chosen = useStore((s) => s.settings?.claude.model ?? '')
-  const effort = useStore((s) => s.settings?.claude.effort ?? '')
+  const workModel = useStore((s) => s.settings?.claude.model ?? '')
+  const chatModel = useStore((s) => s.settings?.chat.model ?? '')
+  const effort = useStore((s) => (chat ? s.settings?.chat.effort : s.settings?.claude.effort) ?? '')
+  const chosen = chat ? chatModel : workModel
 
   // An empty setting means "Claude Code's default", which the CLI lists as value "default".
-  const current = models.find((m) => m.value === (chosen || 'default')) ?? models[0]
+  const effective = chat && !chatModel ? workModel : chosen
+  const current = models.find((m) => m.value === (effective || 'default')) ?? models[0]
   const efforts = current?.efforts ?? []
+  const pick = (v: string): void =>
+    void window.api.setModel(v === SAME || v === 'default' ? '' : v, view)
+  // In chat, "Default" would be ambiguous next to "Same as Work"; offer concrete models only.
+  const options = chat ? models.filter((m) => m.value !== 'default') : models
 
   return (
     <div className="model-switch">
@@ -26,13 +41,12 @@ export function ModelSwitch(): React.JSX.Element {
         <span className="label">Model</span>
         {models.length ? (
           <select
-            value={current?.value ?? ''}
-            onChange={(e) =>
-              void window.api.setModel(e.target.value === 'default' ? '' : e.target.value)
-            }
+            value={chat && !chatModel ? SAME : (current?.value ?? '')}
+            onChange={(e) => pick(e.target.value)}
             title={current?.description}
           >
-            {models.map((m) => (
+            {chat && <option value={SAME}>Same as Work</option>}
+            {options.map((m) => (
               <option key={m.value} value={m.value}>
                 {m.displayName}
               </option>
@@ -48,8 +62,8 @@ export function ModelSwitch(): React.JSX.Element {
           <div className="modes">
             <button
               aria-pressed={effort === ''}
-              onClick={() => void window.api.setEffort('')}
-              title="模型預設"
+              onClick={() => void window.api.setEffort('', view)}
+              title={chat ? 'Same as the work session' : "The model's default"}
             >
               Auto
             </button>
@@ -57,7 +71,7 @@ export function ModelSwitch(): React.JSX.Element {
               <button
                 key={lvl}
                 aria-pressed={effort === lvl}
-                onClick={() => void window.api.setEffort(lvl)}
+                onClick={() => void window.api.setEffort(lvl, view)}
               >
                 {EFFORT_LABELS[lvl]}
               </button>

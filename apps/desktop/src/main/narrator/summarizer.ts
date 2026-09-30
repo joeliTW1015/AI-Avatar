@@ -2,40 +2,54 @@ import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-age
 import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/types'
 import type { Character } from '../character'
 
-export interface Line {
+/** One sentence the avatar says, with its own emotion. */
+export interface Segment {
   speech: string
   subtitle?: string
   emotion: Emotion
+}
+
+/** What the model wrote for one moment: one or more sentences and an optional gesture. */
+export interface Line {
+  segments: Segment[]
   motion: AvatarMotion
 }
 
-const EMOTIONS: Emotion[] = ['neutral', 'happy', 'sad', 'angry', 'surprised', 'relaxed', 'thinking']
-const MOTIONS: AvatarMotion[] = ['none', 'greeting', 'peaceSign', 'modelPose']
+const EMOTIONS: Emotion[] = [
+  'neutral',
+  'happy',
+  'pensive',
+  'uneasy',
+  'sad',
+  'surprised',
+  'relaxed',
+  'angry'
+]
+const MOTIONS: AvatarMotion[] = ['none', 'nod', 'bow', 'greeting', 'peaceSign']
 /** Restart the helper session periodically so its context stays small. */
 const MAX_TURNS_PER_SESSION = 30
 const TIMEOUT_MS = 12_000
 
 const LANG_NAMES: Record<Lang, string> = {
-  en: '英文',
-  zh: '繁體中文（台灣用語，絕不使用簡體字）',
-  ja: '日文'
+  en: 'English',
+  zh: 'Traditional Chinese (Taiwan usage, never Simplified)',
+  ja: 'Japanese'
 }
 
-const unit = (lang: Lang, n: number): string => (lang === 'en' ? `${n} 個英文單字` : `${n} 字`)
+const unit = (lang: Lang, n: number): string => (lang === 'en' ? `${n} words` : `${n} characters`)
 
 /** Whether the narrator should produce a separate subtitle line. */
 export function wantsSubtitle(s: AppSettings): boolean {
   return s.voice.subtitleLang !== 'off' && s.voice.subtitleLang !== s.voice.speechLang
 }
 
-export function buildSystemPrompt(ch: Character, s: AppSettings): string {
+export function buildSystemPrompt(ch: Character, s: AppSettings, memory = ''): string {
   const v = s.voice
   const sub = wantsSubtitle(s) ? (v.subtitleLang as Lang) : null
-  const fields = [
+  const lineFields = [
     '"speech":"..."',
     ...(sub ? ['"subtitle":"..."'] : []),
-    `"emotion":"${EMOTIONS.join('|')}"`,
-    `"motion":"${MOTIONS.join('|')}"`
+    `"emotion":"${EMOTIONS.join('|')}"`
   ]
   const vars: Record<string, string> = {
     name: ch.config.name,
@@ -45,11 +59,14 @@ export function buildSystemPrompt(ch: Character, s: AppSettings): string {
     maxSpeech: unit(v.speechLang, s.narrator.maxSpeech),
     maxSubtitle: sub ? unit(sub, s.narrator.maxSubtitle) : '',
     subtitleRule: sub
-      ? `subtitle 是 speech 的${LANG_NAMES[sub]}翻譯，意思一致，${unit(sub, s.narrator.maxSubtitle)}以內`
-      : '不需要 subtitle 欄位',
-    format: `{${fields.join(',')}}`
+      ? `each line's "subtitle" is a faithful ${LANG_NAMES[sub]} translation of its speech; all subtitles together at most ${unit(sub, s.narrator.maxSubtitle)}`
+      : 'no "subtitle" field is needed',
+    format: `{"lines":[{${lineFields.join(',')}}],"motion":"${MOTIONS.join('|')}"}`
   }
-  return s.narrator.promptTemplate.replace(/\{\{(\w+)\}\}/g, (m, k: string) => vars[k] ?? m)
+  vars.memory = memory
+  const out = s.narrator.promptTemplate.replace(/\{\{(\w+)\}\}/g, (m, k: string) => vars[k] ?? m)
+  // Custom templates from before memory existed have no placeholder: append the block.
+  return memory && !s.narrator.promptTemplate.includes('{{memory}}') ? `${out}\n\n${memory}` : out
 }
 
 /**
@@ -68,7 +85,9 @@ export class Summarizer {
 
   constructor(
     private ch: Character,
-    private settings: () => AppSettings
+    private settings: () => AppSettings,
+    /** What the character remembers about the user, for the system prompt */
+    private memory: () => string = () => ''
   ) {}
 
   summarize(event: string): Promise<Line | null> {
@@ -106,7 +125,7 @@ export class Summarizer {
       prompt: input,
       options: {
         model: this.settings().narrator.model,
-        systemPrompt: buildSystemPrompt(this.ch, this.settings()),
+        systemPrompt: buildSystemPrompt(this.ch, this.settings(), this.memory()),
         tools: [],
         settingSources: [],
         persistSession: false,
@@ -149,7 +168,7 @@ export class Summarizer {
     const line = await this.askOnce(event)
     if (line || !this.q) return line
     // Usually the model slipped out of JSON; one short correction brings it back.
-    return this.askOnce('格式不對。請依照規則，只輸出一行 JSON。')
+    return this.askOnce('Wrong format. Follow the rules and output one line of JSON only.')
   }
 
   private async askOnce(event: string): Promise<Line | null> {
@@ -184,24 +203,49 @@ export class Summarizer {
   }
 }
 
+type RawSegment = { speech?: unknown; subtitle?: unknown; emotion?: unknown }
+
+/**
+ * Parse `{"lines":[{speech, subtitle, emotion}…], "motion"}` (or the older single
+ * `{speech, subtitle, emotion, motion}`). Sentences beyond the length limit are dropped whole.
+ */
 export function parseLine(text: string, s: AppSettings): Line | null {
   const match = text.match(/\{[\s\S]*\}/)
   if (!match) return null
+  let obj: RawSegment & { lines?: unknown; motion?: unknown }
   try {
-    const obj = JSON.parse(match[0]) as Partial<Record<keyof Line, string>>
-    if (!obj.speech?.trim()) return null
-    const sub = wantsSubtitle(s) ? obj.subtitle?.trim() : undefined
-    return {
-      speech: clampText(obj.speech.trim(), s.voice.speechLang, s.narrator.maxSpeech),
-      subtitle: sub
-        ? clampText(sub, s.voice.subtitleLang as Lang, s.narrator.maxSubtitle)
-        : undefined,
-      emotion: EMOTIONS.includes(obj.emotion as Emotion) ? (obj.emotion as Emotion) : 'neutral',
-      motion: MOTIONS.includes(obj.motion as AvatarMotion) ? (obj.motion as AvatarMotion) : 'none'
-    }
+    obj = JSON.parse(match[0])
   } catch {
     return null
   }
+  const raw: RawSegment[] = Array.isArray(obj.lines) ? (obj.lines as RawSegment[]) : [obj]
+  const lang = s.voice.speechLang
+  const subs = wantsSubtitle(s)
+  const words = (t: string): number =>
+    lang === 'en' ? t.split(/\s+/).filter(Boolean).length : [...t].length
+  const segments: Segment[] = []
+  let used = 0
+  for (const r of raw) {
+    const speech = typeof r.speech === 'string' ? r.speech.trim() : ''
+    if (!speech) continue
+    const room = s.narrator.maxSpeech * 1.2 - used
+    if (segments.length && words(speech) > room) break
+    const clamped = clampText(speech, lang, Math.max(room, 4))
+    used += words(clamped)
+    const sub = subs && typeof r.subtitle === 'string' ? r.subtitle.trim() : ''
+    segments.push({
+      speech: clamped,
+      subtitle: sub
+        ? clampText(sub, s.voice.subtitleLang as Lang, s.narrator.maxSubtitle)
+        : undefined,
+      emotion: EMOTIONS.includes(r.emotion as Emotion) ? (r.emotion as Emotion) : 'neutral'
+    })
+  }
+  if (!segments.length) return null
+  const motion = MOTIONS.includes(obj.motion as AvatarMotion)
+    ? (obj.motion as AvatarMotion)
+    : 'none'
+  return { segments, motion }
 }
 
 /**
@@ -211,7 +255,8 @@ export function parseLine(text: string, s: AppSettings): Line | null {
 export function clampText(text: string, lang: Lang, limit: number): string {
   const en = lang === 'en'
   const len = (t: string): number => (en ? t.split(/\s+/).filter(Boolean).length : [...t].length)
-  if (len(text) <= limit) return text
+  // Slight overshoots are fine; cutting the last sentence sounds like she stopped mid-thought.
+  if (len(text) <= limit * 1.2) return text
   const take = (parts: string[]): string => {
     let out = ''
     for (const p of parts) {

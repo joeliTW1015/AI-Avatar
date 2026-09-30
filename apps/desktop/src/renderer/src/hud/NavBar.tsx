@@ -1,4 +1,4 @@
-import { restartSession, useStore } from '../store/store'
+import { restartSession, sessionBusy, useStore } from '../store/store'
 
 const shortPath = (p: string): string => {
   const parts = p.split(/[\\/]/).filter(Boolean)
@@ -8,7 +8,7 @@ const shortPath = (p: string): string => {
 /** Stage top-left: where you are (project) and where you can go (sessions, git, extensions, settings). */
 export function NavBar(): React.JSX.Element {
   const cwd = useStore((s) => s.cwd)
-  const busy = useStore((s) => s.busy)
+  const busy = useStore((s) => sessionBusy(s, 'work'))
   const st = useStore.getState
 
   const pickProject = async (): Promise<void> => {
@@ -17,11 +17,11 @@ export function NavBar(): React.JSX.Element {
   }
 
   return (
-    <nav className="navbar" aria-label="導覽">
+    <nav className="navbar" aria-label="Navigation">
       <button
         className="nav-primary"
         onClick={() => st().setSessionsOpen(true)}
-        title="對話與專案（Ctrl+O）"
+        title="Sessions and projects (Ctrl+O)"
       >
         Sessions
       </button>
@@ -29,10 +29,10 @@ export function NavBar(): React.JSX.Element {
         className="nav-project"
         onClick={pickProject}
         disabled={busy}
-        title={`${cwd}\n點擊切換專案資料夾（開始新對話）`}
+        title={`${cwd}\nClick to switch project folder (starts a new session)`}
       >
         <span className="label">Project</span>
-        <span className="nav-path">{cwd ? shortPath(cwd) : '未選擇'}</span>
+        <span className="nav-path">{cwd ? shortPath(cwd) : 'none'}</span>
       </button>
       <span className="nav-sep" aria-hidden="true" />
       <button className="nav-link" onClick={() => st().setGitOpen(true)} title="Git（Ctrl+G）">
@@ -47,8 +47,15 @@ export function NavBar(): React.JSX.Element {
       </button>
       <button
         className="nav-link"
+        onClick={() => st().setUsageOpen(true)}
+        title="Usage history (Ctrl+U)"
+      >
+        Usage
+      </button>
+      <button
+        className="nav-link"
         onClick={() => st().setSettingsOpen(true)}
-        title="設定（Ctrl+,）"
+        title="Settings (Ctrl+,)"
       >
         Settings
       </button>

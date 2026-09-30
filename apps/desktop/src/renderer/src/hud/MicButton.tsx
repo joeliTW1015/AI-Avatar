@@ -33,9 +33,11 @@ export function MicButton({
         audio: { echoCancellation: true, noiseSuppression: true }
       })
     } catch {
-      useStore
-        .getState()
-        .pushToast({ label: 'MIC UNAVAILABLE', detail: '無法使用麥克風', tone: 'alert' })
+      useStore.getState().pushToast({
+        label: 'MIC UNAVAILABLE',
+        detail: 'The microphone is not available',
+        tone: 'alert'
+      })
       return
     }
     const ctx = new AudioContext()
@@ -70,7 +72,7 @@ export function MicButton({
         else
           useStore
             .getState()
-            .pushToast({ label: 'NO SPEECH', detail: '沒有聽到內容', tone: 'warn' })
+            .pushToast({ label: 'NO SPEECH', detail: 'Nothing was heard', tone: 'warn' })
       } catch (err) {
         const msg = String((err as Error).message ?? err).replace(
           /^Error invoking remote method '[^']+': (Error: )?/,
@@ -119,8 +121,8 @@ export function MicButton({
       data-state={listening}
       onClick={toggle}
       disabled={listening === 'transcribing'}
-      title={listening === 'recording' ? '停止並辨識（Ctrl+M）' : '語音輸入（Ctrl+M）'}
-      aria-label="語音輸入"
+      title={listening === 'recording' ? 'Stop and transcribe (Ctrl+M)' : 'Dictate (Ctrl+M)'}
+      aria-label="Dictation"
     >
       {listening === 'recording' ? (
         <span className="mic-levels" aria-hidden="true">

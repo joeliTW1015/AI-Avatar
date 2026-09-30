@@ -23,9 +23,9 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
     case 'Agent':
       return s('description')
     case 'TodoWrite':
-      return Array.isArray(input.todos) ? `${input.todos.length} 項目標` : ''
+      return Array.isArray(input.todos) ? `${input.todos.length} todos` : ''
     case 'ExitPlanMode':
-      return '計畫已完成，等待核准'
+      return 'Plan ready for review'
     default: {
       const first = Object.values(input).find((v) => typeof v === 'string')
       return typeof first === 'string' ? first : ''

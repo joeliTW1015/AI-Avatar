@@ -39,20 +39,91 @@ def jaw(deg):
     return {"Jaw": ("rot", ("X", deg))}
 
 
+LOWER_LIP = ("Bip_FaceLipMiLoOut", "Bip_FaceLipBumpLoOut_L", "Bip_FaceLipBumpLoOut_R")
+# The upper lip line (children of Head), centre to corner; the lower lip hangs from Jaw.
+UPPER_LIP = ("Bip_FaceLipMiUpOut", "Bip_FaceLipEdgeOut_L", "Bip_FaceLipEdgeOut_R", "Bip_FaceLipRoll1Out_L",
+             "Bip_FaceLipRoll1Out_R", "Bip_FaceLipRoll2Out_L", "Bip_FaceLipRoll2Out_R")
+# How strongly each lip bone follows the mouth corner: 1 at the corner, fading toward the centre.
+# (Moving the near-centre bones as much as the corners lifts the upper lip into triangles.)
+CORNER_FALLOFF = {"Bip_FaceLipRoll2Out": 0.7, "Bip_FaceLipRoll1Out": 0.35, "Bip_FaceLipEdgeOut": 0.1,
+                  "Bip_FaceLipRidge2Out": 0.5, "Bip_FaceLipRidge1Out": 0.25, "Bip_FaceLipBumpLoOut": 0.1}
+# Lower-lip inner bones hang from Jaw, not from their outer partner, so they must be moved along
+# explicitly — otherwise the outer lip moves away from the inner edge and leaves dents ("holes").
+INNER_PARTNERS = {"Bip_FaceLipMiLoOut": "Bip_FaceLipMiLoIn",
+                  **{f"Bip_FaceLipBumpLoOut_{s}": f"Bip_FaceLipBumpLoIn_{s}" for s in "LR"},
+                  **{f"Bip_FaceLipRidge1Out_{s}": f"Bip_FaceLipRidge1In_{s}" for s in "LR"}}
+
+
+def with_inner(expr):
+    out = dict(expr)
+    for o, i in INNER_PARTNERS.items():
+        if o in expr and i not in expr and expr[o][0] == "move":
+            out[i] = expr[o]
+    return out
+
+
+def upper_lip(dy=0.0, dz=0.0):
+    """Move the whole upper lip line: raise (dz > 0) or push forward (dy < 0)."""
+    return {n: ("move", (0, dy, dz)) for n in UPPER_LIP}
+
+
+def smile_line(dx, dy=0.0, dz=0.0):
+    """Corners plus the lip bones beside them, fading toward the centre, so a smile curves the
+    whole lip line instead of pinching the corners into hooks."""
+    out = side_move(MOUTH_CORNERS, dx, dy, dz)
+    for base, k in CORNER_FALLOFF.items():
+        out.update(side_move((base + "_L", base + "_R"), dx * k, dy * k, dz * k))
+    return out
+
+
+def corners(dx, dy=0.0, dz=0.0):
+    """Mouth corners. (The LipEdge bones belong to the upper lip: moving them with the corners
+    lifts the upper lip into triangles, so they stay put.)"""
+    return side_move(MOUTH_CORNERS, dx, dy, dz)
+
+
+def jaw_open(deg):
+    """Open the jaw with the corners following it down and the lower lip rolled slightly in;
+    rotating the jaw alone leaves the corners high (hooks) and shows the inside of the lip."""
+    return {
+        **jaw(deg),
+        **corners(-0.00016 * deg, 0, -0.0004 * deg),
+        **{n: ("move", (0, 0.00012 * deg, 0)) for n in LOWER_LIP},
+    }
+
+
+BROWS_INNER = ("Bip_FaceBrowLoIn_L", "Bip_FaceBrowLoIn_R", "Bip_FaceBrowUpIn_L", "Bip_FaceBrowUpIn_R")
+BROWS_MID = ("Bip_FaceBrowLo_L", "Bip_FaceBrowLo_R", "Bip_FaceBrowUp_L", "Bip_FaceBrowUp_R")
+BROWS_OUTER = ("Bip_FaceBrowLoOut_L", "Bip_FaceBrowLoOut_R", "Bip_FaceBrowUpOut_L", "Bip_FaceBrowUpOut_R")
+CHEEKS_UP = ("Bip_FaceCheekFront00_L", "Bip_FaceCheekFront00_R", "Bip_FaceCheekFront01_L",
+             "Bip_FaceCheekFront01_R", "Bip_FaceCheekFront02_L", "Bip_FaceCheekFront02_R",
+             "Bip_FaceCheekLo00_L", "Bip_FaceCheekLo00_R", "Bip_FaceCheekLo01_L", "Bip_FaceCheekLo01_R",
+             "Bip_FaceCheekSide01_L", "Bip_FaceCheekSide01_R", "Bip_FaceCheekSide02_L",
+             "Bip_FaceCheekSide02_R")
+
+
 EXPRESSIONS = {
-    "aa": {**jaw(15)},
-    "ih": {**jaw(7), **side_move(MOUTH_CORNERS, 0.003, 0, 0.001)},
-    "ou": {**jaw(6), **side_move(MOUTH_CORNERS, -0.006, -0.003), **{n: ("move", (0, -0.003, 0)) for n in LIPS_OUT}},
-    "ee": {**jaw(5), **side_move(MOUTH_CORNERS, 0.006, 0.001, 0.001)},
-    "oh": {**jaw(11), **side_move(MOUTH_CORNERS, -0.004, -0.002), **{n: ("move", (0, -0.002, 0)) for n in LIPS_OUT}},
+    "aa": {**jaw_open(13), **upper_lip(0, 0.003)},
+    "ih": {**jaw_open(7), **corners(0.003, 0, 0.001), **upper_lip(0, 0.0024)},
+    "ou": {**jaw_open(6), **corners(-0.006, -0.003), **{n: ("move", (0, -0.003, 0)) for n in LIPS_OUT},
+           **upper_lip(-0.005, 0.001)},
+    "ee": {**jaw_open(5), **corners(0.006, 0.001, 0.001), **upper_lip(0, 0.0028)},
+    "oh": {**jaw_open(10), **corners(-0.004, -0.002), **{n: ("move", (0, -0.002, 0)) for n in LIPS_OUT},
+           **upper_lip(-0.0035, 0.0018)},
+    # The menu Chloe's welcoming smile: closed lips, corners drawn back and out, then up,
+    # cheeks up, soft raised brows (opening the jaw here exposes the teeth edge and reads as a grimace).
     "happy": {
-        **side_move(MOUTH_CORNERS, 0.004, 0.002, 0.008),
-        **side_move(("Bip_FaceCheekFront00_L", "Bip_FaceCheekFront00_R", "Bip_FaceCheekFront01_L",
-                     "Bip_FaceCheekFront01_R", "Bip_FaceCheekFront02_L", "Bip_FaceCheekFront02_R",
-                     "Bip_FaceCheekLo00_L", "Bip_FaceCheekLo00_R", "Bip_FaceCheekLo01_L", "Bip_FaceCheekLo01_R",
-                     "Bip_FaceCheekSide01_L", "Bip_FaceCheekSide01_R", "Bip_FaceCheekSide02_L",
-                     "Bip_FaceCheekSide02_R"), 0.001, 0, 0.004),
-        "__lower": 0.0018,
+        # Upper lip line lifts a little and thins (drawn back); the corners then widen and rise.
+        **upper_lip(0.0008, 0.0012),
+        **smile_line(0.009, 0.005, 0.008),
+        **{n: ("move", (0, 0.0008, 0)) for n in LOWER_LIP},
+        **{n: ("move", (0, 0, 0.0008)) for n in ("Bip_FaceUpperLipUp", "Bip_FaceUpperLipUp00_L",
+                                                 "Bip_FaceUpperLipUp00_R")},
+        # Cheeks bulge up and forward; lower lids push up so the eyes smile too.
+        **side_move(CHEEKS_UP, 0.0016, -0.001, 0.0062),
+        **side_move(BROWS_INNER + BROWS_MID, 0, 0, 0.0012),
+        "__lower": 0.0038,
+        "__lids": 0.12,
     },
     "sad": {
         **side_move(MOUTH_CORNERS, 0, 0, -0.004),
@@ -72,11 +143,36 @@ EXPRESSIONS = {
                      "Bip_FaceBrowUp_L", "Bip_FaceBrowUp_R", "Bip_FaceBrowUpOut_L", "Bip_FaceBrowUpOut_R"), 0, 0, 0.005),
         "__lids": -0.2,
     },
+    # Unease: inner brows drawn up and together, lips pressed, corners pulled in and down.
+    "uneasy": {
+        **side_move(BROWS_INNER, -0.0012, 0, 0.0042),
+        **side_move(BROWS_OUTER, 0, 0, -0.0008),
+        **side_move(MOUTH_CORNERS, -0.0015, 0, -0.0022),
+        **{n: ("move", (0, 0.0012, 0)) for n in LIPS_OUT},
+        "__lids": -0.08,
+    },
+    # Deep in thought: brows slightly knit and lowered, lids heavier, lower lip pushed up.
+    "pensive": {
+        **side_move(BROWS_INNER, -0.0015, 0, -0.0012),
+        **side_move(BROWS_MID, 0, 0, -0.0008),
+        **side_move(MOUTH_CORNERS, -0.001, 0, -0.0008),
+        **{n: ("move", (0, -0.0004, 0.0009)) for n in LOWER_LIP},
+        "__lids": 0.28,
+    },
+    # Brow flash for stressed syllables while talking (driven by stage/speechMotion.ts).
+    "browUp": {**side_move(BROWS_INNER + BROWS_MID, 0, 0, 0.004), **side_move(BROWS_OUTER, 0, 0, 0.0025)},
     "relaxed": {**side_move(MOUTH_CORNERS, 0.002, 0, 0.003), "__lids": 0.35, "__lower": 0.0008},
     "blink": {"__lids": 1.0},
+    # The lid pose half way, baked from the bones: blending blinkHalf then blink follows the
+    # eyeball's curve instead of cutting through it (a linear 0.5 × blink does).
+    "blinkHalf": {"__lids": 0.5, "__lower": 0.0004},
+    # Upper lids raised, for looking up (lids follow the gaze).
+    "lidUp": {"__lids": -0.25},
     "blinkLeft": {"__lids_L": 1.0},
     "blinkRight": {"__lids_R": 1.0},
 }
+
+EXPRESSIONS = {name: with_inner(e) for name, e in EXPRESSIONS.items()}
 
 # ---------------------------------------------------------------- XPS ascii import
 
@@ -218,7 +314,48 @@ def make_material(short, textures):
         bsdf.inputs["Emission Strength"].default_value = 4.0
     if short in ("eyes", "caruncle"):
         bsdf.inputs["Roughness"].default_value = 0.15
+    if short == "mouth":
+        bsdf.inputs["Roughness"].default_value = 0.3
+    if short == "head" and img:
+        rough = lip_roughness(img)
+        rtex = nt.nodes.new("ShaderNodeTexImage")
+        rtex.image = rough
+        nt.links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
     return mat
+
+
+# The rip's specular maps are empty placeholders, so glossy lips (a big part of the menu look)
+# come from a roughness map derived from the diffuse: red lip pixels inside the lip area of
+# the UV layout get low roughness, the rest of the skin stays soft.
+SKIN_ROUGHNESS = 0.5
+LIP_ROUGHNESS = 0.36  # glossier than this magnifies the seam down the middle of the lower lip
+LIP_BOX = (0.39, 0.61, 0.33, 0.47)  # u0, u1, v0, v1 of the lips, image top-down
+
+
+def lip_roughness(diffuse):
+    import numpy as np
+
+    w, h = diffuse.size
+    px = np.array(diffuse.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1]  # top-down
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    red = np.clip((r - (g + b) / 2 - 0.08) / 0.12, 0, 1)
+    box = np.zeros_like(red)
+    u0, u1, v0, v1 = LIP_BOX
+    box[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)] = 1
+    mask = red * box
+    for _ in range(3):  # soften the edge (box blur, 9 px)
+        k = 4
+        pad = np.pad(mask, k, mode="edge")
+        c = pad.cumsum(0).cumsum(1)
+        mask = (c[2 * k:, 2 * k:] - c[:-2 * k, 2 * k:] - c[2 * k:, :-2 * k] + c[:-2 * k, :-2 * k])[: h, : w] / (2 * k) ** 2
+    rough = SKIN_ROUGHNESS + (LIP_ROUGHNESS - SKIN_ROUGHNESS) * np.clip(mask, 0, 1)
+    out = np.ones((h, w, 4), dtype=np.float32)
+    out[..., 0] = out[..., 1] = out[..., 2] = rough
+    img = bpy.data.images.new("head_roughness", w, h, float_buffer=False)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels[:] = out[::-1].ravel()
+    img.pack()
+    return img
 
 
 # ---------------------------------------------------------------- posing helpers
@@ -288,6 +425,89 @@ def to_t_pose(arm, meshes):
     bpy.ops.object.mode_set(mode="POSE")
     bpy.ops.pose.armature_apply(selected=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+
+
+# ---------------------------------------------------------------- shoulder repair
+# In the game the dress covers the top of the shoulders, so that part of the body mesh has
+# almost no UV space (it samples the dark "under the dress" area of body_d) and poor geometry
+# that crumples when the arms are raised to the T-pose. Once exposed it shows dark stripes and
+# faceted shading. Repair: smooth the crumpled vertices against their rest shape, rebuild their
+# normals from the geometry, and paint the dark texture area with the surrounding skin tone.
+SHOULDER_BONES = ("UpperArm", "Clavicle")
+
+
+def fix_shoulders(body):
+    import numpy as np
+
+    groups = [g.index for g in body.vertex_groups if any(k in g.name for k in SHOULDER_BONES)]
+    vg = body.vertex_groups.new(name="shoulder_fix")
+    region = set()
+    for v in body.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group in groups)
+        if w > 0.02:
+            vg.add([v.index], min(1.0, w * 1.5), "REPLACE")
+            region.add(v.index)
+    # Corrective smooth: relax the crumple while keeping the rest-shape detail elsewhere.
+    mod = body.modifiers.new("ShoulderSmooth", "CORRECTIVE_SMOOTH")
+    mod.vertex_group = "shoulder_fix"
+    mod.rest_source = "ORCO"
+    mod.smooth_type = "LENGTH_WEIGHTED"
+    mod.factor = 0.5
+    mod.iterations = 12
+    bpy.context.view_layer.objects.active = body
+    with bpy.context.temp_override(object=body, active_object=body):
+        bpy.ops.object.modifier_move_to_index(modifier="ShoulderSmooth", index=0)
+        bpy.ops.object.modifier_apply(modifier="ShoulderSmooth")
+    # Normals: geometric (smooth) inside the region, the game's custom normals everywhere else.
+    me = body.data
+    corner = [tuple(c.vector) for c in me.corner_normals]
+    vnorm = [tuple(v.normal) for v in me.vertices]
+    me.normals_split_custom_set(
+        [vnorm[lp.vertex_index] if lp.vertex_index in region else corner[i] for i, lp in enumerate(me.loops)]
+    )
+    # Texture: fill the dark area with blurred skin from around it (normalized convolution).
+    img = next((n.image for n in body.data.materials[0].node_tree.nodes if n.type == "TEX_IMAGE"), None)
+    if img is None:
+        return
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    lum = px[..., :3] @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    skin = (lum > 0.3).astype(np.float32)
+
+    def blur(a, k):
+        pad = np.pad(a, ((k, k), (k, k)) + ((0, 0),) * (a.ndim - 2), mode="edge")
+        c = pad.cumsum(0).cumsum(1)
+        return (c[2 * k:, 2 * k:] - c[:-2 * k, 2 * k:] - c[2 * k:, :-2 * k] + c[:-2 * k, :-2 * k])[:h, :w]
+
+    k = 48
+    num = blur(px[..., :3] * skin[..., None], k)
+    den = blur(skin, k)[..., None]
+    fill = num / np.maximum(den, 1e-4)
+    dark = np.clip((0.3 - lum) / 0.1, 0, 1)[..., None]
+    px[..., :3] = px[..., :3] * (1 - dark) + fill * dark
+    img.pixels[:] = px.ravel()
+    img.pack()
+
+
+# ---------------------------------------------------------------- denser hair
+# The hair cards are semi-transparent and sparse on top. Make their alpha more solid in the mid
+# range. (Painting the scalp under them was tried and dropped: no reliable way to find exactly
+# the covered skin, and paint on visible skin looked worse than the sparse hair.)
+HAIR_ALPHA_GAIN = 1.2
+HAIR_ALPHA_GAMMA = 0.8
+
+
+def densify_hair(hair):
+    import numpy as np
+
+    img = next((n.image for n in hair.data.materials[0].node_tree.nodes if n.type == "TEX_IMAGE"), None)
+    if img is None:
+        return
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    px[..., 3] = np.clip(px[..., 3] * HAIR_ALPHA_GAIN, 0, 1) ** HAIR_ALPHA_GAMMA
+    img.pixels[:] = px.ravel()
+    img.pack()
 
 
 # ---------------------------------------------------------------- expressions
@@ -378,6 +598,14 @@ def main():
     arm.data.pose_position = "POSE"
     to_t_pose(arm, meshes)
     print("[xps] T-pose applied", flush=True)
+    body = next((m for m in meshes if m.name == "body"), None)
+    if body:
+        fix_shoulders(body)
+        print("[xps] shoulders repaired", flush=True)
+    hair = next((m for m in meshes if m.name == "hair"), None)
+    if hair:
+        densify_hair(hair)
+        print("[xps] hair alpha densified", flush=True)
     bake_expressions(arm, meshes)
     bpy.ops.export_scene.gltf(
         filepath=OUT,

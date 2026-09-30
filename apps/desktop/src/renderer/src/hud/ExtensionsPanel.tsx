@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { McpAddRequest, McpServerInfo, PluginInfo, SkillInfo } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { HooksTab, MemoryTab } from './ConfigTabs'
 
-type Tab = 'mcp' | 'skills' | 'plugins'
+type Tab = 'mcp' | 'skills' | 'plugins' | 'memory' | 'hooks'
 
 const errText = (err: unknown): string =>
   String((err as Error)?.message ?? err).replace(
@@ -66,7 +67,7 @@ function ExtensionsDialog(): React.JSX.Element {
       <div className="settings">
         <header className="settings-head">
           <div>
-            <div className="label settings-eyebrow">Capabilities</div>
+            <div className="label settings-eyebrow">Capabilities &amp; config</div>
             <h1 className="settings-title">Extensions</h1>
           </div>
           <button className="settings-close" onClick={close}>
@@ -78,7 +79,9 @@ function ExtensionsDialog(): React.JSX.Element {
             [
               ['mcp', 'MCP', '外部工具伺服器'],
               ['skills', 'Skills', '技能'],
-              ['plugins', 'Plugins', '外掛套件']
+              ['plugins', 'Plugins', '外掛套件'],
+              ['memory', 'Memory', 'CLAUDE.md 與記憶'],
+              ['hooks', 'Hooks', '事件觸發的指令']
             ] as const
           ).map(([id, label, hint]) => (
             <button key={id} aria-current={tab === id} onClick={() => setTab(id)}>
@@ -100,6 +103,8 @@ function ExtensionsDialog(): React.JSX.Element {
           {tab === 'mcp' && <McpTab onError={setError} />}
           {tab === 'skills' && <SkillsTab onDirty={() => setDirty(true)} onError={setError} />}
           {tab === 'plugins' && <PluginsTab onError={setError} />}
+          {tab === 'memory' && <MemoryTab onDirty={() => setDirty(true)} onError={setError} />}
+          {tab === 'hooks' && <HooksTab onDirty={() => setDirty(true)} onError={setError} />}
         </div>
       </div>
     </div>

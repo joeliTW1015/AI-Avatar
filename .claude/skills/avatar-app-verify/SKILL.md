@@ -21,20 +21,22 @@ Screenshots land in `$SHOTS` (default `/tmp/ai-avatar-shots`).
 
 ## 2. Step reference
 
-Each step is an object; keys run in this order: `wait`, `type`, `key`, `click`, `waitFor`,
-`approveUntilResult`/`denyUntilResult`, `dictateFile`, `eval`, `shot`.
+Each step is an object; keys run in this order: `wait`, `type`, `fill`, `key`, `click`, `waitFor`,
+`approveUntilResult`/`denyUntilResult`, `dictateFile`, `eval`, `mainEval`, `shot`.
 
 | key | meaning |
 |---|---|
 | `wait: ms` | sleep (start with ~8000 so the model and CLI are ready) |
 | `type: "text"` | fill the input and press Enter (sends to Claude) |
-| `key: "Control+g"` | keypress (`Control+o` Sessions, `Control+g` Git, `Control+e` Extensions, `Control+Comma` Settings, `Control+m` mic, `Escape`) |
+| `fill: ["selector", "text"]` | fill another field (e.g. `.plan-foot textarea`) |
+| `key: "Control+g"` | keypress (`Control+o` Sessions, `Control+g` Git, `Control+e` Extensions, `Control+u` Usage, `Control+Comma` Settings, `Control+m` mic, `Escape`) |
 | `click: "selector"` | Playwright selector, e.g. `button:has-text(\"Generate message\")` |
 | `waitFor: "selector"`, `timeout` | e.g. `.entry-result` = the turn finished |
-| `approveUntilResult` / `denyUntilResult` | answer every permission dial until the turn ends |
+| `approveUntilResult` / `denyUntilResult` | answer every permission dial until a new result appears (plans need `click` on `button:has-text(\"Approve · Accept Edits\")`) |
 | `dictateFile: "/path.wav"` | run the dictation pipeline (STT + polish) on a file |
 | `eval: "js"` | evaluate in the renderer; `window.api.*` and `window.__viewer` are available |
-| `shot: "name"`, `crop: [x0,y0,x1,y1]`, `scale` | screenshot; crop is fractions of the window |
+| `mainEval: "({ app, BrowserWindow }) => …"` | evaluate in the main process with the electron module |
+| `shot: "name"`, `crop: [x0,y0,x1,y1]` or `"face"`/`"eyes"`/`"mouth"` | screenshot; crop is fractions of the window, or a box around the head's projected position (use these for face checks — the window size changes between launches) |
 
 **Save tokens with crops.** A full screenshot costs far more than a crop. Crop to the region you are checking:
 - stage (character + HUD): `[0,0,0.6,1]`
@@ -61,7 +63,9 @@ node $D '[{"wait":8000},{"key":"Control+g"},{"wait":2000,"shot":"git","crop":[0,
 
 Useful `window.api` calls: `getSettings/updateSettings`, `getCapabilities` (models, slash commands), `getLimits`,
 `listSessions`, `listMcp`, `listSkills`, `gitStatus`, `previewVoice()`, `transcribe(buffer)`.
-Debug hook: `window.__viewer.setExpressionOverride(name, weight|null)`, `.head`, `.idle`, `.camera`, `.controls`.
+Debug hook: `window.__viewer.setExpressionOverride(name, weight|null)`, `.playMotion('nod'|'bow'|…)`, `.setBusy(true)` (think pose), `.gestures.look`, `.head`, `.idle`, `.camera`, `.controls`.
+Notifications only fire while unfocused: in `mainEval` set `BrowserWindow.getAllWindows()[0].isFocused = () => false` and wrap `Notification.prototype.show` to record titles.
+Speech events: `window.api.onAvatarEvent` sees `say` (with `stream: true`), then `say-chunk` (PCM) and `say-end`.
 
 Git tests: never commit in this repo — make a throwaway repo with a bare remote under the scratchpad and set `AVATAR_CWD` to it.
 Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=/path/48k_mono.wav%noloop"`; record longer than the clip.
@@ -69,7 +73,10 @@ Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-f
 ## 4. Environment quirks
 
 - The window manager tiles windows (Pop!_OS): the window ends up ~1271×1356 CSS px at DPR 1.5 regardless of `setBounds`. Crops are fractions, so they still work.
-- Services are optional: without TTS (9880) the avatar mimes speech with subtitles; without STT (9881) dictation reports that `npm run stt` is needed. Start them with `npm run voice` when testing audio.
-- Tests write `~/.config/ai-avatar/settings.json`. Delete it afterwards (`rm -f ~/.config/ai-avatar/settings.json`) unless the user wants the change kept.
-- Stop any TTS/STT servers you started: `kill $(ss -ltnp | grep -E ':988[01] ' | grep -oP 'pid=\K[0-9]+')`.
+- The app starts TTS itself (≈6 s) and STT on the first dictation, and stops both on quit; wait for `servicesStatus()` to report `ready` before timing speech. Without TTS the avatar mimes speech with subtitles.
+- **Isolate tests**: `EXTRA_ARGS="--user-data-dir=<scratch dir>"` gives the driven app its own settings, usage log and Chloe memory, so tests never touch the user's (and fake facts never enter her memory).
+- Tests write `~/.config/ai-avatar/settings.json` and `usage.jsonl`. Delete them afterwards (`rm -f ~/.config/ai-avatar/{settings.json,usage.jsonl}`) unless the user wants them kept.
+- The driven app stops the servers it started when it quits. **Never kill 9880/9881 by port**: if the user
+  has the app open (`pgrep -f "electron-vite dev"`), those servers belong to it. Only kill servers you
+  started by hand, by PID. Same for `~/.config/ai-avatar/*`: don't delete it while the user's app runs.
 - Each launch spawns a Claude Code session in `AVATAR_CWD`, which appears in the user's session list; prompts cost real usage, so keep test prompts short.

@@ -4,13 +4,15 @@ import { Meters, Objective, StatusReadout, Subtitle, Toasts } from './hud/StageH
 import { NavBar } from './hud/NavBar'
 import { GitPanel } from './hud/GitPanel'
 import { ExtensionsPanel } from './hud/ExtensionsPanel'
+import { UsagePanel } from './hud/UsagePanel'
 import { SessionBar } from './hud/SessionBar'
 import { LogPanel } from './hud/LogPanel'
 import { InputBar } from './hud/InputBar'
 import { PermissionDial } from './hud/PermissionDial'
+import { PlanReview } from './hud/PlanReview'
 import { SettingsPanel } from './hud/SettingsPanel'
 import { SessionsPanel } from './hud/SessionsPanel'
-import { useStore } from './store/store'
+import { switchView, useStore } from './store/store'
 
 function App(): React.JSX.Element {
   const [name, setName] = useState('')
@@ -22,6 +24,8 @@ function App(): React.JSX.Element {
     const offAvatar = window.api.onAvatarEvent(s.applyAvatar)
     const offSettings = window.api.onSettingsChanged(s.setSettings)
     const offCharacter = window.api.onCharacterChanged(s.bumpCharacter)
+    const offServices = window.api.onServices(s.setServices)
+    window.api.servicesStatus().then(s.setServices)
     window.api.getDefaultCwd().then(s.setCwd)
     // The CLI starts with the app, so capabilities may have arrived before we subscribed.
     window.api.getCapabilities().then((c) => c && s.applyClaude({ t: 'capabilities', ...c }))
@@ -45,6 +49,12 @@ function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'e' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         st.setExtensionsOpen(!st.extensionsOpen)
+      } else if (e.key.toLowerCase() === 'j' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        switchView(st.view === 'work' ? 'chat' : 'work')
+      } else if (e.key.toLowerCase() === 'u' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault()
+        st.setUsageOpen(!st.usageOpen)
       } else if (
         e.key === 'Escape' &&
         st.busy &&
@@ -52,10 +62,11 @@ function App(): React.JSX.Element {
         !st.settingsOpen &&
         !st.sessionsOpen &&
         !st.gitOpen &&
-        !st.extensionsOpen
+        !st.extensionsOpen &&
+        !st.usageOpen
       ) {
         e.preventDefault()
-        void window.api.interrupt()
+        void window.api.interrupt(st.view)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -64,6 +75,7 @@ function App(): React.JSX.Element {
       offAvatar()
       offSettings()
       offCharacter()
+      offServices()
       window.removeEventListener('keydown', onKey)
     }
   }, [])
@@ -74,7 +86,7 @@ function App(): React.JSX.Element {
 
   return (
     <div className="app">
-      <section className="stage" aria-label="角色">
+      <section className="stage" aria-label="Avatar">
         <Stage key={characterRev} />
         <NavBar />
         <div className="stage-right">
@@ -87,16 +99,18 @@ function App(): React.JSX.Element {
           <Meters />
         </div>
       </section>
-      <section className="panel" aria-label="工作紀錄">
+      <section className="panel" aria-label="Log">
         <SessionBar />
         <LogPanel />
         <InputBar />
       </section>
       <PermissionDial />
+      <PlanReview />
       <SettingsPanel />
       <SessionsPanel />
       <GitPanel />
       <ExtensionsPanel />
+      <UsagePanel />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   ipcMain,
   dialog,
+  Notification,
   protocol,
   net,
   session as electronSession
@@ -20,14 +21,21 @@ import type {
   CharacterConfig,
   ClaudeEvent,
   EffortLevel,
+  HookEntry,
   McpAddRequest,
   PermissionDecision,
+  PermissionExtra,
   PermissionMode,
+  MemoryState,
+  ServiceName,
+  ServiceState,
+  SessionMode,
   SettingsPatch,
   SpokenLine
 } from '../shared/types'
 import { readAttachment } from './claude/attachments'
 import * as ext from './extensions'
+import * as cfg from './claudeConfig'
 import * as git from './git'
 import { Dictation } from './voice/dictation'
 import { ClaudeSession } from './claude/session'
@@ -45,6 +53,10 @@ import {
 import { Narrator } from './narrator/narrator'
 import { DEFAULT_PROMPT_TEMPLATE, SettingsStore } from './settings'
 import { GptSovitsTts } from './tts/gptSovits'
+import { ServiceManager } from './services'
+import { UsageLog } from './usageLog'
+import { ChloeMemory } from './memory'
+import { CHAT_DIR, chatSystemPrompt, resetChatWorkspace } from './chat'
 
 // Serves character assets (VRM, VRMA) to the renderer from the characters directory.
 protocol.registerSchemesAsPrivileged([
@@ -63,8 +75,35 @@ protocol.registerSchemesAsPrivileged([
 const here = fileURLToPath(new URL('.', import.meta.url))
 let mainWindow: BrowserWindow | null = null
 
-function send(channel: string, payload?: ClaudeEvent | AvatarEvent | AppSettings): void {
-  mainWindow?.webContents.send(channel, payload)
+function send(
+  channel: string,
+  payload?: ClaudeEvent | AvatarEvent | AppSettings | ServiceState[] | MemoryState,
+  src?: SessionMode
+): void {
+  mainWindow?.webContents.send(channel, payload, src)
+}
+
+/** Desktop notification while the window is in the background; clicking it brings the app back. */
+function notify(title: string, body: string): void {
+  const win = mainWindow
+  if (!win || win.isFocused() || !Notification.isSupported()) return
+  const n = new Notification({ title, body, ...(process.platform === 'linux' ? { icon } : {}) })
+  n.on('click', () => {
+    win.show()
+    win.focus()
+  })
+  n.show()
+  win.flashFrame(true)
+}
+
+/** Short description of what a permission request is for. */
+function requestSummary(ev: Extract<ClaudeEvent, { t: 'permission-request' }>): string {
+  if (ev.toolName === 'ExitPlanMode') return 'Plan ready for review'
+  const i = ev.input
+  const first = [i.command, i.file_path, i.notebook_path, i.url, i.query, ev.title].find(
+    (v) => typeof v === 'string' && v
+  )
+  return String(first ?? '').slice(0, 120)
 }
 
 /** Everything tied to the active character; rebuilt when the character or its files change. */
@@ -72,14 +111,25 @@ class Runtime {
   readonly character: Character
   readonly tts: GptSovitsTts
   readonly narrator: Narrator
+  readonly memory: ChloeMemory
 
   constructor(id: string, settings: () => AppSettings) {
     this.character = loadCharacter(id)
+    this.memory = new ChloeMemory(this.character.id, settings, (state, contextChanged) => {
+      send('memory:changed', state)
+      // The narrator's system prompt embeds the long-term memory; rebuild it.
+      if (contextChanged) this.narrator.resetSummarizer()
+    })
     this.tts = new GptSovitsTts(this.character, settings, (ok, detail) =>
       send('avatar:event', { t: 'tts-status', ok, detail })
     )
-    this.narrator = new Narrator(this.character, this.tts, settings, (ev) =>
-      send('avatar:event', ev)
+    this.narrator = new Narrator(
+      this.character,
+      this.tts,
+      settings,
+      (ev) => send('avatar:event', ev),
+      () => !!mainWindow?.isFocused(),
+      this.memory
     )
     this.warmup()
   }
@@ -92,6 +142,7 @@ class Runtime {
   dispose(): void {
     this.tts.clearCache()
     this.narrator.dispose()
+    this.memory.dispose()
   }
 }
 
@@ -113,6 +164,7 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('focus', () => mainWindow?.flashFrame(false))
   mainWindow.on('closed', () => (mainWindow = null))
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -160,6 +212,14 @@ app.whenReady().then(() => {
   session.cwd = settings().claude.defaultCwd || process.env.AVATAR_CWD || homedir()
 
   let rt = new Runtime(settings().character, settings)
+  const services = new ServiceManager(settings, (all, changed) => {
+    send('services:event', all)
+    // The warmup at startup failed while the server was down; redo it now that it answers.
+    if (changed.name === 'tts' && (changed.status === 'ready' || changed.status === 'external')) {
+      rt.tts.clearCache()
+      rt.warmup()
+    }
+  })
   const reloadCharacter = (): void => {
     rt.dispose()
     rt = new Runtime(settings().character, settings)
@@ -182,9 +242,47 @@ app.whenReady().then(() => {
     send('settings:changed', next)
   })
 
+  const usage = new UsageLog()
+  // Chat mode: Claude Code speaking as the avatar, in a scratch folder, without saved transcripts.
+  const chat = new ClaudeSession(settings, {
+    appendSystemPrompt: () => chatSystemPrompt(rt.character, settings(), rt.memory.promptBlock()),
+    permissionMode: 'acceptEdits',
+    persistSession: false,
+    trackUsage: false,
+    model: () => settings().chat.model,
+    effort: () => settings().chat.effort
+  })
+  const ensureChat = async (): Promise<void> => {
+    if (chat.running) return
+    resetChatWorkspace()
+    await chat.start({ cwd: CHAT_DIR })
+  }
+  chat.on((ev) => {
+    send('claude:event', ev, 'chat')
+    rt.narrator.handleChat(ev)
+    if (ev.t === 'result') usage.recordTurn(ev, CHAT_DIR, chat.sessionId)
+    if (ev.t === 'permission-request' && settings().ui.notifications.permission)
+      notify(`${rt.character.config.name} · Approval needed: ${ev.toolName}`, requestSummary(ev))
+  })
+
   session.on((ev) => {
-    send('claude:event', ev)
+    send('claude:event', ev, 'work')
     rt.narrator.handle(ev)
+    if (ev.t === 'result') usage.recordTurn(ev, session.cwd, session.sessionId)
+    else if (ev.t === 'limits') usage.recordLimits(ev.fiveHour, ev.week)
+    const n = settings().ui.notifications
+    const who = rt.character.config.name
+    if (ev.t === 'permission-request' && n.permission) {
+      notify(`${who} · Approval needed: ${ev.toolName}`, requestSummary(ev))
+    } else if (ev.t === 'result' && n.done && !ev.interrupted && ev.durationMs > 10_000) {
+      const secs = `${(ev.durationMs / 1000).toFixed(1)} s`
+      notify(
+        `${who} · ${ev.isError ? 'Task failed' : 'Task complete'}`,
+        ev.isError
+          ? `${ev.subtype} · ${secs}`
+          : `${secs} · ${ev.text.replace(/\s+/g, ' ').slice(0, 120)}`
+      )
+    }
   })
 
   ipcMain.handle('app:pick-directory', async () => {
@@ -225,16 +323,42 @@ app.whenReady().then(() => {
     session.cwd = opts.cwd
     return session.start(opts)
   })
-  ipcMain.handle('claude:send', (_e, text: string, attachments?: Attachment[]) =>
-    session.send(text, attachments)
+  ipcMain.handle(
+    'claude:send',
+    async (_e, text: string, attachments?: Attachment[], mode?: SessionMode) => {
+      if (mode !== 'chat') return session.send(text, attachments)
+      await ensureChat()
+      return chat.send(text, attachments)
+    }
   )
-  ipcMain.handle('claude:set-model', async (_e, model: string) => {
+  ipcMain.handle('chat:ensure', () => ensureChat())
+  ipcMain.handle('chat:new', async () => {
+    await chat.stop()
+    resetChatWorkspace()
+    await chat.start({ cwd: CHAT_DIR })
+  })
+  ipcMain.handle('chat:folder', () => CHAT_DIR)
+  // Chat follows the Claude Code model and effort settings.
+  // Chat has its own model and effort; empty ones follow the Claude Code settings.
+  ipcMain.handle('claude:set-model', async (_e, model: string, mode?: SessionMode) => {
+    if (mode === 'chat') {
+      store.update({ chat: { model } })
+      if (chat.running) await chat.setModel(model || settings().claude.model)
+      return
+    }
     store.update({ claude: { model } })
     await session.setModel(model)
+    if (chat.running && !settings().chat.model) await chat.setModel(model)
   })
-  ipcMain.handle('claude:set-effort', async (_e, effort: EffortLevel | '') => {
+  ipcMain.handle('claude:set-effort', async (_e, effort: EffortLevel | '', mode?: SessionMode) => {
+    if (mode === 'chat') {
+      store.update({ chat: { effort } })
+      if (chat.running) await chat.setEffort(effort || settings().claude.effort)
+      return
+    }
     store.update({ claude: { effort } })
     await session.setEffort(effort)
+    if (chat.running && !settings().chat.effort) await chat.setEffort(effort)
   })
   ipcMain.handle('claude:capabilities', () => session.getCapabilities())
   ipcMain.handle('attachments:pick', async () => {
@@ -245,7 +369,7 @@ app.whenReady().then(() => {
     return res.canceled ? [] : res.filePaths.map(readAttachment)
   })
   ipcMain.handle('attachments:read', (_e, path: string) => readAttachment(path))
-  const dictation = new Dictation(settings)
+  const dictation = new Dictation(settings, () => services.ensure('stt'))
   ipcMain.handle('voice:transcribe', (_e, audio: ArrayBuffer) => dictation.transcribe(audio))
 
   ipcMain.handle('ext:mcp-list', () => session.listMcp())
@@ -276,6 +400,20 @@ app.whenReady().then(() => {
     )
   )
   ipcMain.handle('ext:apply', () => session.restartInPlace())
+  ipcMain.handle('ext:memory-list', () => cfg.listMemory(session.cwd))
+  ipcMain.handle('ext:memory-read', (_e, p: string) => cfg.readMemory(session.cwd, p))
+  ipcMain.handle('ext:memory-write', (_e, p: string, text: string) =>
+    cfg.writeMemory(session.cwd, p, text)
+  )
+  ipcMain.handle('ext:memory-delete', (_e, p: string) => cfg.deleteMemory(session.cwd, p))
+  ipcMain.handle('ext:hooks-list', async () => ({
+    hooks: await cfg.listHooks(session.cwd),
+    files: cfg.settingsFiles(session.cwd)
+  }))
+  ipcMain.handle('ext:hooks-save', (_e, entry: Omit<HookEntry, 'id'>, replaceId?: string) =>
+    cfg.saveHook(session.cwd, entry, replaceId)
+  )
+  ipcMain.handle('ext:hooks-delete', (_e, id: string) => cfg.deleteHook(session.cwd, id))
   ipcMain.handle('app:open-path', (_e, p: string) => shell.openPath(p).then(() => undefined))
 
   ipcMain.handle('git:status', () => git.status(session.cwd))
@@ -291,28 +429,70 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('claude:limits', () => session.getLimits())
 
-  ipcMain.handle('sessions:list', () => session.listSessions())
+  ipcMain.handle('usage:history', (_e, days: number) => usage.history(days))
+  ipcMain.handle('memory:get', () => rt.memory.get())
+  ipcMain.handle('memory:save-facts', (_e, facts: string[]) => {
+    rt.memory.saveFacts(facts)
+    return rt.memory.get()
+  })
+  ipcMain.handle('memory:consolidate', async () => {
+    await rt.memory.consolidate(true)
+    return rt.memory.get()
+  })
+  ipcMain.handle('memory:clear', (_e, what: 'recent' | 'all') => {
+    rt.memory.clear(what)
+    return rt.memory.get()
+  })
+  ipcMain.handle('services:status', () => services.list())
+  ipcMain.handle(
+    'services:control',
+    async (_e, name: ServiceName, action: 'start' | 'stop' | 'restart') => {
+      if (action === 'stop') services.stop(name)
+      else if (action === 'restart') await services.restart(name)
+      else await services.start(name)
+    }
+  )
+  ipcMain.handle('services:logs', (_e, name: ServiceName) => services.logs(name))
+
+  // Chat mode's scratch sessions are not project work; keep them out of the list.
+  ipcMain.handle('sessions:list', async () =>
+    (await session.listSessions()).filter((s) => !s.cwd.startsWith(CHAT_DIR))
+  )
   ipcMain.handle('sessions:open', (_e, id: string, cwd: string) => session.open(id, cwd))
   ipcMain.handle('sessions:rename', (_e, id: string, title: string, cwd: string) =>
     session.renameSession(id, title, cwd)
   )
   ipcMain.handle('sessions:delete', (_e, id: string, cwd: string) => session.deleteSession(id, cwd))
-  ipcMain.handle('claude:interrupt', async () => {
+  ipcMain.handle('claude:interrupt', async (_e, mode?: SessionMode) => {
+    if (mode === 'chat') return chat.interrupt()
     rt.narrator.onInterrupt()
     await session.interrupt()
   })
   ipcMain.handle('claude:set-mode', (_e, mode: PermissionMode) => session.setPermissionMode(mode))
-  ipcMain.handle('claude:permission', (_e, reqId: string, decision: PermissionDecision) =>
-    session.respondPermission(reqId, decision)
+  ipcMain.handle(
+    'claude:permission',
+    (_e, reqId: string, decision: PermissionDecision, extra?: PermissionExtra) => {
+      rt.narrator.touch()
+      ;(chat.hasPending(reqId) ? chat : session).respondPermission(reqId, decision, extra)
+    }
   )
 
   app.on('before-quit', () => {
+    services.dispose()
     dictation.dispose()
     rt.dispose()
     void session.stop()
+    void chat.stop()
   })
 
   createWindow()
+  const servicesReady = services.init()
+  // Greet like the game's main menu once the page is up and the voice server had its chance.
+  mainWindow!.webContents.once('did-finish-load', () => {
+    void servicesReady
+      .then(() => new Promise((r) => setTimeout(r, 1500)))
+      .then(async () => rt.narrator.welcome(await usage.lastTurnAt()))
+  })
   // Start the CLI right away so models and slash commands are known before the first prompt.
   void session.start({ cwd: session.cwd })
 

@@ -6,10 +6,10 @@ const PER_GROUP = 6
 
 function ago(ms: number): string {
   const s = Math.max(0, (Date.now() - ms) / 1000)
-  if (s < 60) return '剛剛'
-  if (s < 3600) return `${Math.floor(s / 60)} 分鐘前`
-  if (s < 86400) return `${Math.floor(s / 3600)} 小時前`
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`
   return new Date(ms).toLocaleDateString()
 }
 
@@ -106,11 +106,11 @@ function SessionsDrawer(): React.JSX.Element {
 
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label="對話與專案">
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label="Sessions">
         <header className="drawer-head">
           <div>
             <div className="label settings-eyebrow">Sessions</div>
-            <h1 className="settings-title">對話與專案</h1>
+            <h1 className="settings-title">Sessions</h1>
           </div>
           <button className="settings-close" onClick={close}>
             <span className="label">Close · Esc</span>
@@ -119,19 +119,19 @@ function SessionsDrawer(): React.JSX.Element {
         <div className="drawer-tools">
           <input
             className="drawer-search"
-            placeholder="搜尋標題或路徑"
+            placeholder="Search titles or paths"
             value={query}
             autoFocus
             onChange={(e) => setQuery(e.target.value)}
           />
           <button className="btn" onClick={addFolder} disabled={busy}>
-            ＋ 開啟資料夾
+            + Open folder
           </button>
         </div>
         <div className="drawer-body">
           {sessions === null && <div className="label drawer-empty">Loading…</div>}
           {sessions !== null && groups.length === 0 && (
-            <div className="drawer-empty">沒有符合的對話。</div>
+            <div className="drawer-empty">No matching sessions.</div>
           )}
           {groups.map((g) => {
             const showAll = expanded.has(g.cwd) || !!query
@@ -144,7 +144,7 @@ function SessionsDrawer(): React.JSX.Element {
               >
                 <div className="project-head">
                   <div className="project-title">
-                    <span className="project-name">{folderName(g.cwd) || '(未知資料夾)'}</span>
+                    <span className="project-name">{folderName(g.cwd) || '(unknown folder)'}</span>
                     <span className="project-path">{g.cwd}</span>
                   </div>
                   <button
@@ -152,7 +152,7 @@ function SessionsDrawer(): React.JSX.Element {
                     disabled={busy}
                     onClick={() => newSession(g.cwd)}
                   >
-                    ＋ 新對話
+                    + New session
                   </button>
                 </div>
                 <ul className="session-list">
@@ -187,7 +187,7 @@ function SessionsDrawer(): React.JSX.Element {
                           <span className="session-meta-line">
                             {ago(s.lastModified)}
                             {s.gitBranch && <span className="session-branch">⎇ {s.gitBranch}</span>}
-                            {s.id === currentId && <span className="badge">目前</span>}
+                            {s.id === currentId && <span className="badge">Current</span>}
                           </span>
                         </button>
                       )}
@@ -196,7 +196,7 @@ function SessionsDrawer(): React.JSX.Element {
                           className="btn btn-quiet"
                           onClick={() => setRenaming({ id: s.id, title: s.title })}
                         >
-                          重新命名
+                          Rename
                         </button>
                         {s.id !== currentId && (
                           <button
@@ -205,7 +205,7 @@ function SessionsDrawer(): React.JSX.Element {
                             onClick={() => void remove(s)}
                             onBlur={() => confirmDelete === s.id && setConfirmDelete(null)}
                           >
-                            {confirmDelete === s.id ? '確定刪除？' : '刪除'}
+                            {confirmDelete === s.id ? 'Delete?' : 'Delete'}
                           </button>
                         )}
                       </div>
@@ -217,7 +217,7 @@ function SessionsDrawer(): React.JSX.Element {
                     className="btn btn-quiet project-more"
                     onClick={() => setExpanded((x) => new Set(x).add(g.cwd))}
                   >
-                    顯示全部 {g.sessions.length} 筆
+                    Show all {g.sessions.length}
                   </button>
                 )}
               </section>

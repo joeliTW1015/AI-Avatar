@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { isAbsolute, resolve as resolvePath } from 'node:path'
 import {
   deleteSession,
   getSessionMessages,
@@ -22,6 +24,7 @@ import type {
   McpServerInfo,
   ModelOption,
   PermissionDecision,
+  PermissionExtra,
   PermissionMode,
   SessionSummary,
   TodoItem
@@ -29,6 +32,9 @@ import type {
 import { listSkills } from '../extensions'
 import { buildContent, summarize } from './attachments'
 import { MAX_TOOL_RESULT_CHARS, stringifyToolResult, transcriptToEvents } from './history'
+
+/** Larger files are not loaded for the permission diff. */
+const MAX_DIFF_BYTES = 200_000
 
 /** Push-based async iterable that feeds user turns into a streaming-input query(). */
 class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -76,6 +82,20 @@ interface PendingPermission {
 
 type Listener = (ev: ClaudeEvent) => void
 
+/** How a session differs from the default project-work session (used for chat mode). */
+export interface SessionProfile {
+  /** Replaces claude.appendSystemPrompt; built fresh at every start */
+  appendSystemPrompt?: () => string
+  permissionMode?: PermissionMode
+  /** false: the transcript is not saved (so it never shows in the sessions list) */
+  persistSession?: boolean
+  /** Poll plan usage limits; only one session needs to */
+  trackUsage?: boolean
+  /** Model and effort overrides (empty = the Claude Code settings) */
+  model?: () => string
+  effort?: () => EffortLevel | ''
+}
+
 /**
  * One long-lived Claude Code session driven through the Agent SDK in streaming-input mode.
  * Raw SDK messages are normalized into ClaudeEvent for the renderer and the narrator.
@@ -91,8 +111,11 @@ export class ClaudeSession {
   private pendingTextKeys = new Map<string, string[]>()
   private interrupting = false
   private busy = false
+  /** total_cost_usd is cumulative per query(); remember it to get each turn's cost. */
+  private lastTotalCost = 0
+  private model = ''
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
-  private sessionId: string | null = null
+  sessionId: string | null = null
   private limits: { fiveHour: LimitWindow | null; week: LimitWindow | null } = {
     fiveHour: null,
     week: null
@@ -100,8 +123,16 @@ export class ClaudeSession {
   private usageTimer: ReturnType<typeof setInterval> | null = null
   cwd = process.cwd()
 
-  constructor(private settings: () => AppSettings) {
-    this.permissionMode = settings().claude.defaultPermissionMode
+  constructor(
+    private settings: () => AppSettings,
+    private profile: SessionProfile = {}
+  ) {
+    this.permissionMode = profile.permissionMode ?? settings().claude.defaultPermissionMode
+  }
+
+  /** Whether this session holds the given pending permission request. */
+  hasPending(reqId: string): boolean {
+    return this.pending.has(reqId)
   }
 
   on(fn: Listener): () => void {
@@ -121,6 +152,7 @@ export class ClaudeSession {
     await this.stop()
     this.cwd = opts.cwd
     this.input = new InputQueue()
+    this.lastTotalCost = 0
     const claude = this.settings().claude
     // Only narrow skills when the user disabled some; otherwise keep Claude Code's defaults.
     const disabled = this.settings().extensions.disabledSkills
@@ -138,14 +170,16 @@ export class ClaudeSession {
         permissionMode: this.permissionMode,
         canUseTool: this.canUseTool,
         settingSources: ['user', 'project', 'local'],
-        model: claude.model || undefined,
-        effort: claude.effort || undefined,
+        model: this.profile.model?.() || claude.model || undefined,
+        effort: this.profile.effort?.() || claude.effort || undefined,
         skills,
         systemPrompt: {
           type: 'preset',
           preset: 'claude_code',
-          append: claude.appendSystemPrompt.trim() || undefined
+          append:
+            (this.profile.appendSystemPrompt?.() ?? claude.appendSystemPrompt).trim() || undefined
         },
+        persistSession: this.profile.persistSession ?? true,
         // The GUI has no answer form yet; Claude asks in plain text instead.
         disallowedTools: ['AskUserQuestion'],
         stderr: (data) => console.error('[claude]', data.trimEnd())
@@ -155,13 +189,14 @@ export class ClaudeSession {
     // Control requests work before the first prompt, so the pickers fill in right away.
     // Skills and plugins can change between sessions, so refresh every start.
     void this.loadCapabilities(this.q)
+    if (this.profile.trackUsage === false) return
     void this.refreshUsage()
     if (!this.usageTimer) this.usageTimer = setInterval(() => void this.refreshUsage(), 60_000)
   }
 
   /** Restart the live session in place (same conversation) so config changes take effect. */
   async restartInPlace(): Promise<void> {
-    if (this.busy) throw new Error('Claude 正在工作，請等這一輪結束')
+    if (this.busy) throw new Error('Claude is working; wait for this turn to finish')
     await this.start({ cwd: this.cwd, resume: this.sessionId ?? undefined })
   }
 
@@ -250,6 +285,7 @@ export class ClaudeSession {
   /** Switch model now (live query) and for future sessions (caller persists the setting). */
   async setModel(model: string): Promise<void> {
     await this.q?.setModel(model || undefined)
+    if (model) this.model = model
   }
 
   async setEffort(effort: EffortLevel | ''): Promise<void> {
@@ -270,7 +306,7 @@ export class ClaudeSession {
     const all = await listSessions({ limit: 500 })
     return all.map((s) => ({
       id: s.sessionId,
-      title: (s.customTitle || s.summary || s.firstPrompt || '（未命名）').trim(),
+      title: (s.customTitle || s.summary || s.firstPrompt || '(untitled)').trim(),
       cwd: s.cwd ?? '',
       lastModified: s.lastModified,
       gitBranch: s.gitBranch
@@ -331,14 +367,24 @@ export class ClaudeSession {
     await this.q?.setPermissionMode(mode)
   }
 
-  respondPermission(reqId: string, decision: PermissionDecision): void {
+  respondPermission(reqId: string, decision: PermissionDecision, extra?: PermissionExtra): void {
     const p = this.pending.get(reqId)
     if (!p) return
     this.pending.delete(reqId)
     this.emit({ t: 'permission-resolved', reqId })
     switch (decision) {
       case 'allow':
-        p.resolve({ behavior: 'allow', updatedInput: p.input })
+        if (extra?.mode) {
+          // Approving a plan also leaves plan mode (like the CLI's "yes, auto-accept edits").
+          this.permissionMode = extra.mode
+          p.resolve({
+            behavior: 'allow',
+            updatedInput: p.input,
+            updatedPermissions: [{ type: 'setMode', mode: extra.mode, destination: 'session' }]
+          })
+        } else {
+          p.resolve({ behavior: 'allow', updatedInput: p.input })
+        }
         break
       case 'allow-session':
         p.resolve({ behavior: 'allow', updatedInput: p.input, updatedPermissions: p.suggestions })
@@ -351,12 +397,35 @@ export class ClaudeSession {
         })
         break
       default:
-        p.resolve({ behavior: 'deny', message: 'The user denied this action.' })
+        p.resolve({
+          behavior: 'deny',
+          message: extra?.message?.trim()
+            ? `The user declined and said: ${extra.message.trim()}`
+            : 'The user denied this action.'
+        })
     }
   }
 
-  private canUseTool: CanUseTool = (toolName, input, opts) =>
-    new Promise<PermissionResult>((resolve) => {
+  /** Current content of the file a Write would replace (null for a new file), for the diff view. */
+  private async writeBefore(
+    toolName: string,
+    input: Record<string, unknown>
+  ): Promise<string | null | undefined> {
+    if (toolName !== 'Write' || typeof input.file_path !== 'string') return undefined
+    const file = isAbsolute(input.file_path)
+      ? input.file_path
+      : resolvePath(this.cwd, input.file_path)
+    try {
+      if ((await stat(file)).size > MAX_DIFF_BYTES) return undefined
+      return await readFile(file, 'utf8')
+    } catch {
+      return null
+    }
+  }
+
+  private canUseTool: CanUseTool = async (toolName, input, opts) => {
+    const before = await this.writeBefore(toolName, input)
+    return new Promise<PermissionResult>((resolve) => {
       const reqId = randomUUID()
       this.pending.set(reqId, { input, suggestions: opts.suggestions, resolve })
       opts.signal.addEventListener('abort', () => {
@@ -374,9 +443,11 @@ export class ClaudeSession {
         description: opts.description,
         reason: opts.decisionReason,
         defaultToNo: opts.defaultToNo,
-        noAlwaysAllow: opts.suppressAlwaysAllowRule || !opts.suggestions?.length
+        noAlwaysAllow: opts.suppressAlwaysAllowRule || !opts.suggestions?.length,
+        before
       })
     })
+  }
 
   private async pump(q: Query): Promise<void> {
     try {
@@ -400,6 +471,7 @@ export class ClaudeSession {
       case 'system':
         if (msg.subtype === 'init') {
           this.sessionId = msg.session_id
+          this.model = msg.model
           this.emit({
             t: 'init',
             sessionId: msg.session_id,
@@ -503,8 +575,18 @@ export class ClaudeSession {
           text: msg.subtype === 'success' ? msg.result : '',
           costUsd: msg.total_cost_usd,
           durationMs: msg.duration_ms,
-          numTurns: msg.num_turns
+          numTurns: msg.num_turns,
+          turnCostUsd: Math.max(0, msg.total_cost_usd - this.lastTotalCost),
+          tokens: {
+            input: msg.usage.input_tokens,
+            output: msg.usage.output_tokens,
+            cache:
+              (msg.usage.cache_read_input_tokens ?? 0) +
+              (msg.usage.cache_creation_input_tokens ?? 0)
+          },
+          model: this.model
         })
+        this.lastTotalCost = msg.total_cost_usd
         this.emit({ t: 'busy', busy: false })
         void this.refreshContextUsage()
         void this.refreshUsage()

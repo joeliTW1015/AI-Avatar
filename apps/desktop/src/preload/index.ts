@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { AppApi, AppSettings, AvatarEvent, ClaudeEvent } from '../shared/types'
+import type {
+  AppApi,
+  AppSettings,
+  AvatarEvent,
+  ClaudeEvent,
+  MemoryState,
+  ServiceState,
+  SessionMode
+} from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ev: T): void => cb(ev)
@@ -12,11 +20,20 @@ const api: AppApi = {
   getDefaultCwd: () => ipcRenderer.invoke('app:default-cwd'),
   getCharacter: () => ipcRenderer.invoke('app:character'),
   startSession: (opts) => ipcRenderer.invoke('claude:start', opts),
-  send: (text, attachments) => ipcRenderer.invoke('claude:send', text, attachments),
-  interrupt: () => ipcRenderer.invoke('claude:interrupt'),
+  send: (text, attachments, mode) => ipcRenderer.invoke('claude:send', text, attachments, mode),
+  interrupt: (mode) => ipcRenderer.invoke('claude:interrupt', mode),
+  chatEnsure: () => ipcRenderer.invoke('chat:ensure'),
+  chatNew: () => ipcRenderer.invoke('chat:new'),
+  chatFolder: () => ipcRenderer.invoke('chat:folder'),
   setPermissionMode: (mode) => ipcRenderer.invoke('claude:set-mode', mode),
-  respondPermission: (reqId, decision) => ipcRenderer.invoke('claude:permission', reqId, decision),
-  onClaudeEvent: (cb) => subscribe<ClaudeEvent>('claude:event', cb),
+  respondPermission: (reqId, decision, extra) =>
+    ipcRenderer.invoke('claude:permission', reqId, decision, extra),
+  onClaudeEvent: (cb) => {
+    const listener = (_e: IpcRendererEvent, ev: ClaudeEvent, src?: SessionMode): void =>
+      cb(ev, src ?? 'work')
+    ipcRenderer.on('claude:event', listener)
+    return () => ipcRenderer.removeListener('claude:event', listener)
+  },
   onAvatarEvent: (cb) => subscribe<AvatarEvent>('avatar:event', cb),
 
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -31,8 +48,8 @@ const api: AppApi = {
   previewVoice: (line) => ipcRenderer.invoke('voice:preview', line),
   onCharacterChanged: (cb) => subscribe<void>('app:character-changed', cb),
 
-  setModel: (model) => ipcRenderer.invoke('claude:set-model', model),
-  setEffort: (effort) => ipcRenderer.invoke('claude:set-effort', effort),
+  setModel: (model, mode) => ipcRenderer.invoke('claude:set-model', model, mode),
+  setEffort: (effort, mode) => ipcRenderer.invoke('claude:set-effort', effort, mode),
   getCapabilities: () => ipcRenderer.invoke('claude:capabilities'),
   pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
   readAttachment: (path) => ipcRenderer.invoke('attachments:read', path),
@@ -65,7 +82,28 @@ const api: AppApi = {
   gitCommitPush: (message, push) => ipcRenderer.invoke('git:commit', message, push),
 
   transcribe: (audio) => ipcRenderer.invoke('voice:transcribe', audio),
-  getLimits: () => ipcRenderer.invoke('claude:limits')
+  getLimits: () => ipcRenderer.invoke('claude:limits'),
+
+  servicesStatus: () => ipcRenderer.invoke('services:status'),
+  serviceControl: (name, action) => ipcRenderer.invoke('services:control', name, action),
+  serviceLogs: (name) => ipcRenderer.invoke('services:logs', name),
+  onServices: (cb) => subscribe<ServiceState[]>('services:event', cb),
+
+  usageHistory: (days) => ipcRenderer.invoke('usage:history', days),
+
+  listMemory: () => ipcRenderer.invoke('ext:memory-list'),
+  readMemory: (path) => ipcRenderer.invoke('ext:memory-read', path),
+  writeMemory: (path, text) => ipcRenderer.invoke('ext:memory-write', path, text),
+  deleteMemory: (path) => ipcRenderer.invoke('ext:memory-delete', path),
+  listHooks: () => ipcRenderer.invoke('ext:hooks-list'),
+  saveHook: (entry, replaceId) => ipcRenderer.invoke('ext:hooks-save', entry, replaceId),
+  deleteHook: (id) => ipcRenderer.invoke('ext:hooks-delete', id),
+
+  memoryGet: () => ipcRenderer.invoke('memory:get'),
+  memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
+  memoryConsolidate: () => ipcRenderer.invoke('memory:consolidate'),
+  memoryClear: (what) => ipcRenderer.invoke('memory:clear', what),
+  onMemoryChanged: (cb) => subscribe<MemoryState>('memory:changed', cb)
 }
 
 contextBridge.exposeInMainWorld('api', api)

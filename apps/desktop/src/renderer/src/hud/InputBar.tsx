@@ -34,6 +34,7 @@ export function InputBar(): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const busy = useStore((s) => s.busy)
+  const view = useStore((s) => s.view)
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
   const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
@@ -58,7 +59,7 @@ export function InputBar(): React.JSX.Element {
     setText('')
     setAttachments([])
     setActive(0)
-    void window.api.send(t, files.length ? files : undefined)
+    void window.api.send(t, files.length ? files : undefined, useStore.getState().view)
   }
 
   // Commands whose arguments are all optional run immediately; required ones wait for input.
@@ -146,7 +147,7 @@ export function InputBar(): React.JSX.Element {
       }}
     >
       {pinnedCommands.length > 0 && (
-        <div className="quick-commands" aria-label="快捷指令">
+        <div className="quick-commands" aria-label="Pinned commands">
           {pinnedCommands.map((c) => (
             <button
               key={c.name}
@@ -174,7 +175,7 @@ export function InputBar(): React.JSX.Element {
               </span>
               <button
                 className="attachment-remove"
-                aria-label={`移除 ${a.name}`}
+                aria-label={`Remove ${a.name}`}
                 onClick={() => setAttachments((list) => list.filter((_, j) => j !== i))}
               >
                 ✕
@@ -197,7 +198,7 @@ export function InputBar(): React.JSX.Element {
         <div className="input-tools">
           <button
             className="tool-btn"
-            title="斜線指令"
+            title="Slash commands"
             onClick={() => {
               setText('/')
               setDismissed(null)
@@ -208,7 +209,7 @@ export function InputBar(): React.JSX.Element {
           </button>
           <button
             className="tool-btn"
-            title="附加檔案或圖片（也可拖放、貼上）"
+            title="Attach files or images (or drop / paste them)"
             onClick={async () => {
               const picked = await window.api.pickAttachments()
               if (picked.length) setAttachments((a) => [...a, ...picked])
@@ -232,7 +233,15 @@ export function InputBar(): React.JSX.Element {
           rows={1}
           value={text}
           autoFocus
-          placeholder={busy ? '工作中，可以先輸入下一個指令' : '要 Claude 做什麼？輸入 / 叫出指令'}
+          placeholder={
+            view === 'chat'
+              ? busy
+                ? 'Chloe is replying…'
+                : 'Talk to Chloe'
+              : busy
+                ? 'Working — you can type the next instruction'
+                : 'What should Claude do? Type / for commands'
+          }
           onChange={(e) => {
             setText(e.target.value)
             setActive(0)
@@ -247,7 +256,7 @@ export function InputBar(): React.JSX.Element {
           }}
         />
         {busy && !canSend ? (
-          <button className="send" data-kind="stop" onClick={() => window.api.interrupt()}>
+          <button className="send" data-kind="stop" onClick={() => window.api.interrupt(view)}>
             Stop
           </button>
         ) : (
@@ -257,8 +266,8 @@ export function InputBar(): React.JSX.Element {
         )}
       </div>
       <div className="input-hint">
-        <span className="label">Enter 送出 · / 指令 · Ctrl+M 語音 · 拖放或貼上附件</span>
-        <span className="label">Esc 中斷</span>
+        <span className="label">Enter send · / commands · Ctrl+M voice · drop or paste files</span>
+        <span className="label">Esc stop</span>
       </div>
     </div>
   )

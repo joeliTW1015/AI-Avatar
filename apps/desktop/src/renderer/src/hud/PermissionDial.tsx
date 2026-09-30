@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PermissionDecision } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { DiffView } from './DiffView'
+import { diffForTool } from './diffInput'
 import { toolSummary } from './toolSummary'
 
 type Pos = 'up' | 'right' | 'down' | 'left'
@@ -28,20 +30,22 @@ const LINES: Record<Pos, [number, number, number, number]> = {
 
 /**
  * Four-way choice dial for tool permission requests. Arrow keys pick a branch, Enter confirms.
+ * File edits show their diff beside the dial. Plans (ExitPlanMode) go to PlanReview instead.
  */
 export function PermissionDial(): React.JSX.Element | null {
-  const req = useStore((s) => s.permissions[0])
+  const first = useStore((s) => s.permissions[0])
+  const req = first?.toolName === 'ExitPlanMode' ? undefined : first
   const pendingCount = useStore((s) => s.permissions.length)
 
   const options = useMemo<Option[]>(() => {
     if (!req) return []
     const o: Option[] = [
-      { pos: 'up', decision: 'allow', label: '允許這一次', key: '↑' },
-      { pos: 'left', decision: 'explain', label: '先說明原因', key: '←' },
-      { pos: 'down', decision: 'deny', label: '拒絕', key: '↓' }
+      { pos: 'up', decision: 'allow', label: 'Allow once', key: '↑' },
+      { pos: 'left', decision: 'explain', label: 'Explain first', key: '←' },
+      { pos: 'down', decision: 'deny', label: 'Deny', key: '↓' }
     ]
     if (!req.noAlwaysAllow)
-      o.push({ pos: 'right', decision: 'allow-session', label: '本次對話都允許', key: '→' })
+      o.push({ pos: 'right', decision: 'allow-session', label: 'Allow for this session', key: '→' })
     return o
   }, [req])
 
@@ -53,8 +57,16 @@ export function PermissionDial(): React.JSX.Element | null {
     if (req) setPicked({ reqId: req.reqId, pos })
   }
 
+  const diffs = useMemo(
+    () => (req ? diffForTool(req.toolName, req.input, req.before) : null),
+    [req]
+  )
+
   const choose = (d: PermissionDecision): void => {
-    if (req) void window.api.respondPermission(req.reqId, d)
+    if (!req) return
+    void window.api.respondPermission(req.reqId, d)
+    if (d === 'allow' || d === 'allow-session') useStore.getState().playGesture('nod')
+    else if (d === 'deny') useStore.getState().playGesture('shake')
   }
 
   useEffect(() => {
@@ -81,7 +93,13 @@ export function PermissionDial(): React.JSX.Element | null {
   const detail = req.title ?? toolSummary(req.toolName, req.input)
 
   return (
-    <div className="dial-backdrop" role="dialog" aria-modal="true" aria-label="權限請求">
+    <div
+      className="dial-backdrop"
+      data-diff={diffs ? '1' : '0'}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Permission request"
+    >
       <div className="dial" key={req.reqId}>
         <svg viewBox="0 0 560 460" aria-hidden="true">
           {options.map((o) => (
@@ -114,10 +132,15 @@ export function PermissionDial(): React.JSX.Element | null {
           </button>
         ))}
         <div className="dial-footer label">
-          方向鍵選擇 · Enter 確認 · Esc 拒絕
-          {pendingCount > 1 ? ` · 還有 ${pendingCount - 1} 個請求` : ''}
+          Arrows choose · Enter confirm · Esc deny
+          {pendingCount > 1 ? ` · ${pendingCount - 1} more waiting` : ''}
         </div>
       </div>
+      {diffs && (
+        <div className="dial-diff">
+          <DiffView diffs={diffs} path={detail} />
+        </div>
+      )}
     </div>
   )
 }

@@ -128,7 +128,7 @@ export async function generateMessage(cwd: string, model: string): Promise<strin
     await git(cwd, ['add', '-A'])
     staged = await git(cwd, ['diff', '--staged', '--stat'])
   }
-  if (!staged.trim()) throw new Error('沒有可提交的變更')
+  if (!staged.trim()) throw new Error('Nothing to commit')
   const diff = (await git(cwd, ['diff', '--staged'])).slice(0, MAX_DIFF)
   const recent = await git(cwd, ['log', '-5', '--format=%s']).catch(() => '')
   const prompt = [
@@ -142,7 +142,7 @@ export async function generateMessage(cwd: string, model: string): Promise<strin
     diff
   ].join('\n')
   const msg = await askOnce(MESSAGE_SYSTEM, prompt, model)
-  if (!msg) throw new Error('模型沒有產生訊息')
+  if (!msg) throw new Error('The model returned no message')
   return msg.replace(/^```\w*\n?|```$/g, '').trim()
 }
 
@@ -155,7 +155,7 @@ export async function commitAndPush(cwd: string, message: string, push: boolean)
     if (upstream.trim()) out.push(await git(cwd, ['push']))
     else {
       const remotes = (await git(cwd, ['remote'])).split('\n').filter(Boolean)
-      if (!remotes.length) throw new Error('已 commit，但這個 repo 沒有 remote，無法 push')
+      if (!remotes.length) throw new Error('Committed, but this repo has no remote to push to')
       const remote = remotes.includes('origin') ? 'origin' : remotes[0]
       out.push(await git(cwd, ['push', '-u', remote, branch]))
     }

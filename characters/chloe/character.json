@@ -10,7 +10,7 @@
   "voice": {
     "engine": "gpt-sovits",
     "refAudio": "voice_ref.wav",
-    "promptText": "I'm glad to see you again. I'm impatient to find out what will happen next in your story.",
+    "promptText": "If you needed emergency surgery, would you agree to be operated on by a machine?",
     "promptLang": "en",
     "sovitsWeights": "voice/models/sovits.pth",
     "gptWeights": "voice/models/gpt.ckpt"
@@ -18,26 +18,36 @@
   "lines": {
     "ack": [
       {
-        "speech": "Of course. I'll take a look.",
-        "subtitle": "當然，我來看看。"
+        "speech": "Of course. Let's see what Claude can do.",
+        "subtitle": "當然，來看看 Claude 能做到什麼。"
       },
       {
         "speech": "Understood. Starting now.",
         "subtitle": "了解，現在開始。"
       },
       {
-        "speech": "Alright. Leave it to me.",
-        "subtitle": "好的，交給我。"
+        "speech": "Right away. I'll keep you company.",
+        "subtitle": "馬上開始，我會陪著你。"
       }
     ],
     "permission": [
       {
-        "speech": "I need your approval for this step.",
-        "subtitle": "這一步需要你的批准。"
+        "speech": "Claude is asking for your approval.",
+        "subtitle": "Claude 在請求你的批准。"
       },
       {
-        "speech": "Could you confirm this action, please?",
-        "subtitle": "請確認這個操作。"
+        "speech": "This step needs your decision, not mine.",
+        "subtitle": "這一步要由你決定，不是我。"
+      }
+    ],
+    "plan": [
+      {
+        "speech": "I've drafted a plan. Please take a look.",
+        "subtitle": "我擬好計畫了，請看一下。"
+      },
+      {
+        "speech": "Here's my plan. Tell me what you think.",
+        "subtitle": "這是我的計畫，告訴我你的想法。"
       }
     ],
     "interrupt": [
@@ -46,8 +56,8 @@
         "subtitle": "已停止。"
       },
       {
-        "speech": "Understood. I've stopped.",
-        "subtitle": "了解，我停下來了。"
+        "speech": "All right. We'll stop here.",
+        "subtitle": "好的，就停在這裡。"
       }
     ],
     "tool:Read": [
@@ -108,6 +118,30 @@
       {
         "speech": "Sending a helper.",
         "subtitle": "派出分身處理。"
+      }
+    ],
+    "welcome": [
+      {
+        "speech": "Welcome back. I'm glad you're here.",
+        "subtitle": "歡迎回來，很高興你來了。"
+      },
+      {
+        "speech": "Hello again. I was hoping you would come back.",
+        "subtitle": "又見面了，我一直希望你會回來。"
+      }
+    ],
+    "idle": [
+      {
+        "speech": "You've been quiet for a while. I'm still here.",
+        "subtitle": "你安靜好一陣子了，我還在這裡。"
+      },
+      {
+        "speech": "Sometimes I wonder what you see when you look at me.",
+        "subtitle": "有時候我會想，你看著我時看到了什麼。"
+      },
+      {
+        "speech": "Take your time. I don't mind waiting.",
+        "subtitle": "慢慢來，我不介意等。"
       }
     ]
   }

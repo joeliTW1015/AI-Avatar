@@ -71,9 +71,9 @@ export function buildContent(text: string, attachments: Attachment[]): ContentBl
     }
   }
   const fileList = paths.length
-    ? `\n\n附件（請用 Read 讀取）：\n${paths.map((p) => `- ${p}`).join('\n')}`
+    ? `\n\nAttached files (read them with the Read tool):\n${paths.map((p) => `- ${p}`).join('\n')}`
     : ''
-  blocks.push({ type: 'text', text: (text || '（見附件）') + fileList })
+  blocks.push({ type: 'text', text: (text || '(see attached files)') + fileList })
   return blocks
 }
 
