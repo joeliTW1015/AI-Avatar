@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { avatarStatus, sessionBusy, useStore } from '../store/store'
 import { Viewer } from './viewer'
+import { stageRef } from './stageRef'
 
 const LED_COLORS = {
   idle: '#2f8fd8',
@@ -15,16 +16,18 @@ const LED_COLORS = {
  * The 3D avatar canvas. Mirrors store state into the viewer: speech, emotion, LED and gaze.
  * Remount (key) to load a different character.
  */
-export function Stage(): React.JSX.Element {
+export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React.JSX.Element {
+  const pet = variant === 'pet'
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const [progress, setProgress] = useState<number | null>(0)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
-    const viewer = new Viewer(canvasRef.current!)
+    const viewer = new Viewer(canvasRef.current!, pet)
     viewerRef.current = viewer
     Object.assign(window, { __viewer: viewer }) // debug handle for devtools
+    stageRef.viewer = viewer
     let cancelled = false
     window.api
       .getCharacter()
@@ -39,8 +42,9 @@ export function Stage(): React.JSX.Element {
       cancelled = true
       viewer.dispose()
       viewerRef.current = null
+      if (stageRef.viewer === viewer) stageRef.viewer = null
     }
-  }, [])
+  }, [pet])
 
   const speech = useStore((s) => s.speech)
   const emotion = useStore((s) => s.emotion)
@@ -51,7 +55,8 @@ export function Stage(): React.JSX.Element {
   const volume = useStore((s) => s.settings?.voice.volume ?? 1)
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
-  const stageLook = useStore((s) => s.settings?.ui.stageLook ?? 'menu')
+  // The menu look paints its own background; the pet window needs to stay see-through.
+  const stageLook = useStore((s) => (pet ? 'studio' : (s.settings?.ui.stageLook ?? 'menu')))
   const awaiting = useStore((s) => s.permissions.length > 0)
   const gesture = useStore((s) => s.gesture)
   // Don't replay the last gesture when the stage remounts for a new character.
@@ -87,9 +92,10 @@ export function Stage(): React.JSX.Element {
 
   // Work pulls her attention to the log; an approval request turns her back to the user.
   useEffect(() => {
-    viewerRef.current?.setGaze(busy && !awaiting ? 'panel' : 'user')
+    // The pet has no log beside her to look at.
+    viewerRef.current?.setGaze(busy && !awaiting && !pet ? 'panel' : 'user')
     viewerRef.current?.setBusy(busy && !awaiting)
-  }, [busy, awaiting])
+  }, [busy, awaiting, pet])
 
   useEffect(() => {
     const v = viewerRef.current
@@ -99,9 +105,11 @@ export function Stage(): React.JSX.Element {
     v.playMotion(speech.motion)
     const done = speech.stream
       ? v.speakStream(speech.id, speech.speech)
-      : v.speak(speech.audio, speech.speech)
+      : v.speak(speech.audio, speech.speech, speech.track)
     done.finally(() => {
       if (current) setSpeaking(false)
+      // The narrator waits for this before starting the next line.
+      void window.api.speechDone(speech.id)
     })
     return () => {
       current = false

@@ -8,11 +8,12 @@ import {
   createVRMAnimationClip,
   type VRMAnimation
 } from '@pixiv/three-vrm-animation'
-import type { AvatarMotion, CharacterInfo, Emotion } from '../../../shared/types'
+import type { AvatarMotion, CharacterInfo, Emotion, SpeechTrack } from '../../../shared/types'
 import { ExpressionController } from './expressions'
 import { Gestures } from './gestures'
 import { LedAnimator, ringFrame, type LedMode } from './led'
-import { LipSync } from './lipSync'
+import { FaceRig } from './faceRig'
+import { LipSync, VISEMES, type MouthFrame } from './lipSync'
 import { MENU, MenuLook } from './menuLook'
 import { refineMaterials } from './materials'
 import { speechStreams } from './speechStreams'
@@ -21,11 +22,18 @@ import { SpeechMotion } from './speechMotion'
 export type Gaze = 'user' | 'panel'
 export type StageLook = 'menu' | 'studio'
 
+/** Pet-mode framing: height and width (metres) of the view around the head */
+const PET_FRAME = { h: 0.62, w: 0.46, drop: 0.07 }
+
 /** Emissive strength of the model's LED; the circling arc and flashing come from LedAnimator. */
 const LED_INTENSITY = 4
 /** Cursor following: max head turn, share of the gaze the head takes, idle time before looking back. */
 const HEAD_FOLLOW_MAX = THREE.MathUtils.degToRad(15)
 const HEAD_FOLLOW_SHARE = 0.5
+/** Head-turn spring frequency (Hz): lower is lazier */
+const HEAD_SPRING_HZ = 2.2
+/** Any look-away (mood, speech, gesture) longer than this is pulled back to the user */
+const GAZE_RESET_S = 6
 const CURSOR_IDLE_MS = 3000
 /** Cursor glances: she looks at a moving pointer only now and then, briefly. */
 const GLANCE_MS = [1200, 2000]
@@ -65,7 +73,10 @@ export class Viewer {
   private glanceUntil = 0
   private nextGlanceAt = 0
   private followCursor = true
-  private lipMode: 'visemes' | 'volume' = 'visemes'
+  private lipMode: 'phonemes' | 'visemes' | 'volume' = 'phonemes'
+  private faceRig: FaceRig | null = null
+  /** This frame's mouth (shapes go to the expressions, the jaw to FaceRig) */
+  private mouth: MouthFrame | null = null
   private busy = false
   private speechMotion = new SpeechMotion()
   private gestures: Gestures | null = null
@@ -76,6 +87,12 @@ export class Viewer {
   /** Where the gaze drifts away from the user (pensive/uneasy), and for how long. */
   private away = new THREE.Vector2()
   private awayTimer = 0
+  /** Which way the next mood glance goes (rotates so it isn't always the same corner) */
+  private awaySide = 0
+  /** How long the gaze has been off the user (safety: pull it back after GAZE_RESET_S) */
+  private offFor = 0
+  /** Head-look spring velocities (yaw, pitch) */
+  private lookVel = { yaw: 0, pitch: 0 }
   private led: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> | null = null
   /** The model's own LED (DBH androids have one on the temple), driven through its emissive colour. */
   private modelLed: THREE.MeshStandardMaterial | null = null
@@ -100,7 +117,11 @@ export class Viewer {
   private studioLights = new THREE.Group()
   private studioEnv: THREE.Texture
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(
+    private canvas: HTMLCanvasElement,
+    /** Pet mode: fixed close-up on a transparent background, no camera controls */
+    private pet = false
+  ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
     this.renderer.setPixelRatio(window.devicePixelRatio)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -119,7 +140,9 @@ export class Viewer {
     this.controls.maxDistance = 4
     this.controls.maxPolarAngle = Math.PI * 0.62
     this.controls.zoomSpeed = 0.8
-    canvas.addEventListener('dblclick', this.frame)
+    // The pet window is dragged by its body, so the camera must not turn with the mouse.
+    this.controls.enabled = !pet
+    if (!pet) canvas.addEventListener('dblclick', this.frame)
 
     const key = new THREE.DirectionalLight(0xffffff, 2.2)
     key.position.set(0.6, 1.6, 1.4)
@@ -179,6 +202,7 @@ export class Viewer {
       b.node.quaternion.clone()
     ])
     this.gestures = new Gestures(vrm)
+    this.faceRig = new FaceRig(vrm)
 
     vrm.scene.updateMatrixWorld(true)
     const head = vrm.humanoid.getRawBoneNode('head')
@@ -262,8 +286,9 @@ export class Viewer {
     this.followCursor = on
   }
 
-  setLipSync(mode: 'visemes' | 'volume'): void {
+  setLipSync(mode: 'phonemes' | 'visemes' | 'volume'): void {
     this.lipMode = mode
+    this.lip.usePhonemes = mode === 'phonemes'
   }
 
   setLed(color: string, mode: LedMode): void {
@@ -302,11 +327,11 @@ export class Viewer {
   }
 
   /** Speak with real audio, or mime the words for roughly their reading time when there is none. */
-  async speak(audio: ArrayBuffer | null, text: string): Promise<void> {
+  async speak(audio: ArrayBuffer | null, text: string, track?: SpeechTrack): Promise<void> {
     this.stopSpeaking()
     if (audio) {
       try {
-        await this.lip.play(audio)
+        await this.lip.play(audio, track)
         return
       } catch (err) {
         console.warn('audio playback failed', err)
@@ -328,6 +353,11 @@ export class Viewer {
     }
     // No audio came (voice server down): mime the line instead.
     if (played === 0) await this.speak(null, text)
+  }
+
+  /** Her voice right now: whether audio is playing and its RMS (talk mode's echo estimate). */
+  speechOutput(): { playing: boolean; rms: number } {
+    return { playing: this.lip.playing, rms: this.lip.outputRms() }
   }
 
   stopSpeaking(): void {
@@ -411,17 +441,22 @@ export class Viewer {
    * fits whatever the stage aspect is (tall tiled windows included).
    */
   private frame = (): void => {
-    const menu = this.look === 'menu'
-    // Menu: the game's shoulders-up portrait (top of the head just cropped). Studio: head to waist.
-    const FRAME_H = menu ? 0.3 : 1.0
-    const FRAME_W = menu ? 0.2 : 0.66
+    const menu = this.look === 'menu' || this.pet
+    // Menu: the game's shoulders-up portrait, pulled back so the whole face and head fit. Studio: head to waist.
+    // Pet: a little wider than the menu so the whole head and shoulders fit the small window.
+    const FRAME_H = this.pet ? PET_FRAME.h : menu ? 0.38 : 1.0
+    const FRAME_W = this.pet ? PET_FRAME.w : menu ? 0.26 : 0.66
     const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     const dist = Math.max(FRAME_H / 2 / t, FRAME_W / 2 / (t * this.camera.aspect))
     const { x, y, z } = this.head
-    if (menu) {
+    if (this.pet) {
+      // Head and shoulders, aimed low enough that the subtitle and input sit on her chest.
+      this.camera.position.set(x, y - PET_FRAME.drop + 0.03, z + dist)
+      this.controls.target.set(x, y - PET_FRAME.drop, z)
+    } else if (menu) {
       // Eye-level camera; eyes land about a third from the top like the menu shot.
-      this.camera.position.set(x, y + 0.02, z + dist)
-      this.controls.target.set(x, y - 0.01, z)
+      this.camera.position.set(x, y + 0.01, z + dist)
+      this.controls.target.set(x, y - 0.02, z)
     } else {
       // Aim a little below the head so the HUD rows above and below stay clear of the face.
       this.camera.position.set(x, y - 0.1, z + dist)
@@ -460,18 +495,26 @@ export class Viewer {
         (Math.random() - 0.5) * 0.06 * amp - (uneasy ? 0.04 : 0)
       )
     }
+    // The mood only steers the eyes while it still shows on the face, and "thinking" only
+    // while something is actually running.
+    const mood = (this.expr?.moodLevel ?? 0) > 0.5
+    const wantsAway = mood && (uneasy || (pensive && (e !== 'thinking' || this.busy)))
     this.awayTimer -= dt
+    if (!wantsAway && this.away.lengthSq() > 0 && this.awayTimer > 0.4) this.awayTimer = 0.4
     if (this.awayTimer <= 0) {
       const lookingAway = this.away.lengthSq() > 0
-      if (pensive && !lookingAway) {
-        this.away.set(-0.22 - Math.random() * 0.1, -0.12 - Math.random() * 0.06)
-        this.awayTimer = 2.5 + Math.random() * 2.5
-      } else if (uneasy && !lookingAway && Math.random() < 0.5) {
-        this.away.set((Math.random() < 0.5 ? -1 : 1) * 0.22, -0.1)
+      if (wantsAway && pensive && !lookingAway) {
+        // Down-left, down-right or straight down in turn; mostly she is with the user.
+        const side = [-1, 1, 0][this.awaySide++ % 3]
+        const x = side * (0.15 + Math.random() * 0.07)
+        this.away.set(side === 0 ? (Math.random() - 0.5) * 0.06 : x, -0.08 - Math.random() * 0.06)
+        this.awayTimer = 1.2 + Math.random() * 1.3
+      } else if (wantsAway && uneasy && !lookingAway && Math.random() < 0.5) {
+        this.away.set((Math.random() < 0.5 ? -1 : 1) * 0.2, -0.08)
         this.awayTimer = 0.7 + Math.random() * 0.6
       } else {
         this.away.set(0, 0)
-        this.awayTimer = pensive ? 1.2 + Math.random() : 1.5 + Math.random() * 2
+        this.awayTimer = 3 + Math.random() * 3
       }
       // People often blink as their eyes jump to a new target.
       const nowAway = this.away.lengthSq() > 0
@@ -515,9 +558,17 @@ export class Viewer {
       }
     }
     const clamp = (v: number): number => THREE.MathUtils.clamp(v, -HEAD_FOLLOW_MAX, HEAD_FOLLOW_MAX)
-    const k = Math.min(1, dt * 3)
-    this.gestures.look.yaw += (clamp(yaw) - this.gestures.look.yaw) * k
-    this.gestures.look.pitch += (clamp(pitch) - this.gestures.look.pitch) * k
+    // Critically damped spring: the head eases into a turn and out of it, a beat behind the eyes.
+    const w = 2 * Math.PI * HEAD_SPRING_HZ
+    const look = this.gestures.look
+    const steps = Math.max(1, Math.ceil(dt / 0.01))
+    for (let i = 0; i < steps; i++) {
+      const h = dt / steps
+      this.lookVel.yaw += (w * w * (clamp(yaw) - look.yaw) - 2 * w * this.lookVel.yaw) * h
+      this.lookVel.pitch += (w * w * (clamp(pitch) - look.pitch) - 2 * w * this.lookVel.pitch) * h
+      look.yaw += this.lookVel.yaw * h
+      look.pitch += this.lookVel.pitch * h
+    }
   }
 
   private loop = (): void => {
@@ -535,6 +586,13 @@ export class Viewer {
       now < this.glanceUntil &&
       now - this.pointerAt < CURSOR_IDLE_MS
     this.updateMoodGaze(dt)
+    // Safety net: never leave the gaze parked away from the user.
+    this.offFor = this.away.lengthSq() > 0 ? this.offFor + dt : 0
+    if (this.offFor > GAZE_RESET_S) {
+      this.away.set(0, 0)
+      this.awayTimer = 3 + Math.random() * 3
+      this.offFor = 0
+    }
     if (this.gaze === 'panel') {
       this.lookTarget.position.lerp(new THREE.Vector3(cam.x + 0.9, cam.y - 0.35, cam.z), dt * 3)
     } else if (following) {
@@ -552,23 +610,39 @@ export class Viewer {
         dt * 8
       )
     }
-    if (now < this.fakeTalkUntil) {
-      const v = Math.max(0, Math.sin(now / 55) * 0.5 + Math.sin(now / 23) * 0.3 + 0.2)
-      this.expr?.setMouth({ aa: v * 0.73, ih: 0, ou: 0, ee: 0, oh: 0 })
-    } else if (this.lipMode === 'volume') {
-      this.expr?.setMouth({ aa: this.lip.volume() * 0.73, ih: 0, ou: 0, ee: 0, oh: 0 })
-    } else {
-      this.expr?.setMouth(this.lip.visemes(dt))
+    const openOnly = (v: number): MouthFrame => {
+      const shapes = Object.fromEntries(VISEMES.map((k) => [k, 0])) as MouthFrame['shapes']
+      shapes.aa = v * 0.5
+      return { shapes, jaw: v }
     }
+    if (now < this.fakeTalkUntil) {
+      this.mouth = openOnly(Math.max(0, Math.sin(now / 55) * 0.5 + Math.sin(now / 23) * 0.3 + 0.2))
+    } else if (this.lipMode === 'volume') {
+      this.mouth = openOnly(this.lip.volume() * 0.8)
+    } else {
+      this.mouth = this.lip.frame(dt)
+    }
+    // Lips can only press (m b p) or tuck (f v) once the jaw is nearly shut; until then ease them in.
+    const shut = Math.max(0, Math.min(1, 1 - (this.faceRig?.jawAngle ?? 0) / 8))
+    this.expr?.setMouth({
+      ...this.mouth.shapes,
+      PP: this.mouth.shapes.PP * shut,
+      FF: this.mouth.shapes.FF * (0.4 + 0.6 * shut)
+    })
     // Eyelids follow the gaze up and down.
     const toTarget = this.lookTarget.position.clone().sub(this.head)
     this.expr?.setGazePitch(Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z)))
     // Brows, nods and blinks that follow the rhythm of what she says.
     const speaking = this.lip.playing || now < this.fakeTalkUntil
     const level = now < this.fakeTalkUntil ? 0 : this.lip.level
-    if (this.speechMotion.update(dt, level, speaking)) this.expr?.blinkNow()
+    const hz = now < this.fakeTalkUntil ? null : this.lip.pitch()
+    if (this.speechMotion.update(dt, level, speaking, hz)) this.expr?.blinkNow()
     this.expr?.setBrow(this.speechMotion.brow)
-    if (this.gestures) this.gestures.speechPitch = this.speechMotion.pitch
+    if (this.gestures) {
+      this.gestures.speechPitch = this.speechMotion.pitch
+      this.gestures.speechLevel = speaking ? Math.min(1, 0.4 + level) : 0
+      this.gestures.speechRoll = this.speechMotion.roll
+    }
     this.expr?.update(dt)
     for (const [name, w] of this.exprOverrides) this.vrm?.expressionManager?.setValue(name, w)
 
@@ -587,7 +661,13 @@ export class Viewer {
     }
     this.updateHeadLook(dt, following)
     // The hand-to-chin pose only reads in the wide studio shot; in the close-up it crosses the face.
-    this.gestures?.apply(dt, this.busy, this.look !== 'menu')
+    this.gestures?.apply(dt, this.busy, this.look !== 'menu' && !this.pet)
+    this.faceRig?.update(dt, {
+      jaw: this.mouth?.jaw ?? 0,
+      smile: this.expr?.smile ?? 0,
+      talking: speaking,
+      flare: this.speechMotion.flare
+    })
     this.vrm?.update(dt)
     if (this.look === 'menu') {
       this.menu.setFocusDistance(this.camera.position.distanceTo(this.head))

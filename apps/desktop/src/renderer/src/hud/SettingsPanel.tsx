@@ -100,6 +100,13 @@ function Toggle(props: {
   )
 }
 
+/** Pet window sizes (fixed, see Pet mode) */
+const PET_SIZES = [
+  { value: 's', label: '小', width: 260, height: 380 },
+  { value: 'm', label: '中', width: 320, height: 460 },
+  { value: 'l', label: '大', width: 400, height: 580 }
+] as const
+
 function Segmented<T extends string>(props: {
   value: T
   options: { value: T; label: string }[]
@@ -511,13 +518,17 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
             onChange={(stageLook) => set('ui', { stageLook })}
           />
         </Field>
-        <Field label="嘴型" hint="母音嘴型依聲音頻譜推估；音量模式只開合">
+        <Field
+          label="嘴型"
+          hint="音素：依辨識出的音素對嘴（含閉唇、咬唇、舌頭），需要 STT 服務、英文語音，服務沒開時自動改用頻譜；頻譜：從聲音推估母音；音量：只開合"
+        >
           <Segmented
             label="嘴型"
             value={v.lipSync}
             options={[
-              { value: 'visemes', label: '母音嘴型' },
-              { value: 'volume', label: '音量開合' }
+              { value: 'phonemes', label: '音素' },
+              { value: 'visemes', label: '頻譜' },
+              { value: 'volume', label: '音量' }
             ]}
             onChange={(lipSync) => set('voice', { lipSync })}
           />
@@ -528,6 +539,50 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         onChange={(followCursor) => set('ui', { followCursor })}
         label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"
       />
+
+      <h2 className="settings-h2">Sound effects</h2>
+      <div className="settings-grid">
+        <Field label={`介面音效音量 ${Math.round(settings.ui.sfx.volume * 100)}%`}>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={settings.ui.sfx.volume}
+            onChange={(e) => set('ui', { sfx: { ...settings.ui.sfx, volume: +e.target.value } })}
+          />
+        </Field>
+      </div>
+      <Toggle
+        checked={settings.ui.sfx.enabled}
+        onChange={(enabled) => set('ui', { sfx: { ...settings.ui.sfx, enabled } })}
+        label="介面音效（仿遊戲選單：游標經過、點擊、面板開關、目標更新、完成、警示）"
+      />
+
+      <h2 className="settings-h2">Pet mode</h2>
+      <div className="settings-grid">
+        <Field label="桌寵大小" hint="固定大小的視窗，平鋪視窗管理員才會讓它浮動">
+          <Segmented
+            label="桌寵大小"
+            value={PET_SIZES.find((p) => p.width === settings.ui.pet.width)?.value ?? 'm'}
+            options={PET_SIZES.map((p) => ({ value: p.value, label: p.label }))}
+            onChange={(v) => {
+              const p = PET_SIZES.find((x) => x.value === v)!
+              set('ui', { pet: { width: p.width, height: p.height } })
+            }}
+          />
+        </Field>
+      </div>
+      <div className="toggle-row">
+        <button className="btn" onClick={() => void window.api.togglePet(true)}>
+          開啟桌寵模式（Ctrl+P）
+        </button>
+      </div>
+      <p className="field-hint">
+        縮成只有角色、字幕和輸入框的透明小視窗，拖曳角色可以移動；系統匣圖示也能切換。Wayland 不允許
+        app 自己置頂或記住位置：在 COSMIC 請對桌寵視窗按 Super + 右鍵勾選「Always on top」，或在
+        設定 → 視窗規則 用標題「AI Avatar Pet」加一條置頂規則。
+      </p>
 
       <h2 className="settings-h2">Services</h2>
       <ServicesControl />
@@ -585,6 +640,53 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
           checked={settings.dictation.autoSend}
           onChange={(autoSend) => set('dictation', { autoSend })}
           label="辨識完直接送出"
+        />
+      </div>
+
+      <h2 className="settings-h2">Talk mode</h2>
+      <p className="field-hint">
+        對話模式（Ctrl+Shift+M 或輸入列的
+        Talk）：說完停頓就送出，她回答完會繼續聽；可以直接插話打斷她。只在 app
+        或桌寵有焦點時能開關。
+      </p>
+      <div className="settings-grid">
+        <Field label="停頓多久算說完">
+          <Segmented
+            label="停頓多久算說完"
+            value={String(settings.voice.talk.silenceMs)}
+            options={[
+              { value: '800', label: '0.8 秒' },
+              { value: '1000', label: '1.0 秒' },
+              { value: '1400', label: '1.4 秒' }
+            ]}
+            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, silenceMs: +v } })}
+          />
+        </Field>
+        <Field label="沒聲音多久自動關閉">
+          <Segmented
+            label="沒聲音多久自動關閉"
+            value={String(settings.voice.talk.idleOffSec)}
+            options={[
+              { value: '30', label: '30 秒' },
+              { value: '60', label: '1 分' },
+              { value: '180', label: '3 分' }
+            ]}
+            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, idleOffSec: +v } })}
+          />
+        </Field>
+      </div>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.voice.talk.bargeIn}
+          onChange={(bargeIn) => set('voice', { talk: { ...settings.voice.talk, bargeIn } })}
+          label="可以插話打斷她（用喇叭時若常被自己的聲音打斷，請關掉或改用耳機）"
+        />
+        <Toggle
+          checked={settings.voice.talk.voiceApprovals}
+          onChange={(voiceApprovals) =>
+            set('voice', { talk: { ...settings.voice.talk, voiceApprovals } })
+          }
+          label="用語音回答權限請求（allow／deny／explain、可以／不要；刪除、git push、sudo 等仍要點擊）"
         />
       </div>
     </div>
@@ -659,7 +761,7 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
           {(
             [
               ['ack', '收到指令'],
-              ['tools', '使用工具'],
+              ['tools', '工作較久時偶爾提到工具'],
               ['permission', '請求權限'],
               ['summary', '每輪結束摘要'],
               ['welcome', '開啟時歡迎'],
@@ -736,6 +838,7 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
             <option value="default">逐步確認</option>
             <option value="acceptEdits">自動接受編輯</option>
             <option value="plan">只做規劃</option>
+            <option value="auto">自動判斷（Auto）</option>
           </select>
         </Field>
       </div>

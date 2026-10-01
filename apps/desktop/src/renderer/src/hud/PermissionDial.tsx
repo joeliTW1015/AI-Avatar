@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PermissionDecision } from '../../../shared/types'
-import { useStore } from '../store/store'
+import { switchTab, useStore } from '../store/store'
 import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
 import { toolSummary } from './toolSummary'
@@ -36,6 +36,12 @@ export function PermissionDial(): React.JSX.Element | null {
   const first = useStore((s) => s.permissions[0])
   const req = first?.toolName === 'ExitPlanMode' ? undefined : first
   const pendingCount = useStore((s) => s.permissions.length)
+  // A request from a tab the user isn't looking at says which project it is.
+  const otherTab = useStore((s) =>
+    req?.tab && (req.tab !== s.activeTab || s.view === 'chat')
+      ? s.tabs.find((t) => t.id === req.tab)
+      : undefined
+  )
 
   const options = useMemo<Option[]>(() => {
     if (!req) return []
@@ -114,6 +120,15 @@ export function PermissionDial(): React.JSX.Element | null {
           ))}
         </svg>
         <div className="dial-core">
+          {otherTab && (
+            <button
+              className="dial-project"
+              title="Show this project's tab"
+              onClick={() => switchTab(otherTab.id)}
+            >
+              Project · {otherTab.name}
+            </button>
+          )}
           <span className="label">Permission required</span>
           <span className="dial-tool">{req.toolName}</span>
           {detail && <span className="dial-detail">{detail}</span>}

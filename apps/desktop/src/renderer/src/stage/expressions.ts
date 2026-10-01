@@ -3,7 +3,7 @@
 
 import type { VRMExpressionManager } from '@pixiv/three-vrm'
 import type { Emotion } from '../../../shared/types'
-import { VISEMES, type Visemes } from './lipSync'
+import { VISEMES, type Viseme, type Visemes } from './lipSync'
 
 /** Blink timing (seconds): lids close fast, hold briefly, open more slowly. */
 const BLINK_CLOSE = 0.07
@@ -92,8 +92,27 @@ const MICRO_GAP_MIN = 7
 const MICRO_GAP_MAX = 16
 const MICRO = [
   { name: 'happy', weight: 0.16 },
-  { name: 'relaxed', weight: 0.1 }
+  { name: 'relaxed', weight: 0.1 },
+  // A one-sided smile: a knowing look rather than a polite one.
+  { name: 'smirkL', weight: 0.18 },
+  { name: 'smirkR', weight: 0.18 }
 ]
+/** One-sided shapes mixed in so expressions are never perfectly symmetric */
+const SIDED = ['happyL', 'happyR', 'browUpL', 'browUpR', 'smirkL', 'smirkR']
+/** How lopsided a smile may get (share moved to one side) and a brow flash */
+const SMILE_BIAS = 0.25
+const BROW_BIAS = 0.4
+/** Consonant shapes a model lacks borrow a vowel (null: the jaw alone does it) */
+const SHAPE_FALLBACK: Partial<Record<Viseme, Viseme | null>> = {
+  PP: null,
+  FF: 'ih',
+  TH: 'ih',
+  DD: 'ih',
+  kk: 'aa',
+  CH: 'ou',
+  SS: 'ee',
+  RR: 'ou'
+}
 
 type Target = { name: string; weight: number } | null
 
@@ -133,7 +152,10 @@ export class ExpressionController {
   private blinker = new Blinker()
   /** Eye pitch in radians (positive = looking up), for lids that follow the gaze. */
   private gazePitch = 0
-  private mouth: Visemes = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }
+  private mouth = Object.fromEntries(VISEMES.map((v) => [v, 0])) as Visemes
+  /** Which side the current emotion leans to (−1…1, share moved to happyL/R) */
+  private bias = 0
+  private browBias = 0
   private micro: { name: string; weight: number; until: number } | null = null
   private microTimer = MICRO_GAP_MIN
   private clock = 0
@@ -145,7 +167,15 @@ export class ExpressionController {
 
   constructor(private em: VRMExpressionManager) {
     // VRM0 models may expose some emotions only as custom, capitalized expressions (e.g. "Surprised").
-    for (const n of [...EXPRESSION_NAMES, 'blink', 'blinkHalf', 'lidUp', 'browUp', ...VISEMES]) {
+    for (const n of [
+      ...EXPRESSION_NAMES,
+      'blink',
+      'blinkHalf',
+      'lidUp',
+      'browUp',
+      ...VISEMES,
+      ...SIDED
+    ]) {
       const cap = n[0].toUpperCase() + n.slice(1)
       const found = em.getExpression(n) ? n : em.getExpression(cap) ? cap : null
       if (found) this.names.set(n, found)
@@ -158,13 +188,36 @@ export class ExpressionController {
   }
 
   setEmotion(e: Emotion): void {
+    if (e !== this.emotion) this.bias = (Math.random() * 2 - 1) * SMILE_BIAS
     this.emotion = e
     this.quietFor = 0
   }
 
-  /** Brow raise 0–1 (speech emphasis). */
+  /** Brow raise 0–1 (speech emphasis); each new flash leans to a random side. */
   setBrow(v: number): void {
+    if (v > 0.02 && this.brow <= 0.02) this.browBias = (Math.random() * 2 - 1) * BROW_BIAS
     this.brow = v
+  }
+
+  /**
+   * How present the current mood still is (1 while talking or just after, fading to 0 about 6 s
+   * after she stops). Mood-driven glances follow it, so the eyes relax when the face does.
+   */
+  moodLevel = 0
+
+  /** Current smile weight (for couplings like the cheek lift in FaceRig) */
+  get smile(): number {
+    const smirk = Math.max(this.weights.get('smirkL') ?? 0, this.weights.get('smirkR') ?? 0)
+    return (this.weights.get('happy') ?? 0) + smirk * 0.5
+  }
+
+  /** Set an expression, moving `bias` of it to the one-sided version when the model has it. */
+  private setSided(name: string, v: number, bias: number): void {
+    const side = `${name}${bias > 0 ? 'L' : 'R'}`
+    if (!this.names.has(side) || !bias) return this.set(name, v)
+    this.set(name, v * (1 - Math.abs(bias)))
+    this.set(side, v * Math.abs(bias))
+    this.set(`${name}${bias > 0 ? 'R' : 'L'}`, 0)
   }
 
   /** Blink now (a pause in speech, a gaze shift), unless a blink is already under way. */
@@ -194,6 +247,7 @@ export class ExpressionController {
     const fade = Math.min(1, Math.max(0, (this.quietFor - EMOTION_HOLD) / EMOTION_FADE))
     const residual = RESIDUAL[this.emotion] ?? 0
     const emotionScale = 1 - fade * (1 - residual)
+    this.moodLevel = target ? emotionScale : 0
 
     // A faint smile now and then, only on a calm, silent face.
     this.microTimer -= dt
@@ -202,7 +256,8 @@ export class ExpressionController {
     if (!this.micro && this.microTimer <= 0) {
       this.microTimer = MICRO_GAP_MIN + Math.random() * (MICRO_GAP_MAX - MICRO_GAP_MIN)
       if (calm && !talking) {
-        const m = MICRO[Math.floor(Math.random() * MICRO.length)]
+        const options = MICRO.filter((m) => this.names.has(m.name))
+        const m = options[Math.floor(Math.random() * options.length)]
         this.micro = { ...m, until: this.clock + 1 + Math.random() }
       }
     }
@@ -217,6 +272,14 @@ export class ExpressionController {
             : 0
       const cur = this.weights.get(name) ?? 0
       const next = cur + (goal - cur) * Math.min(1, dt * 6)
+      this.weights.set(name, next)
+      if (name === 'happy') this.setSided(name, next, this.bias)
+      else this.set(name, next)
+    }
+    for (const name of ['smirkL', 'smirkR']) {
+      const goal = this.micro?.name === name ? this.micro.weight : 0
+      const cur = this.weights.get(name) ?? 0
+      const next = cur + (goal - cur) * Math.min(1, dt * 4)
       this.weights.set(name, next)
       this.set(name, next)
     }
@@ -239,16 +302,15 @@ export class ExpressionController {
     const up = Math.min(1, Math.max(0, this.gazePitch / LID_UP_AT))
     this.set('lidUp', up * 0.8 * (1 - lid))
 
-    this.set('browUp', this.brow)
+    this.setSided('browUp', this.brow, this.browBias)
 
-    // Mouth: open a little less when an emotion is already shaping the face.
-    const scale = target && emotionScale > 0.5 ? 0.6 : 0.72
-    let aa = this.mouth.aa
+    // Lip shapes (the jaw is FaceRig's): a little smaller when an emotion already shapes the mouth.
+    const scale = target && emotionScale > 0.5 ? 0.7 : 0.85
+    const out = Object.fromEntries(VISEMES.map((v) => [v, 0])) as Visemes
     for (const v of VISEMES) {
-      if (v === 'aa') continue
-      if (this.names.has(v)) this.set(v, this.mouth[v] * scale)
-      else aa += this.mouth[v]
+      const to = this.names.has(v) ? v : SHAPE_FALLBACK[v]
+      if (to && this.names.has(to)) out[to] += this.mouth[v]
     }
-    this.set('aa', Math.min(1, aa) * scale)
+    for (const v of VISEMES) this.set(v, Math.min(1, out[v]) * scale)
   }
 }

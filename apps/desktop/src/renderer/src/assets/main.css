@@ -496,6 +496,97 @@ button {
   border-left: 1px solid var(--hairline);
 }
 
+/* ---------- project tabs ---------- */
+.tab-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hairline-soft);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab-item {
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.tab-item[data-active='1'] {
+  border-bottom-color: var(--signal);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 180px;
+  padding: 10px 4px 9px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.tab-item[data-active='1'] .tab {
+  color: var(--ink);
+}
+.tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+}
+.tab-dot[data-state='working'] {
+  background: var(--amber);
+  border-color: var(--amber);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+.tab-dot[data-state='alert'] {
+  background: var(--alert);
+  border-color: var(--alert);
+}
+.tab-dot[data-state='unread'] {
+  background: var(--signal);
+  border-color: var(--signal);
+}
+.tab-close {
+  border: 0;
+  background: transparent;
+  color: var(--mist);
+  padding: 4px 8px 4px 2px;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0;
+}
+.tab-item:hover .tab-close,
+.tab-item[data-active='1'] .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
+}
+.tab-close:hover {
+  color: var(--alert);
+}
+.tab-new {
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+  padding: 0 10px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.tab-new:hover {
+  color: var(--signal);
+}
+
 .session-bar {
   padding: 16px 20px 14px;
   border-bottom: 1px solid var(--hairline-soft);
@@ -602,6 +693,25 @@ button {
 }
 .entry-user .label {
   color: var(--signal);
+}
+.entry-user-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.entry-rewind {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 0 6px;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.entry-user:hover .entry-rewind,
+.entry-rewind:focus-visible {
+  opacity: 1;
 }
 .entry-user-text {
   white-space: pre-wrap;
@@ -775,6 +885,11 @@ button {
   max-height: 180px;
   min-height: 22px;
 }
+.input-shell textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .send {
   padding: 5px 14px;
   background: var(--signal);
@@ -815,6 +930,18 @@ button {
   position: relative;
   width: 560px;
   height: 460px;
+}
+.dial-project {
+  border: 1px solid var(--signal);
+  background: var(--signal-soft);
+  color: var(--signal);
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 1px 8px;
+  margin-bottom: 4px;
+  cursor: pointer;
 }
 .dial-core {
   position: absolute;
@@ -1916,6 +2043,27 @@ button {
 
 /* ---------- dictation ---------- */
 
+.talk-btn {
+  width: auto;
+  padding: 0 8px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.talk-btn[aria-pressed='true'] {
+  border-color: var(--signal);
+  background: var(--signal-soft);
+  color: var(--signal);
+}
+.talk-btn[data-state='capturing'] {
+  animation: pulse 0.9s ease-in-out infinite;
+}
+.pet-input .talk-btn {
+  height: auto;
+  border: 0;
+  border-right: 1px solid var(--hairline);
+}
 .mic-btn[data-state='recording'] {
   border-color: var(--signal);
   background: var(--signal-soft);
@@ -2168,6 +2316,63 @@ button {
 }
 .plan-spacer {
   flex: 1;
+}
+
+/* ---------- rewind ---------- */
+.rewind {
+  width: min(640px, 94vw);
+  max-height: 86vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--panel-solid);
+  border: 1px solid var(--hairline);
+  box-shadow:
+    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 11px var(--hairline-soft);
+  animation: unfold 320ms var(--ease) both;
+}
+.rewind-body {
+  overflow: auto;
+  padding: 16px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rewind-quote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--signal);
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+}
+.rewind-summary {
+  font-size: 14px;
+}
+.rewind-summary[data-state='error'] {
+  color: var(--graphite);
+}
+.rewind-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--graphite);
+}
+.rewind-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--graphite);
+}
+.rewind-error {
+  margin: 0;
+  color: var(--alert);
+  font-size: 13px;
+}
+.rewind-foot {
+  padding: 14px 28px 18px;
+  border-top: 1px solid var(--hairline);
 }
 
 /* ---------- usage drawer ---------- */
@@ -2549,4 +2754,260 @@ button {
 }
 .entry-chloe-seg + .entry-chloe-seg {
   margin-top: 6px;
+}
+
+/* ---------- pet mode ---------- */
+html.pet,
+html.pet body {
+  background: transparent;
+}
+.pet {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.pet-stage {
+  position: absolute;
+  inset: 0;
+  /* Drag the window by the avatar; controls below opt out. */
+  -webkit-app-region: drag;
+}
+.pet-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pet-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px 4px 12px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--hairline);
+  -webkit-app-region: drag;
+  opacity: 0;
+  transition: opacity 160ms var(--ease);
+}
+.pet:hover .pet-bar {
+  opacity: 1;
+}
+.pet-bar .label {
+  color: var(--signal);
+}
+.pet-spacer {
+  flex: 1;
+}
+.pet-bar button,
+.pet-input,
+.pet-alert {
+  -webkit-app-region: no-drag;
+}
+.pet .subtitle {
+  bottom: 50px;
+  width: 94%;
+}
+.pet .subtitle-text {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+.pet .stage-loading .label {
+  font-size: 10px;
+}
+.pet-alert {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--alert);
+  background: color-mix(in srgb, var(--panel-solid) 88%, var(--alert));
+  color: var(--alert);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.pet-alert .label {
+  color: var(--alert);
+  margin-right: 6px;
+}
+.pet-input {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--hairline);
+}
+.pet-input:focus-within {
+  border-color: var(--signal);
+}
+.pet-mode {
+  border: 0;
+  border-right: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--signal);
+  padding: 0 10px;
+  cursor: pointer;
+}
+.pet-input .mic-btn {
+  width: 30px;
+  height: auto;
+  border: 0;
+  border-right: 1px solid var(--hairline);
+}
+.pet-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 8px;
+}
+
+/* ---------- talk mode indicator ---------- */
+.talk-indicator {
+  position: absolute;
+  /* Below the nav row (top-left) and the objective (top-right) */
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  width: min(460px, 70%);
+}
+.talk-row {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px 6px 12px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--signal);
+  animation: unfold 240ms var(--ease) both;
+}
+.talk-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.talk-indicator[data-state='capturing'] .talk-dot {
+  animation-duration: 0.6s;
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+.talk-indicator[data-state='transcribing'] .talk-dot {
+  background: var(--amber);
+  animation-duration: 0.8s;
+}
+.talk-indicator[data-her='1'][data-state='listening'] .talk-dot {
+  background: var(--mist);
+  animation: none;
+}
+.talk-state {
+  flex: none;
+  min-width: 15ch;
+  color: var(--ink);
+}
+.talk-meter {
+  position: relative;
+  flex: 1;
+  min-width: 60px;
+  height: 6px;
+  background: var(--hairline-soft);
+}
+.talk-noise {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  background: var(--mist);
+  opacity: 0.45;
+}
+.talk-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: var(--graphite);
+  opacity: 0.35;
+}
+.talk-fill[data-voice='1'] {
+  background: var(--signal);
+  opacity: 0.7;
+}
+.talk-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--graphite);
+}
+.talk-mark[data-over='1'] {
+  background: var(--signal);
+}
+.talk-stop {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+}
+.talk-send {
+  color: var(--signal);
+}
+.talk-note {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  max-width: 100%;
+  padding: 4px 10px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--hairline);
+  font-size: 13px;
+  animation: unfold 240ms var(--ease) both;
+}
+.talk-note .label {
+  color: var(--signal);
+}
+.talk-note[data-kind='unclear'],
+.talk-note[data-kind='quiet'] {
+  color: var(--graphite);
+  border-left: 2px solid var(--amber);
+}
+.talk-note[data-kind='error'] {
+  color: var(--alert);
+  border-left: 2px solid var(--alert);
+}
+.pet .talk-indicator {
+  top: 40px;
+  width: 94%;
+}
+.pet .talk-state {
+  min-width: 0;
+  font-size: 10px;
 }

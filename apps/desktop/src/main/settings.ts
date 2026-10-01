@@ -33,7 +33,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     speedFactor: 1,
     volume: 1,
     streaming: true,
-    lipSync: 'visemes'
+    lipSync: 'phonemes',
+    talk: { silenceMs: 1000, idleOffSec: 60, bargeIn: true, voiceApprovals: true }
   },
   narrator: {
     enabled: true,
@@ -61,7 +62,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     pinnedCommands: ['compact', 'clear', 'review'],
     followCursor: true,
     stageLook: 'menu',
-    notifications: { permission: true, done: true }
+    notifications: { permission: true, done: true },
+    pet: { width: 320, height: 460 },
+    sfx: { enabled: true, volume: 0.6 }
   },
   memory: {
     enabled: true
@@ -135,6 +138,11 @@ const OLD_TEMPLATE_LINES = [
  * that were simply earlier defaults, so the current ones apply.
  */
 function migrate(saved: Record<string, unknown>): void {
+  // 'visemes' was the default before phoneme lip sync existed.
+  if (isObject(saved.voice) && saved.voice.lipSync === 'visemes') delete saved.voice.lipSync
+  // 0.8 s cut people off mid-sentence; 1.0 s is the default now.
+  if (isObject(saved.voice) && isObject(saved.voice.talk) && saved.voice.talk.silenceMs === 800)
+    delete saved.voice.talk.silenceMs
   const n = saved.narrator
   if (!isObject(n)) return
   if (n.maxSpeech === 18) delete n.maxSpeech

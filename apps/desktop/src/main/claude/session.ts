@@ -20,12 +20,15 @@ import type {
   ClaudeEvent,
   CommandInfo,
   EffortLevel,
+  Limits,
   LimitWindow,
   McpServerInfo,
   ModelOption,
   PermissionDecision,
   PermissionExtra,
   PermissionMode,
+  RewindRequest,
+  RewindResult,
   SessionSummary,
   TodoItem
 } from '../../shared/types'
@@ -42,11 +45,13 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
   private waiter: ((r: IteratorResult<SDKUserMessage>) => void) | null = null
   private closed = false
 
-  push(content: SDKUserMessage['message']['content']): void {
+  push(content: SDKUserMessage['message']['content'], uuid: string): void {
     const msg: SDKUserMessage = {
       type: 'user',
       message: { role: 'user', content },
-      parent_tool_use_id: null
+      parent_tool_use_id: null,
+      // The CLI stores the message under this id; rewinds address it.
+      uuid: uuid as SDKUserMessage['uuid']
     }
     if (this.waiter) {
       this.waiter({ value: msg, done: false })
@@ -89,11 +94,14 @@ export interface SessionProfile {
   permissionMode?: PermissionMode
   /** false: the transcript is not saved (so it never shows in the sessions list) */
   persistSession?: boolean
-  /** Poll plan usage limits; only one session needs to */
-  trackUsage?: boolean
   /** Model and effort overrides (empty = the Claude Code settings) */
   model?: () => string
   effort?: () => EffortLevel | ''
+  /**
+   * A light session: this whole system prompt instead of Claude Code's, no tools and no user or
+   * project settings (≈7k tokens per turn instead of 20–30k). Null: a full Claude Code session.
+   */
+  light?: () => string | null
 }
 
 /**
@@ -116,11 +124,8 @@ export class ClaudeSession {
   private model = ''
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
   sessionId: string | null = null
-  private limits: { fiveHour: LimitWindow | null; week: LimitWindow | null } = {
-    fiveHour: null,
-    week: null
-  }
-  private usageTimer: ReturnType<typeof setInterval> | null = null
+  /** Last entry of the main conversation chain: where the next user message hangs */
+  private lastChainUuid: string | undefined
   cwd = process.cwd()
 
   constructor(
@@ -148,8 +153,15 @@ export class ClaudeSession {
     return this.q !== null
   }
 
-  async start(opts: { cwd: string; resume?: string }): Promise<void> {
+  async start(opts: {
+    cwd: string
+    resume?: string
+    /** With resume: keep the conversation only up to this entry, as a new session */
+    forkAt?: string
+  }): Promise<void> {
     await this.stop()
+    if (!opts.resume) this.lastChainUuid = undefined
+    else if (opts.forkAt) this.lastChainUuid = opts.forkAt
     this.cwd = opts.cwd
     this.input = new InputQueue()
     this.lastTotalCost = 0
@@ -161,24 +173,33 @@ export class ClaudeSession {
           .filter((s) => s.enabled)
           .map((s) => s.id)
       : undefined
+    const light = this.profile.light?.() ?? null
     this.q = query({
       prompt: this.input,
       options: {
         cwd: opts.cwd,
         resume: opts.resume,
+        ...(opts.forkAt ? { resumeSessionAt: opts.forkAt, forkSession: true } : {}),
+        // Snapshot files before edits so a turn can be rewound.
+        enableFileCheckpointing: true,
         includePartialMessages: true,
         permissionMode: this.permissionMode,
         canUseTool: this.canUseTool,
-        settingSources: ['user', 'project', 'local'],
+        settingSources: light !== null ? [] : ['user', 'project', 'local'],
         model: this.profile.model?.() || claude.model || undefined,
         effort: this.profile.effort?.() || claude.effort || undefined,
-        skills,
-        systemPrompt: {
-          type: 'preset',
-          preset: 'claude_code',
-          append:
-            (this.profile.appendSystemPrompt?.() ?? claude.appendSystemPrompt).trim() || undefined
-        },
+        ...(light !== null
+          ? { systemPrompt: light, tools: [], thinking: { type: 'disabled' as const } }
+          : {
+              skills,
+              systemPrompt: {
+                type: 'preset' as const,
+                preset: 'claude_code' as const,
+                append:
+                  (this.profile.appendSystemPrompt?.() ?? claude.appendSystemPrompt).trim() ||
+                  undefined
+              }
+            }),
         persistSession: this.profile.persistSession ?? true,
         // The GUI has no answer form yet; Claude asks in plain text instead.
         disallowedTools: ['AskUserQuestion'],
@@ -189,9 +210,14 @@ export class ClaudeSession {
     // Control requests work before the first prompt, so the pickers fill in right away.
     // Skills and plugins can change between sessions, so refresh every start.
     void this.loadCapabilities(this.q)
-    if (this.profile.trackUsage === false) return
-    void this.refreshUsage()
-    if (!this.usageTimer) this.usageTimer = setInterval(() => void this.refreshUsage(), 60_000)
+    // The context meter fills in before the first prompt (system prompt and tools already count;
+    // a resumed conversation is already large).
+    void this.refreshContextUsage()
+  }
+
+  /** Whether a turn is running. */
+  get working(): boolean {
+    return this.busy
   }
 
   /** Restart the live session in place (same conversation) so config changes take effect. */
@@ -200,14 +226,13 @@ export class ClaudeSession {
     await this.start({ cwd: this.cwd, resume: this.sessionId ?? undefined })
   }
 
-  getLimits(): { fiveHour: LimitWindow | null; week: LimitWindow | null } {
-    return this.limits
-  }
-
-  /** Plan usage windows (claude.ai subscriptions); hidden for API-key logins. */
-  async refreshUsage(): Promise<void> {
+  /**
+   * Plan usage windows (claude.ai subscriptions): null when the request failed, both windows null
+   * when the login has none (API key). main/claude/limits.ts polls whichever session is running.
+   */
+  async fetchLimits(): Promise<Limits | null> {
     const q = this.q
-    if (!q) return
+    if (!q) return null
     try {
       const u = await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
         skipBehaviors: true
@@ -216,14 +241,15 @@ export class ClaudeSession {
         w?: { utilization: number | null; resets_at: string | null } | null
       ): LimitWindow | null =>
         w && w.utilization !== null
-          ? { utilization: normalizeUtil(w.utilization), resetsAt: w.resets_at }
+          ? // Documented as a percentage 0–100 (1 means 1%, not a full window).
+            { utilization: w.utilization / 100, resetsAt: w.resets_at }
           : null
-      this.limits = u.rate_limits_available
+      return u.rate_limits_available
         ? { fiveHour: win(u.rate_limits?.five_hour), week: win(u.rate_limits?.seven_day) }
         : { fiveHour: null, week: null }
-      this.emit({ t: 'limits', ...this.limits })
     } catch {
       // Experimental API; the meters simply stay as they are.
+      return null
     }
   }
 
@@ -258,6 +284,11 @@ export class ClaudeSession {
     await this.q.reloadPlugins()
   }
 
+  /** Stop for good (closing a tab). */
+  async dispose(): Promise<void> {
+    await this.stop()
+  }
+
   async stop(): Promise<void> {
     for (const [reqId, p] of this.pending) {
       p.resolve({ behavior: 'deny', message: 'Session closed', interrupt: true })
@@ -270,16 +301,57 @@ export class ClaudeSession {
     this.input = null
   }
 
-  async send(text: string, attachments: Attachment[] = []): Promise<void> {
+  /** `echo: false` sends without a user event (the app re-sending a message on its own). */
+  async send(text: string, attachments: Attachment[] = [], echo = true): Promise<void> {
     if (!this.q) await this.start({ cwd: this.cwd })
     this.busy = true
-    this.emit({
-      t: 'user',
-      text,
-      attachments: attachments.length ? summarize(attachments) : undefined
-    })
+    const uuid = randomUUID()
+    if (echo)
+      this.emit({
+        t: 'user',
+        text,
+        attachments: attachments.length ? summarize(attachments) : undefined,
+        uuid,
+        prevUuid: this.lastChainUuid
+      })
+    this.lastChainUuid = uuid
     this.emit({ t: 'busy', busy: true })
-    this.input!.push(attachments.length ? buildContent(text, attachments) : text)
+    this.input!.push(attachments.length ? buildContent(text, attachments) : text, uuid)
+  }
+
+  /**
+   * Go back to just before a user message: restore the files Claude changed since (from the
+   * CLI's checkpoints) and/or fork the conversation at the entry before it. The old
+   * conversation stays in the sessions list.
+   */
+  async rewind(req: RewindRequest): Promise<RewindResult> {
+    if (this.busy) throw new Error('Claude is working; wait for this turn to finish')
+    const out: RewindResult = { files: [], insertions: 0, deletions: 0 }
+    if (req.what !== 'conversation') {
+      // Checkpoints live in the CLI; a closed session is resumed to reach them.
+      if (!this.q && this.sessionId) await this.start({ cwd: this.cwd, resume: this.sessionId })
+      if (!this.q) throw new Error('No session to rewind')
+      const preview = await this.q.rewindFiles(req.uuid, { dryRun: true })
+      out.files = preview.filesChanged ?? []
+      out.insertions = preview.insertions ?? 0
+      out.deletions = preview.deletions ?? 0
+      if (!preview.canRewind) out.error = preview.error || 'No checkpoint for this turn'
+      if (req.dryRun) return out
+      if (out.error && req.what === 'code') throw new Error(out.error)
+      if (!out.error && out.files.length) {
+        const r = await this.q.rewindFiles(req.uuid)
+        if (!r.canRewind) throw new Error(r.error || 'Files could not be restored')
+      }
+    }
+    if (req.dryRun || req.what === 'code') return out
+    if (req.prevUuid && this.sessionId) {
+      await this.start({ cwd: this.cwd, resume: this.sessionId, forkAt: req.prevUuid })
+    } else {
+      // Rewinding to the first message leaves nothing to keep.
+      this.sessionId = null
+      await this.start({ cwd: this.cwd })
+    }
+    return out
   }
 
   /** Switch model now (live query) and for future sessions (caller persists the setting). */
@@ -299,6 +371,8 @@ export class ClaudeSession {
     const messages = await getSessionMessages(id, cwd ? { dir: cwd } : undefined)
     const dir = cwd || this.cwd
     this.emit({ t: 'history', sessionId: id, cwd: dir, events: transcriptToEvents(messages) })
+    this.sessionId = id
+    this.lastChainUuid = messages.at(-1)?.uuid
     await this.start({ cwd: dir, resume: id })
   }
 
@@ -363,8 +437,9 @@ export class ClaudeSession {
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<void> {
-    this.permissionMode = mode
+    // Keep the old mode if the CLI refuses (auto mode depends on the account and model).
     await this.q?.setPermissionMode(mode)
+    this.permissionMode = mode
   }
 
   respondPermission(reqId: string, decision: PermissionDecision, extra?: PermissionExtra): void {
@@ -479,6 +554,8 @@ export class ClaudeSession {
             cwd: msg.cwd,
             permissionMode: msg.permissionMode
           })
+        } else if (msg.subtype === 'compact_boundary') {
+          void this.refreshContextUsage()
         }
         break
 
@@ -511,6 +588,7 @@ export class ClaudeSession {
       }
 
       case 'assistant': {
+        if (!msg.parent_tool_use_id) this.lastChainUuid = msg.uuid
         const m = msg.message
         for (const block of m.content) {
           if (block.type === 'text' && !msg.parent_tool_use_id) {
@@ -534,6 +612,7 @@ export class ClaudeSession {
       }
 
       case 'user': {
+        if (!msg.parent_tool_use_id && msg.uuid) this.lastChainUuid = msg.uuid
         const content = msg.message.content
         if (typeof content === 'string') break
         for (const block of content) {
@@ -555,10 +634,11 @@ export class ClaudeSession {
           utilization: normalizeUtil(info.utilization),
           resetsAt: info.resetsAt ? new Date(info.resetsAt * 1000).toISOString() : null
         }
-        if (info.rateLimitType === 'five_hour') this.limits = { ...this.limits, fiveHour: w }
-        else if (info.rateLimitType === 'seven_day') this.limits = { ...this.limits, week: w }
-        else break
-        this.emit({ t: 'limits', ...this.limits })
+        // One window per event; the other is null here and never clears a known value
+        // (main/claude/limits.ts merges per window).
+        if (info.rateLimitType === 'five_hour') this.emit({ t: 'limits', fiveHour: w, week: null })
+        else if (info.rateLimitType === 'seven_day')
+          this.emit({ t: 'limits', fiveHour: null, week: w })
         break
       }
 
@@ -589,7 +669,6 @@ export class ClaudeSession {
         this.lastTotalCost = msg.total_cost_usd
         this.emit({ t: 'busy', busy: false })
         void this.refreshContextUsage()
-        void this.refreshUsage()
         break
       }
     }
@@ -605,7 +684,10 @@ export class ClaudeSession {
   }
 }
 
-/** The API reports utilization either as 0–1 or as a percentage; normalize to 0–1. */
+/**
+ * rate_limit_event's utilization is undocumented (the API's rate-limit headers are 0–1); guess
+ * the scale. The usage poll (documented 0–100) follows every event and corrects it.
+ */
 function normalizeUtil(v: number): number {
   return v > 1.5 ? v / 100 : v
 }

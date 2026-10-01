@@ -1,4 +1,5 @@
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { meterResult } from '../claude/helperUsage'
 import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/types'
 import type { Character } from '../character'
 
@@ -26,8 +27,11 @@ const EMOTIONS: Emotion[] = [
   'angry'
 ]
 const MOTIONS: AvatarMotion[] = ['none', 'nod', 'bow', 'greeting', 'peaceSign']
-/** Restart the helper session periodically so its context stays small. */
-const MAX_TURNS_PER_SESSION = 30
+/**
+ * Restart the helper session this often. Every event already carries the latest exchanges
+ * (memory.recentBlock), so older reports in the context only cost tokens.
+ */
+const MAX_TURNS_PER_SESSION = 8
 const TIMEOUT_MS = 12_000
 
 const LANG_NAMES: Record<Lang, string> = {
@@ -145,6 +149,7 @@ export class Summarizer {
               this.resolveWaiting(text)
             }
           } else if (m.type === 'result') {
+            meterResult('narrator', q, m, this.settings().narrator.model)
             if (!this.answered) this.resolveWaiting(m.subtype === 'success' ? m.result : null)
             this.answered = false
           }

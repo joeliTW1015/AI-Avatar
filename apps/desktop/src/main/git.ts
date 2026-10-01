@@ -141,7 +141,7 @@ export async function generateMessage(cwd: string, model: string): Promise<strin
     'Staged diff (may be truncated):',
     diff
   ].join('\n')
-  const msg = await askOnce(MESSAGE_SYSTEM, prompt, model)
+  const msg = await askOnce(MESSAGE_SYSTEM, prompt, model, 'git')
   if (!msg) throw new Error('The model returned no message')
   return msg.replace(/^```\w*\n?|```$/g, '').trim()
 }

@@ -25,7 +25,16 @@ export function resetChatWorkspace(): void {
  * System prompt addition for chat mode: Claude Code speaks as the avatar, in short spoken
  * replies with an emotion tag and a subtitle line (parsed by shared/chatReply.ts).
  */
-export function chatSystemPrompt(ch: Character, s: AppSettings, memory: string): string {
+/** What the light chat session answers when a message needs tools (the app then upgrades it). */
+export const NEEDS_TOOLS = '[tools]'
+
+export function chatSystemPrompt(
+  ch: Character,
+  s: AppSettings,
+  memory: string,
+  /** Light session: no tools; ask for them with NEEDS_TOOLS */
+  light = false
+): string {
   const speech = LANG_NAMES[s.voice.speechLang]
   const sub = wantsSubtitle(s) ? LANG_NAMES[s.voice.subtitleLang as Lang] : null
   return [
@@ -43,9 +52,15 @@ export function chatSystemPrompt(ch: Character, s: AppSettings, memory: string):
       ? `- After each tagged part, put a line starting with "Subtitle:" with a natural ${sub} translation of that part. Example:\n  [happy] Hello again.\n  Subtitle: (translation)\n  [pensive] I was wondering how your day went.\n  Subtitle: (translation)`
       : '- Do not add translation lines.',
     `- Reply in ${speech} even when the user writes in another language.`,
-    '- You still have every Claude Code tool. When the user asks for something long (code, documents, lists, research), do the work with your tools, save results as files in the current folder, and just say briefly what you made.',
-    '- The current folder is a scratch workspace that is emptied when a new chat starts. Do not touch files outside it unless the user explicitly asks.',
-    '- Before a slow tool step you may say one short line (it is spoken too), then continue.',
+    ...(light
+      ? [
+          `- Right now you have no tools. If answering needs files, writing or running code, commands, or the web (looking something up, news, prices, the weather), reply with exactly ${NEEDS_TOOLS} and nothing else: the app gives you your tools and repeats the message. Everything else, just answer.`
+        ]
+      : [
+          '- You have every Claude Code tool. When the user asks for something long (code, documents, lists, research), do the work with your tools, save results as files in the current folder, and just say briefly what you made.',
+          '- The current folder is a scratch workspace that is emptied when a new chat starts. Do not touch files outside it unless the user explicitly asks.',
+          '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
+        ]),
     ...(memory ? ['', '## What you remember', memory] : [])
   ].join('\n')
 }

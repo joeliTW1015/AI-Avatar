@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
+import { frameOf, Vad } from '../voice/vad'
 
 const BARS = 5
+/** Dictation stops itself after this much silence following speech… */
+const AUTO_STOP_MS = 1200
+/** …or when nothing at all was said for this long */
+const NOTHING_HEARD_S = 8
 
 /**
  * Dictation: click (or Ctrl+M) to start recording, again to stop. The audio goes to the local STT
@@ -43,12 +48,34 @@ export function MicButton({
     const ctx = new AudioContext()
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 256
-    ctx.createMediaStreamSource(stream).connect(analyser)
+    const source = ctx.createMediaStreamSource(stream)
+    source.connect(analyser)
+    // A longer window for the voice detector (pitch needs a few periods of a low voice).
+    const vadAnalyser = ctx.createAnalyser()
+    vadAnalyser.fftSize = 2048
+    source.connect(vadAnalyser)
     const buf = new Uint8Array(analyser.frequencyBinCount)
+    const wave = new Float32Array(vadAnalyser.fftSize)
+    // Stop by itself after a pause once something was said (or after a while of nothing).
+    const vad = new Vad(AUTO_STOP_MS)
+    let heard = false
+    let silentFor = 0
+    let last = performance.now()
     const tick = (): void => {
       analyser.getByteFrequencyData(buf)
       const step = Math.floor(buf.length / (BARS * 2))
       setLevels(Array.from({ length: BARS }, (_, i) => buf[(i + 1) * step] / 255))
+      const now = performance.now()
+      const dt = (now - last) / 1000
+      last = now
+      vadAnalyser.getFloatTimeDomainData(wave)
+      const ev = vad.update(frameOf(wave, ctx.sampleRate), dt)
+      if (ev === 'start') heard = true
+      silentFor = vad.speaking ? 0 : silentFor + dt
+      if ((heard && ev === 'end') || (!heard && silentFor > NOTHING_HEARD_S)) {
+        rec.current?.mr.stop()
+        return
+      }
       if (rec.current) rec.current.raf = requestAnimationFrame(tick)
     }
 
@@ -102,7 +129,7 @@ export function MicButton({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key.toLowerCase() === 'm' && (e.ctrlKey || e.metaKey)) {
+      if (e.key.toLowerCase() === 'm' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         e.preventDefault()
         toggleRef.current()
       }

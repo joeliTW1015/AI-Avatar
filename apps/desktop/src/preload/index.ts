@@ -6,7 +6,8 @@ import type {
   ClaudeEvent,
   MemoryState,
   ServiceState,
-  SessionMode
+  SessionMode,
+  TabsState
 } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
@@ -29,8 +30,12 @@ const api: AppApi = {
   respondPermission: (reqId, decision, extra) =>
     ipcRenderer.invoke('claude:permission', reqId, decision, extra),
   onClaudeEvent: (cb) => {
-    const listener = (_e: IpcRendererEvent, ev: ClaudeEvent, src?: SessionMode): void =>
-      cb(ev, src ?? 'work')
+    const listener = (
+      _e: IpcRendererEvent,
+      ev: ClaudeEvent,
+      src?: SessionMode,
+      tab?: string
+    ): void => cb(ev, src ?? 'work', tab)
     ipcRenderer.on('claude:event', listener)
     return () => ipcRenderer.removeListener('claude:event', listener)
   },
@@ -81,7 +86,13 @@ const api: AppApi = {
   gitGenerateMessage: () => ipcRenderer.invoke('git:message'),
   gitCommitPush: (message, push) => ipcRenderer.invoke('git:commit', message, push),
 
-  transcribe: (audio) => ipcRenderer.invoke('voice:transcribe', audio),
+  transcribe: (audio, opts) => ipcRenderer.invoke('voice:transcribe', audio, opts),
+  setTalkActive: (on) => ipcRenderer.invoke('voice:talk', on),
+  talkWanted: () => ipcRenderer.invoke('voice:talk-wanted'),
+  hush: () => ipcRenderer.invoke('voice:hush'),
+  speechDone: (id) => ipcRenderer.invoke('voice:speech-done', id),
+  vadProbs: (pcm) => ipcRenderer.invoke('voice:vad', pcm),
+  talkCue: (key) => ipcRenderer.invoke('voice:cue', key),
   getLimits: () => ipcRenderer.invoke('claude:limits'),
 
   servicesStatus: () => ipcRenderer.invoke('services:status'),
@@ -99,6 +110,17 @@ const api: AppApi = {
   saveHook: (entry, replaceId) => ipcRenderer.invoke('ext:hooks-save', entry, replaceId),
   deleteHook: (id) => ipcRenderer.invoke('ext:hooks-delete', id),
 
+  rewind: (req) => ipcRenderer.invoke('claude:rewind', req),
+  tabsList: () => ipcRenderer.invoke('tabs:list'),
+  tabsHistory: (id) => ipcRenderer.invoke('tabs:history', id),
+  tabsNew: (cwd) => ipcRenderer.invoke('tabs:new', cwd),
+  tabsClose: (id) => ipcRenderer.invoke('tabs:close', id),
+  tabsActivate: (id) => ipcRenderer.invoke('tabs:activate', id),
+  onTabsChanged: (cb) => subscribe<TabsState>('tabs:changed', cb),
+  onCloseTabKey: (cb) => subscribe<void>('app:close-tab', cb),
+  togglePet: (open) => ipcRenderer.invoke('pet:toggle', open),
+  petOpen: () => ipcRenderer.invoke('pet:open'),
+  onPetChanged: (cb) => subscribe<boolean>('pet:changed', cb),
   memoryGet: () => ipcRenderer.invoke('memory:get'),
   memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
   memoryConsolidate: () => ipcRenderer.invoke('memory:consolidate'),

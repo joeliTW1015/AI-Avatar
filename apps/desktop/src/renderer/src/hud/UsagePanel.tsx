@@ -12,6 +12,16 @@ const shortPath = (p: string): string => {
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : p || '—'
 }
 
+const HELPER_NAMES = {
+  narrator: 'Narrator (reports, remarks)',
+  memory: 'Memory consolidation',
+  dictation: 'Dictation clean-up',
+  git: 'Commit messages'
+}
+
+const pct = (part: number, whole: number): string =>
+  whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '—'
+
 export function UsagePanel(): React.JSX.Element | null {
   const open = useStore((s) => s.usageOpen)
   return open ? <UsageDrawer /> : null
@@ -48,7 +58,12 @@ function UsageDrawer(): React.JSX.Element {
   const sum = (arr: typeof list, k: 'costUsd' | 'turns'): number =>
     arr.reduce((n, d) => n + d[k], 0)
   const totalTokens = list.reduce((n, d) => n + d.inputTokens + d.outputTokens + d.cacheTokens, 0)
-  const topCost = Math.max(...(data?.projects ?? []).map((p) => p.costUsd), 0.0001)
+  const topCost = Math.max(
+    ...(data?.projects ?? []).map((p) => p.costUsd),
+    ...(data?.helpers ?? []).map((h) => h.costUsd),
+    0.0001
+  )
+  const overhead = list.reduce((n, d) => n + d.helperCostUsd, 0)
 
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -118,6 +133,34 @@ function UsageDrawer(): React.JSX.Element {
               ))
             ) : (
               <div className="drawer-empty">Nothing recorded in this range.</div>
+            )}
+          </section>
+          <section className="usage-section">
+            <div className="label">App overhead (Chloe&apos;s own calls)</div>
+            {data?.helpers.length ? (
+              data.helpers.map((h) => (
+                <div
+                  className="usage-project"
+                  key={h.kind}
+                  title={`in ${kTokens(h.inputTokens)} · out ${kTokens(h.outputTokens)} · cache ${kTokens(h.cacheTokens)}`}
+                >
+                  <span className="usage-project-name">{HELPER_NAMES[h.kind]}</span>
+                  <span className="usage-project-bar">
+                    <span style={{ width: `${(h.costUsd / topCost) * 100}%` }} />
+                  </span>
+                  <span className="usage-project-cost">{money(h.costUsd)}</span>
+                  <span className="usage-project-turns">{h.calls}</span>
+                </div>
+              ))
+            ) : (
+              <div className="drawer-empty">No narrator, memory or dictation calls yet.</div>
+            )}
+            {overhead > 0 && (
+              <p className="field-hint">
+                {money(overhead)} of {money(sum(list, 'costUsd'))} (
+                {pct(overhead, sum(list, 'costUsd'))}) in this range. Chat mode is listed under
+                projects (its scratch folder).
+              </p>
             )}
           </section>
           <p className="field-hint">

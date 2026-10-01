@@ -54,6 +54,13 @@ export function NavBar(): React.JSX.Element {
       </button>
       <button
         className="nav-link"
+        onClick={() => void window.api.togglePet(true)}
+        title="Pet mode: just the avatar in a small window (Ctrl+P)"
+      >
+        Pet
+      </button>
+      <button
+        className="nav-link"
         onClick={() => st().setSettingsOpen(true)}
         title="Settings (Ctrl+,)"
       >

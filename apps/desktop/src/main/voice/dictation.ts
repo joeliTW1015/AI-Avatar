@@ -56,7 +56,8 @@ export class Dictation {
   ) {
     this.helper = new WarmHelper(
       () => POLISH_SYSTEM,
-      () => settings().narrator.model
+      () => settings().narrator.model,
+      'dictation'
     )
     if (settings().dictation.enabled && settings().dictation.polish) this.helper.prewarm()
   }
@@ -65,24 +66,35 @@ export class Dictation {
     this.helper.close()
   }
 
-  async transcribe(audio: ArrayBuffer): Promise<{ raw: string; text: string }> {
+  /**
+   * `raw`: skip the clean-up (talk mode wants speed over polish); `beam`: Whisper beam size
+   * (1 is fastest).
+   */
+  async transcribe(
+    audio: ArrayBuffer,
+    opts: { raw?: boolean; beam?: number } = {}
+  ): Promise<{ raw: string; text: string }> {
     const d = this.settings().dictation
     let res: Response
     if (this.ensureStt && !(await this.ensureStt()))
       throw new Error('The speech-to-text service could not start; see Settings → Voice → Services')
     try {
-      res = await fetch(`${d.endpoint.replace(/\/$/, '')}/transcribe?language=${d.language}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/octet-stream' },
-        body: Buffer.from(audio),
-        signal: AbortSignal.timeout(60_000)
-      })
+      const beam = opts.beam ? `&beam=${opts.beam}` : ''
+      res = await fetch(
+        `${d.endpoint.replace(/\/$/, '')}/transcribe?language=${d.language}${beam}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/octet-stream' },
+          body: Buffer.from(audio),
+          signal: AbortSignal.timeout(60_000)
+        }
+      )
     } catch {
       throw new Error('The speech-to-text service is not running; start it with npm run stt')
     }
     if (!res.ok) throw new Error(`Transcription failed: HTTP ${res.status}`)
     const raw = ((await res.json()) as { text: string }).text.trim()
-    if (!raw || !d.polish) return { raw, text: raw }
+    if (!raw || !d.polish || opts.raw) return { raw, text: raw }
     const out = (await this.helper.ask(`<<<${raw}>>>`))?.trim().replace(/^<<<|>>>$/g, '')
     return { raw, text: out && looksLikeTranscript(out, raw) ? out : basicClean(raw) }
   }

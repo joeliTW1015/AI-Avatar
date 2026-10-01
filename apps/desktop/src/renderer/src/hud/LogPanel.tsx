@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { formatDuration } from '../../../shared/format'
 import { parseChatReply } from '../../../shared/chatReply'
 import { useStore, type LogItem } from '../store/store'
 import { DiffView } from './DiffView'
@@ -76,6 +77,9 @@ const ChatReply = memo(function ChatReply({
   text: string
   streaming: boolean
 }): React.JSX.Element {
+  // The light chat session asking for its tools (main upgrades it and asks again).
+  if (/^\s*\[(t(o(o(ls?)?)?)?)?\]?\s*$/.test(text) && text.includes('['))
+    return <div className="entry entry-result">Getting tools ready…</div>
   const segments = parseChatReply(text)
   return (
     <div className={`entry entry-chloe${streaming ? ' caret' : ''}`}>
@@ -90,12 +94,32 @@ const ChatReply = memo(function ChatReply({
   )
 })
 
-function Entry({ item, chat }: { item: LogItem; chat: boolean }): React.JSX.Element {
+function Entry({
+  item,
+  chat,
+  idle
+}: {
+  item: LogItem
+  chat: boolean
+  /** No turn is running (rewinding is possible) */
+  idle: boolean
+}): React.JSX.Element {
   switch (item.kind) {
     case 'user':
       return (
         <div className="entry entry-user">
-          <div className="label">You</div>
+          <div className="entry-user-head">
+            <span className="label">You</span>
+            {!chat && idle && item.uuid && (
+              <button
+                className="btn-quiet entry-rewind"
+                title="Go back to before this message"
+                onClick={() => useStore.getState().setRewindItem(item.id)}
+              >
+                Rewind
+              </button>
+            )}
+          </div>
           {item.text && <div className="entry-user-text">{item.text}</div>}
           {item.attachments && (
             <div className="entry-attachments">
@@ -124,7 +148,7 @@ function Entry({ item, chat }: { item: LogItem; chat: boolean }): React.JSX.Elem
       return (
         <div className="entry entry-result">
           {item.interrupted ? 'INTERRUPTED' : item.ok ? 'COMPLETE' : `FAILED · ${item.subtype}`} ·{' '}
-          {(item.durationMs / 1000).toFixed(1)}s · ${item.costUsd.toFixed(3)}
+          {formatDuration(item.durationMs)} · ${item.costUsd.toFixed(3)}
         </div>
       )
     case 'error':
@@ -135,6 +159,7 @@ function Entry({ item, chat }: { item: LogItem; chat: boolean }): React.JSX.Elem
 export function LogPanel(): React.JSX.Element {
   const items = useStore((s) => s.items)
   const chat = useStore((s) => s.view === 'chat')
+  const busy = useStore((s) => s.busy)
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -162,7 +187,7 @@ export function LogPanel(): React.JSX.Element {
           </span>
         </div>
       ) : (
-        items.map((it) => <Entry key={it.id} item={it} chat={chat} />)
+        items.map((it) => <Entry key={it.id} item={it} chat={chat} idle={!busy} />)
       )}
     </div>
   )

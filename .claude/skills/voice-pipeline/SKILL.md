@@ -13,11 +13,11 @@ Extracted audio, datasets and fine-tuned weights live under `characters/<name>/v
 | command | port | what |
 |---|---|---|
 | `npm run tts` | 9880 | GPT-SoVITS `api_v2.py` |
-| `npm run stt` | 9881 | `services/stt/server.py`, faster-whisper large-v3-turbo |
+| `npm run stt` | 9881 | `services/stt/server.py`: `/transcribe` (faster-whisper large-v3-turbo, loaded on first use) and `/phonemes` (wav2vec2 IPA phonemes + pitch for lip sync, ~0.9 GB VRAM) |
 | `npm run voice` | both | |
 
-The app manages them itself (`main/services.ts`): TTS auto-starts with the app, STT starts on the first
-dictation (Settings → Voice → Services shows status, logs, start/stop; `services.autoStart`). It only
+The app manages them itself (`main/services.ts`): TTS auto-starts with the app, STT too when
+`voice.lipSync` is `phonemes` (the default), otherwise on the first dictation (Settings → Voice → Services shows status, logs, start/stop; `services.autoStart`). It only
 stops processes it started. Check: `curl -s 127.0.0.1:9881/` → `{"ok": true}`; `ss -ltn | grep 988`.
 The app sets model weights per character via `/set_gpt_weights` and `/set_sovits_weights` (global server state).
 
@@ -69,7 +69,37 @@ over several runs. It restores the character's weights at the end. Still ask the
   returns each sentence as it's ready — first audio ~0.2 s vs ~0.7 s, same quality. Modes 2/3 (token
   chunks) dropped ASR to ~80% and sounded hoarser; don't use them. The response is an empty WAV
   header (sample rate at byte 24) followed by raw 16-bit PCM.
-- Lip sync (`voice.lipSync: 'visemes'`) estimates aa/ih/ou/ee/oh from band energies in `stage/lipSync.ts`;
+- Phoneme lip sync (`voice.lipSync: 'phonemes'`, English speech only): `POST /phonemes?sr=&ctx=` takes 16-bit
+  PCM with `ctx` seconds of the previous chunk in front and returns CTC phoneme onsets (`facebook/wav2vec2-lv-60-espeak-cv-ft`,
+  greedy, 20 ms frames; `vocab.json` only, no phonemizer) and an autocorrelation f0 track. `main/tts/phonemes.ts`
+  calls it per streamed chunk (300 ms timeout; a failure just sends the chunk without a track) and once per cached WAV.
+  ~15 ms per 1 s chunk once warm. The first phoneme of each chunk is less reliable — fine for mouth shapes.
+- `/transcribe?language=auto` detects the language without a prompt first: the Chinese initial prompt made Whisper
+  *translate* English speech into Chinese. If zh probability > `ZH_MIN_PROB` (0.2; accented Chinese only scores
+  ~0.35, English ~0) it re-runs with `language=zh` + the prompt (Traditional output). `beam` (default 5) — talk mode
+  uses 1 (~0.45 s per English sentence warm). `GET /warmup` loads Whisper (it is lazy).
+- Talk mode detects speech with **Silero VAD** in the STT service (`POST /vad`, 16 kHz int16 in 128 ms blocks via
+  main's `voice:vad`; `voice/silero.ts` streams, `Vad.updateProb` uses p ≥ 0.5 to start, ≥ 0.35 to continue). On the
+  noisy test clips it found every utterance with no false triggers, where the energy+voicing detector below either cut
+  sentences at soft endings or merged noise into them; that detector is only the fallback when the service is down
+  (and dictation still uses it). A cut utterance is transcribed at once but held `HOLD_MS` (0.6 s) before sending — if
+  the user starts again it is joined to the next part (thinking pauses no longer split a sentence).
+- Talk mode (renderer `voice/`): `Mic` (ScriptProcessor — the CSP blocks blob AudioWorklets — with a 3 s pre-roll),
+  `Vad` built for noisy rooms: noise floor = 15th percentile of the last 8 s (learned even while talking); a frame is
+  speech when it is > 2× the floor *and* voiced (`voicingOf`: autocorrelation peak at 70–400 Hz on a 100–900 Hz
+  band-pass — without the band-pass, fan rumble scores as "voiced"; pre-emphasis kills real voicing too); an utterance
+  ends after `silenceMs` without speech frames (not when the level falls, which never happens with a fan) or at 20 s;
+  bursts with < 0.3 s of voiced sound are dropped as noise. Tune offline: `node --experimental-transform-types` can
+  import `vad.ts` directly — mix TTS clips with noise at 5–10 dB SNR and replay frames of 2048 @ 48 kHz. Chromium's
+  fake mic beeps after a `%noloop` file ends (that's the "voice" heard at the end of fake-mic runs).
+  The rest of the loop: `talk.ts` loop: utterance → `transcribe(wav, {raw, beam:1})` →
+  `handleUtterance` (voice approval via `approval.ts`, else send to the view). Barge-in gates the mic by her own
+  output (`viewer.speechOutput()`) × a learned echo ratio; on trigger it reaches back to the ungated onset so the
+  first words survive. Fake-mic tests can't reproduce real echo — ask the user to try speakers + mic.
+  `hud/TalkIndicator.tsx` shows the stage, a live dB meter with the trigger mark (`talkMeter`, redrawn per frame
+  without React state) and a note for every outcome (heard text, too short, no words, too quiet, STT error, no
+  audio from the mic) — never drop an utterance silently.
+- Spectrum lip sync (`voice.lipSync: 'visemes'`, and the fallback) estimates aa/ih/ou/ee/oh from band energies in `stage/lipSync.ts`;
   prototypes were fitted to Chloe's TTS voice — refit them (see the comment there) for a very different voice.
 
 ## Narration & dictation code

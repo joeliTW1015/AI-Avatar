@@ -36,6 +36,12 @@ const DEFAULT_LINES: Record<string, SpokenLine[]> = {
   welcome: [line('Welcome back.', '歡迎回來。')],
   idle: [line("I'm still here, whenever you're ready.", '我還在這裡，隨時等你。')],
   interrupt: [line('Stopping now.', '已停止。'), line('Understood. Stopped.', '了解，已中斷。')],
+  // Talk mode (hands-free conversation)
+  talkOff: [
+    line("I'll stop listening for now. Call me when you need me.", '我先不聽了，需要時再叫我。')
+  ],
+  needsClick: [line('This one needs your click.', '這個要你親自點選確認。')],
+  sayAllowOrDeny: [line('Say allow, or deny.', '請說允許，或拒絕。')],
   'tool:Read': [line('Reading the file.', '正在讀取檔案。')],
   'tool:Edit': [line('Making changes.', '正在修改。')],
   'tool:Write': [line('Creating the file.', '正在建立檔案。')],

@@ -9,12 +9,15 @@ import type {
   SpokenLine
 } from '../../shared/types'
 import { parseChatReply } from '../../shared/chatReply'
+import { spokenDuration } from '../../shared/format'
 import { pickLine, type Character } from '../character'
 import type { ChloeMemory } from '../memory'
 import type { GptSovitsTts } from '../tts/gptSovits'
+import { PhonemeAnalyzer } from '../tts/phonemes'
+import { clock } from '../timeOfDay'
 import { Summarizer, clampText, wantsSubtitle, type Segment } from './summarizer'
 
-const MAX_EXCERPT = 2500
+const MAX_EXCERPT = 1200
 /**
  * Chat replies are spoken whole up to this many words (characters for CJK); the prompt asks
  * for about half, so this only trims a runaway reply at a sentence boundary.
@@ -22,15 +25,40 @@ const MAX_EXCERPT = 2500
 const MAX_CHAT_SPEECH = 140
 /** Longest a line waits for the previous one to finish before it speaks anyway. */
 const MAX_WAIT_MS = 25_000
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 /** Rough speaking rate for lines without audio (words per second). */
 const WORDS_PER_SEC = 2.6
 const IDLE_CHECK_MS = 30_000
+/** Tool remarks only once a turn has run this long, and only with this chance */
+const TOOL_LINE_AFTER_MS = 10_000
+const TOOL_LINE_CHANCE = 0.5
 /** Never break a silence the avatar itself broke less than this long ago. */
 const MIN_REMARK_GAP_MS = 60_000
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const clock = (d = new Date()): string =>
-  `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} on ${WEEKDAYS[d.getDay()]}`
+/**
+ * Idle remarks take one of these at a time, never the same one twice running, so she doesn't
+ * keep circling one subject. The clock is deliberately not among them (see idleTimeWorthIt).
+ */
+const IDLE_TOPICS = [
+  'Care about them in a small, concrete way, or ask how they are doing.',
+  'Reflect briefly on being an android or an AI: memory, waiting, what you are.',
+  'Break the fourth wall gently: the screen between you, the distance, that your voice is made just for them.',
+  'Bring up the recent work: a thought, a hope or a question about where it is going.',
+  'Ask them a light personal question: what they like, what is on their mind.',
+  'Share a small, quiet observation, as if thinking aloud.'
+]
+/** The topic that needs recent work to talk about */
+const WORK_TOPIC = 3
+/** The time of day only comes up in idle remarks at unusual hours, and at most this often */
+const IDLE_TIME_GAP_MS = 3 * 3_600_000
+/** Recent idle lines quoted back so she doesn't repeat herself */
+const IDLE_RECENT = 5
+
+/** Late night or before dawn: the one time an idle remark may mention the hour. */
+const unusualHour = (h: number): boolean => h >= 23 || h < 6
+
+/** Told with every clock time: the model otherwise guessed AM/PM from a bare hour. */
+const TIME_NOTE = "Use the time of day exactly as given (AM/PM); don't guess it."
 
 function ago(ms: number): string {
   const min = Math.round(ms / 60_000)
@@ -47,7 +75,23 @@ const FALLBACK = {
   }
 }
 
+/** Which work tab an event came from (the narrator's view of it) */
+export interface WorkTabRef {
+  id: string
+  /** Project folder name */
+  name: string
+  /** The tab the user is looking at */
+  active: boolean
+  /** More than one tab is open (then reports name the project) */
+  many: boolean
+}
+
+const SINGLE_TAB: WorkTabRef = { id: 'work', name: '', active: true, many: false }
+
 interface TurnStats {
+  startedAt: number
+  /** A tool remark was already made this turn (at most one) */
+  toolSpoken: boolean
   request: string
   tools: Map<string, number>
   toolErrors: number
@@ -60,20 +104,40 @@ interface TurnStats {
  */
 export class Narrator {
   private summarizer: Summarizer
-  private turn: TurnStats | null = null
+  /** The running turn of each work tab */
+  private turns = new Map<string, TurnStats>()
   private lastSpokeAt = 0
   private sayingSeq = 0
-  private busy = false
+  /** Bumped by hush(): queued lines from before it are dropped */
+  private hushGen = 0
+  /** Talk mode is on: permission requests are read out so they can be answered by voice */
+  talkActive = false
+  /** Work tabs with a turn running */
+  private busyTabs = new Set<string>()
   /** Last thing the user did (prompt, answer, approval); idle remarks count from here. */
   private lastActivity = Date.now()
   private idleRemarks = 0
+  private lastIdleTopic = -1
+  private lastIdleTimeAt = 0
+  /** The last few idle lines, newest last */
+  private recentIdle: string[] = []
   private lastRequest = ''
   private idleTimer: ReturnType<typeof setInterval>
   private chatBusy = false
   /** Chat lines are spoken in order; each waits for the previous one to finish playing. */
   private chatChain: Promise<void> = Promise.resolve()
   /** When the line being played ends (estimated from its audio length). */
-  private speakingUntil = 0
+  /**
+   * Lines are spoken strictly one after another: each waits for the previous one to finish
+   * playing (the renderer reports it), so a new line never cuts the current one off.
+   */
+  private lineChain: Promise<void> = Promise.resolve()
+  /** Lines being prepared, played or waiting their turn */
+  private linesActive = 0
+  /** Playback of the line on screen: resolved by speechEnded(), hush() or a fallback timer */
+  private playing: { id: string; resolve: () => void } | null = null
+  /** Phoneme timing for lip sync (the local speech service) */
+  private phonemes: PhonemeAnalyzer
 
   constructor(
     private ch: Character,
@@ -86,6 +150,7 @@ export class Narrator {
     private memory: ChloeMemory | null = null
   ) {
     this.summarizer = new Summarizer(ch, settings, () => memory?.promptBlock() ?? '')
+    this.phonemes = new PhonemeAnalyzer(settings)
     if (settings().narrator.enabled) this.summarizer.prewarm()
     this.idleTimer = setInterval(() => void this.checkIdle(), IDLE_CHECK_MS)
   }
@@ -108,7 +173,7 @@ export class Narrator {
     this.touch()
     const event = [
       '[Opening] The user just opened this app and you appear on screen to greet them.',
-      `It is ${clock()}.`,
+      `It is ${clock()}. ${TIME_NOTE}`,
       lastSeenAt
         ? `You last worked together ${ago(Date.now() - lastSeenAt)} ago.`
         : 'This is the first time you meet.',
@@ -120,18 +185,42 @@ export class Narrator {
 
   private async checkIdle(): Promise<void> {
     const n = this.settings().narrator
-    if (!n.enabled || !n.speakOn.idle || this.busy || this.chatBusy || !this.isFocused()) return
+    if (
+      !n.enabled ||
+      !n.speakOn.idle ||
+      this.busyTabs.size > 0 ||
+      this.chatBusy ||
+      !this.isFocused()
+    )
+      return
     const now = Date.now()
     const wait = n.idleMinutes * 60_000 * 2 ** this.idleRemarks
     if (now - this.lastActivity < wait || now - this.lastSpokeAt < MIN_REMARK_GAP_MS) return
     this.idleRemarks++
+    const withTime =
+      unusualHour(new Date().getHours()) && now - this.lastIdleTimeAt > IDLE_TIME_GAP_MS
+    if (withTime) this.lastIdleTimeAt = now
+    const topics = IDLE_TOPICS.map((_, k) => k).filter(
+      (k) => k !== this.lastIdleTopic && (k !== WORK_TOPIC || this.lastRequest)
+    )
+    const topic = topics[Math.floor(Math.random() * topics.length)]
+    this.lastIdleTopic = topic
     const event = [
-      `[Idle] The user has given no instruction for ${ago(now - this.lastActivity)}; the screen rests on you. It is ${clock()}.`,
+      `[Idle] The user has given no instruction for ${ago(now - this.lastActivity)}; the screen rests on you.`,
+      withTime
+        ? `It is ${clock()}. ${TIME_NOTE} It is an unusual hour, so you may gently remark on it.`
+        : "Don't mention the time, the hour or the part of the day.",
       `Recent work: ${this.lastRequest.slice(0, 200) || '(none yet)'}`,
-      'Say something on your own: care about them, reflect a little on being an android or an AI, or break the fourth wall about the screen, the time, the distance between you.',
-      "Don't repeat yourself and don't push them to work. Output one line of JSON only."
+      `Say something on your own. This time: ${IDLE_TOPICS[topic]}`,
+      ...(this.recentIdle.length
+        ? [
+            `Your last idle lines (say something different): ${this.recentIdle.map((l) => `"${l}"`).join(' ')}`
+          ]
+        : []),
+      "Don't push them to work. Output one line of JSON only."
     ].join('\n')
-    await this.remark(event, 'idle', 'pensive')
+    const said = await this.remark(event, 'idle', 'pensive')
+    if (said) this.recentIdle = [...this.recentIdle, said].slice(-IDLE_RECENT)
   }
 
   /** A model-written line for a moment with no turn to summarize; canned line as fallback. */
@@ -140,12 +229,16 @@ export class Narrator {
     fallbackKey: string,
     emotion: Emotion,
     forceEmotion = false
-  ): Promise<void> {
+  ): Promise<string | null> {
     const line = await this.ask(event)
-    if (!line) return this.sayCanned(fallbackKey, emotion)
+    if (!line) {
+      this.sayCanned(fallbackKey, emotion)
+      return null
+    }
     // A forced emotion (the welcome smile) applies to the opening sentence only.
     const segs = line.segments.map((sg, i) => (forceEmotion && i === 0 ? { ...sg, emotion } : sg))
     await this.saySegments(segs, 'none')
+    return segs.map((sg) => sg.speech).join(' ')
   }
 
   /** Ask the summarizer, with the latest exchanges attached so every line knows the context. */
@@ -160,53 +253,92 @@ export class Narrator {
     if (this.settings().narrator.enabled) this.summarizer.prewarm()
   }
 
-  onInterrupt(): void {
+  onInterrupt(tabId?: string): void {
     // The interrupt line already covers this turn; skip its end-of-turn summary.
-    this.turn = null
+    if (tabId) this.turns.delete(tabId)
+    else this.turns.clear()
     this.sayCanned('interrupt', 'neutral')
   }
 
-  handle(ev: ClaudeEvent): void {
+  /**
+   * Project-work events from one tab. Only the tab on screen gets acks and tool remarks; any
+   * tab's finished turn is reported, naming the project when several tabs are open.
+   */
+  handle(ev: ClaudeEvent, tab: WorkTabRef = SINGLE_TAB): void {
     const n = this.settings().narrator
+    const turn = this.turns.get(tab.id)
     switch (ev.t) {
       case 'busy':
-        this.busy = ev.busy
-        if (!ev.busy) this.touch()
+        if (ev.busy) this.busyTabs.add(tab.id)
+        else {
+          this.busyTabs.delete(tab.id)
+          this.touch()
+        }
         break
 
       case 'user':
         this.touch()
-        this.memory?.add('user', 'work', ev.text)
+        this.memory?.add('user', 'work', tab.many ? `[${tab.name}] ${ev.text}` : ev.text)
         this.lastRequest = ev.text
-        this.turn = { request: ev.text, tools: new Map(), toolErrors: 0, lastText: '' }
-        if (n.speakOn.ack) this.sayCanned('ack', 'thinking')
+        this.turns.set(tab.id, {
+          startedAt: Date.now(),
+          toolSpoken: false,
+          request: ev.text,
+          tools: new Map(),
+          toolErrors: 0,
+          lastText: ''
+        })
+        if (n.speakOn.ack && tab.active) this.sayCanned('ack', 'thinking')
         break
 
       case 'text':
-        if (this.turn) this.turn.lastText = ev.text
+        if (turn) turn.lastText = ev.text
         break
 
       case 'tool-use': {
         if (ev.parentId) break
-        const t = this.turn
-        if (t) t.tools.set(ev.name, (t.tools.get(ev.name) ?? 0) + 1)
-        if (n.speakOn.tools && Date.now() - this.lastSpokeAt > n.toolLineGapSec * 1000)
-          this.sayCanned(`tool:${ev.name}`, 'neutral')
+        if (turn) turn.tools.set(ev.name, (turn.tools.get(ev.name) ?? 0) + 1)
+        // A tool remark is rare: once per turn at most, only when the turn has been going a
+        // while (a quick command needs no commentary), and only half the time even then.
+        if (
+          turn &&
+          !turn.toolSpoken &&
+          tab.active &&
+          n.speakOn.tools &&
+          Date.now() - turn.startedAt > TOOL_LINE_AFTER_MS &&
+          Date.now() - this.lastSpokeAt > n.toolLineGapSec * 1000
+        ) {
+          turn.toolSpoken = true
+          if (Math.random() < TOOL_LINE_CHANCE) this.sayCanned(`tool:${ev.name}`, 'neutral')
+        }
         break
       }
 
       case 'tool-result':
-        if (ev.isError && this.turn) this.turn.toolErrors++
+        if (ev.isError && turn) turn.toolErrors++
         break
 
       case 'permission-request':
+        if (this.talkActive) {
+          // Hands-free: say what it is, so it can be answered by voice.
+          void this.say(
+            requestLine(ev, tab.many && !tab.active ? tab.name : ''),
+            'surprised',
+            'none',
+            false,
+            true,
+            'work',
+            false
+          )
+          break
+        }
         if (!n.speakOn.permission) break
         if (ev.toolName === 'ExitPlanMode') this.sayCanned('plan', 'happy')
         else this.sayCanned('permission', 'surprised')
         break
 
       case 'result':
-        void this.summarizeTurn(ev)
+        void this.summarizeTurn(ev, tab)
         break
 
       case 'error':
@@ -220,18 +352,28 @@ export class Narrator {
     return this.say(line, 'happy', 'none', false, true, 'work', false)
   }
 
-  private async summarizeTurn(ev: Extract<ClaudeEvent, { t: 'result' }>): Promise<void> {
-    const t = this.turn
-    this.turn = null
+  private async summarizeTurn(
+    ev: Extract<ClaudeEvent, { t: 'result' }>,
+    tab: WorkTabRef
+  ): Promise<void> {
+    const t = this.turns.get(tab.id)
+    this.turns.delete(tab.id)
     const s = this.settings()
     if (!t || !s.narrator.enabled || !s.narrator.speakOn.summary) return
     const tools = [...t.tools].map(([name, n]) => `${name}×${n}`).join(', ') || 'none'
     const finalText = (ev.text || t.lastText).slice(-MAX_EXCERPT)
     const event = [
       "[Work report] Claude Code just finished a turn. You are not the one doing the work and don't need to do anything; say something to the user in character.",
+      ...(tab.many ? [`Project: ${tab.name}`] : []),
+      // Finished while the user looks at another tab: lead with the project's name.
+      ...(tab.many && !tab.active
+        ? [
+            `This ran in a background tab while the user was looking at another project. Your first words must name it, e.g. "${tab.name} is done" or "${tab.name} ran into a problem".`
+          ]
+        : []),
       `The user's request: ${t.request.slice(0, 500)}`,
       `Tools used: ${tools}; tool errors: ${t.toolErrors}`,
-      `Outcome: ${ev.isError ? `failed (${ev.subtype})` : 'done'}, took ${Math.round(ev.durationMs / 1000)} s`,
+      `Outcome: ${ev.isError ? `failed (${ev.subtype})` : 'done'}, took ${spokenDuration(ev.durationMs)}`,
       `Claude's final reply (excerpt):\n${finalText}`,
       'Output one line of JSON only.'
     ].join('\n')
@@ -274,12 +416,18 @@ export class Narrator {
           const speech = clampText(seg.speech, lang, budget)
           budget -= speech.split(/\s+/).filter(Boolean).length
           const line = { speech, subtitle: seg.subtitle ?? undefined }
+          const gen = this.hushGen
           this.chatChain = this.chatChain.then(async () => {
+            if (gen !== this.hushGen) return
             await this.say(line, seg.emotion ?? 'neutral', 'none', false, true, 'chat')
           })
         }
         break
       }
+      case 'permission-request':
+        if (this.talkActive)
+          void this.say(requestLine(ev, ''), 'surprised', 'none', false, true, 'chat', false)
+        break
       case 'error':
         this.emit({ t: 'emotion', emotion: 'uneasy' })
         break
@@ -292,10 +440,22 @@ export class Narrator {
       await this.say(sg, sg.emotion, i === 0 ? motion : 'none', false)
   }
 
-  private sayCanned(key: string, emotion: Emotion): void {
-    if (!this.settings().narrator.enabled) return
+  private sayCanned(key: string, emotion: Emotion, force = false): void {
+    if (!force && !this.settings().narrator.enabled) return
     const line = pickLine(this.ch, key)
-    if (line) void this.say(line, emotion, 'none', true)
+    if (line) void this.say(line, emotion, 'none', true, force)
+  }
+
+  /** A talk-mode cue (stopped listening, needs a click, say allow or deny). */
+  cue(key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny'): void {
+    this.sayCanned(key, key === 'talkOff' ? 'relaxed' : 'neutral', true)
+  }
+
+  /** The user talked over her: drop the line being spoken and everything queued behind it. */
+  hush(): void {
+    this.hushGen++
+    this.sayingSeq++
+    this.playing?.resolve()
   }
 
   private async say(
@@ -309,25 +469,62 @@ export class Narrator {
     remember = !cacheable
   ): Promise<boolean> {
     if (!force && !this.settings().narrator.enabled) return false
-    // Never cut a line short: canned one-liners are skipped while she is talking, and
-    // model-written lines wait for the current one to finish.
-    const busyFor = this.speakingUntil - Date.now()
-    if (busyFor > 0) {
-      if (cacheable) return false
-      await new Promise((res) => setTimeout(res, Math.min(busyFor, MAX_WAIT_MS)))
+    // Canned one-liners are skipped while she is talking (or about to); everything else waits.
+    if (cacheable && !force && this.linesActive > 0) return false
+    const hush = this.hushGen
+    this.linesActive++
+    const prev = this.lineChain
+    let release!: () => void
+    this.lineChain = new Promise((r) => (release = r))
+    try {
+      await Promise.race([prev, sleep(MAX_WAIT_MS)])
+      if (hush !== this.hushGen) return false
+      return await this.speakNow(line, emotion, motion, cacheable, mode, remember)
+    } finally {
+      this.linesActive--
+      release()
     }
+  }
+
+  /** The renderer finished playing a line (or dropped it). */
+  speechEnded(id: string): void {
+    if (this.playing?.id === id) this.playing.resolve()
+  }
+
+  /** Wait until the line `id` has been played; `fallbackMs` covers a renderer that never reports. */
+  private untilPlayed(id: string, fallbackMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined = undefined
+      const done = (): void => {
+        clearTimeout(timer)
+        if (this.playing?.id === id) this.playing = null
+        resolve()
+      }
+      timer = setTimeout(done, fallbackMs)
+      this.playing = { id, resolve: done }
+    })
+  }
+
+  private async speakNow(
+    line: SpokenLine,
+    emotion: Emotion,
+    motion: AvatarMotion,
+    cacheable: boolean,
+    mode: SessionMode,
+    remember: boolean
+  ): Promise<boolean> {
     const seq = ++this.sayingSeq
     this.lastSpokeAt = Date.now()
     if (remember) this.memory?.add('chloe', mode, line.speech)
-    // Until audio length is known, assume a normal speaking rate.
     const words = line.speech.split(/\s+/).filter(Boolean).length
-    this.speakingUntil = Date.now() + (words / WORDS_PER_SEC) * 1000
     const subtitleNow = (): string | undefined =>
       wantsSubtitle(this.settings()) ? line.subtitle : undefined
+    const id = randomUUID()
     // Streaming: show the subtitle now and play audio as it is generated. Cached lines are
     // already instant, so they keep the one-shot path.
     if (this.settings().voice.streaming && this.tts.enabled && !this.tts.cached(line.speech)) {
-      const id = randomUUID()
+      // Registered before the first chunk so an early "played" report isn't missed.
+      const played = this.untilPlayed(id, ((words / WORDS_PER_SEC) * 1000 + 8000) * 2)
       this.emit({
         t: 'say',
         id,
@@ -338,38 +535,74 @@ export class Narrator {
         audio: null,
         stream: true
       })
-      const started = Date.now()
-      let seconds = 0
+      // Each chunk goes out with its phonemes; the chain keeps chunks in order.
+      const analyze = this.phonemes.stream()
+      let chain: Promise<void> = Promise.resolve()
       const ok = await this.tts.synthesizeStream(
         line.speech,
         (pcm, sampleRate) => {
-          seconds += pcm.byteLength / 2 / sampleRate
-          this.emit({ t: 'say-chunk', id, pcm, sampleRate })
+          const track = analyze(pcm, sampleRate)
+          chain = chain.then(async () => {
+            const t = await track
+            this.emit({ t: 'say-chunk', id, pcm, sampleRate, ...(t ? { track: t } : {}) })
+          })
         },
         () => seq !== this.sayingSeq,
         cacheable
       )
-      if (seconds) this.speakingUntil = started + seconds * 1000 + 300
+      await chain
       this.emit({ t: 'say-end', id })
+      await played
       return ok
     }
     const audio = await this.tts.synthesize(line.speech, cacheable)
-    // A newer line started while this one was synthesizing; drop the stale one.
+    const track = audio ? await this.phonemes.analyzeWav(audio) : null
+    // hush() came while this one was synthesizing; drop it.
     if (seq !== this.sayingSeq) return false
-    // 16-bit mono WAV: bytes after the 44-byte header over (rate × 2).
-    if (audio && audio.byteLength > 44) {
-      const rate = new DataView(audio).getUint32(24, true) || 32000
-      this.speakingUntil = Date.now() + ((audio.byteLength - 44) / 2 / rate) * 1000 + 300
-    }
+    // 16-bit mono WAV: bytes after the 44-byte header over (rate × 2); no audio = mimed by text.
+    const seconds =
+      audio && audio.byteLength > 44
+        ? (audio.byteLength - 44) / 2 / (new DataView(audio).getUint32(24, true) || 32000)
+        : Math.max(1.2, [...line.speech].length * 0.17)
+    const played = this.untilPlayed(id, seconds * 1000 + 3000)
     this.emit({
       t: 'say',
-      id: randomUUID(),
+      id,
       speech: line.speech,
       subtitle: subtitleNow(),
       emotion,
       motion,
-      audio
+      audio,
+      ...(track ? { track } : {})
     })
+    await played
     return audio !== null
+  }
+}
+
+/** What a permission request is, said out loud (talk mode), with an English line and a subtitle. */
+function requestLine(
+  ev: Extract<ClaudeEvent, { t: 'permission-request' }>,
+  project: string
+): SpokenLine {
+  const where = project ? ` in ${project}` : ''
+  const zhWhere = project ? `（${project}）` : ''
+  if (ev.toolName === 'ExitPlanMode')
+    return {
+      speech: `The plan${where} is ready. Say approve, or keep planning.`,
+      subtitle: `計畫${zhWhere}好了。說「批准」，或「再想想」。`
+    }
+  const i = ev.input
+  const file = typeof i.file_path === 'string' ? i.file_path.split('/').pop() : ''
+  const cmd = typeof i.command === 'string' ? i.command.replace(/\s+/g, ' ').slice(0, 60) : ''
+  const what =
+    ev.toolName === 'Bash' && cmd
+      ? { en: `run a command: ${cmd}`, zh: `執行指令：${cmd}` }
+      : file && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(ev.toolName)
+        ? { en: `change ${file}`, zh: `修改 ${file}` }
+        : { en: `use ${ev.toolName}`, zh: `使用 ${ev.toolName}` }
+  return {
+    speech: `Claude wants to ${what.en}${where}. Allow it?`,
+    subtitle: `Claude 想${what.zh}${zhWhere}。要允許嗎？`
   }
 }

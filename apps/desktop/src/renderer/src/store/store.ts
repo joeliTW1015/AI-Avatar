@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { formatDuration } from '../../../shared/format'
 import type {
   AppSettings,
   AttachmentSummary,
@@ -10,14 +11,27 @@ import type {
   ClaudeEvent,
   Emotion,
   PermissionMode,
+  RewindResult,
+  RewindTarget,
   ServiceState,
   SessionMode,
+  SpeechTrack,
+  TabInfo,
+  TabsState,
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
 
 export type LogItem =
-  | { kind: 'user'; id: string; text: string; attachments?: AttachmentSummary[] }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      attachments?: AttachmentSummary[]
+      /** Transcript ids for rewinding (absent on sessions without them) */
+      uuid?: string
+      prevUuid?: string
+    }
   | { kind: 'text'; id: string; text: string; streaming: boolean }
   | {
       kind: 'tool'
@@ -39,7 +53,18 @@ export type LogItem =
     }
   | { kind: 'error'; id: string; message: string }
 
-export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }>
+export interface TalkNote {
+  /** heard: sent as a message or answer; unclear: nothing usable; quiet: speech below the trigger level */
+  kind: 'heard' | 'unclear' | 'quiet' | 'error'
+  text: string
+  n: number
+  at: number
+}
+
+export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }> & {
+  /** The work tab asking (absent for chat) */
+  tab?: string
+}
 
 export interface Toast {
   id: number
@@ -55,6 +80,8 @@ export interface Speech {
   emotion: Emotion
   motion: AvatarMotion
   audio: ArrayBuffer | null
+  /** Phonemes and pitch of `audio` (phoneme lip sync) */
+  track?: SpeechTrack
   /** Audio arrives through speechStreams instead of `audio` */
   stream: boolean
 }
@@ -73,9 +100,15 @@ export interface LogState {
   context: { used: number; max: number } | null
   objective: string | null
   todos: TodoItem[]
+  /** Permission mode of this session (work tabs) */
+  mode: PermissionMode
+  /** A turn finished while the user looked elsewhere (tab strip shows a dot) */
+  unread: boolean
 }
 
 const emptyLog = (cwd = ''): LogState => ({
+  mode: 'default',
+  unread: false,
   items: [],
   busy: false,
   sessionId: null,
@@ -89,12 +122,14 @@ const emptyLog = (cwd = ''): LogState => ({
 
 /**
  * The visible session's log lives at the top level (components read s.items, s.busy…); the
- * other session's log waits in `stash` and keeps receiving its events.
+ * others wait in `stash` (keyed 'chat' or a work tab id) and keep receiving their events.
  */
 interface State extends LogState {
   view: SessionMode
-  stash: Record<SessionMode, LogState>
-  mode: PermissionMode
+  stash: Record<string, LogState>
+  /** Work tabs (one Claude Code session each) and the one shown in work view */
+  tabs: TabInfo[]
+  activeTab: string
   permissions: PermissionReq[]
   toasts: Toast[]
   speech: Speech | null
@@ -113,13 +148,25 @@ interface State extends LogState {
   gesture: { motion: AvatarMotion; n: number } | null
   /** Microphone state for dictation */
   listening: 'off' | 'recording' | 'transcribing'
+  /** Talk mode (hands-free conversation) */
+  talk: 'off' | 'listening' | 'capturing' | 'transcribing'
+  /** What talk mode last made of an utterance (shown under the indicator); `n` bumps each time */
+  talkNote: TalkNote | null
   limits: { fiveHour: LimitWindow | null; week: LimitWindow | null }
   models: ModelOption[]
   commands: CommandInfo[]
   /** Bumped when the active character is reloaded, so the stage reloads its model */
   characterRev: number
+  /** Text to put into the input box; `n` changes on every request */
+  draft: { text: string; n: number } | null
+  /** Log item id of the user message the rewind dialog is for */
+  rewindItem: string | null
 
-  applyClaude(ev: ClaudeEvent, src?: SessionMode): void
+  applyClaude(ev: ClaudeEvent, src?: SessionMode, tab?: string): void
+  /** The tab list from main (new, closed or switched tabs) */
+  setTabs(t: TabsState): void
+  /** Show another work tab (main is told by switchTab) */
+  showTab(id: string): void
   /** Switch the visible session (work ↔ chat) */
   setView(v: SessionMode): void
   applyAvatar(ev: AvatarEvent): void
@@ -138,7 +185,11 @@ interface State extends LogState {
   setServices(s: ServiceState[]): void
   playGesture(m: AvatarMotion): void
   setListening(v: State['listening']): void
+  setTalk(v: State['talk']): void
+  setTalkNote(kind: TalkNote['kind'], text: string): void
   bumpCharacter(): void
+  setDraft(text: string): void
+  setRewindItem(id: string | null): void
 }
 
 let toastSeq = 0
@@ -154,8 +205,19 @@ function basename(p: unknown): string {
 }
 
 function pickLog(s: LogState): LogState {
-  const { items, busy, sessionId, model, cwd, costUsd, context, objective, todos } = s
-  return { items, busy, sessionId, model, cwd, costUsd, context, objective, todos }
+  const { items, busy, sessionId, model, cwd, costUsd, context, objective, todos, mode, unread } = s
+  return { items, busy, sessionId, model, cwd, costUsd, context, objective, todos, mode, unread }
+}
+
+/** Key of the log shown at the top level */
+const visibleKey = (s: Pick<State, 'view' | 'activeTab'>): string =>
+  s.view === 'chat' ? 'chat' : s.activeTab
+
+const EMPTY_LOG = emptyLog()
+
+/** A session's log, visible or stashed ('chat' or a work tab id). */
+export function logOf(s: State, key: string): LogState {
+  return visibleKey(s) === key ? s : (s.stash[key] ?? EMPTY_LOG)
 }
 
 interface Effects {
@@ -178,10 +240,17 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       } finally {
         replaying = false
       }
-      return { ...next, objective: null }
+      // Keep the last context reading until a fresh one arrives (the replay may not carry one).
+      return { ...next, objective: null, context: next.context ?? log.context }
     }
     case 'init':
-      return { ...log, sessionId: ev.sessionId, model: ev.model, cwd: ev.cwd }
+      return {
+        ...log,
+        sessionId: ev.sessionId,
+        model: ev.model,
+        cwd: ev.cwd,
+        mode: ev.permissionMode as PermissionMode
+      }
     case 'busy':
       return { ...log, busy: ev.busy }
     case 'user':
@@ -189,7 +258,14 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         ...log,
         items: [
           ...log.items,
-          { kind: 'user', id: nextId(), text: ev.text, attachments: ev.attachments }
+          {
+            kind: 'user',
+            id: nextId(),
+            text: ev.text,
+            attachments: ev.attachments,
+            uuid: ev.uuid,
+            prevUuid: ev.prevUuid
+          }
         ],
         objective: fx.chat
           ? log.objective
@@ -263,7 +339,7 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       else if (!fx.chat)
         fx.toast({
           label: 'TASK COMPLETE',
-          detail: `${(ev.durationMs / 1000).toFixed(1)} s`,
+          detail: formatDuration(ev.durationMs),
           tone: 'ok'
         })
       return {
@@ -311,7 +387,9 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
 export const useStore = create<State>((set, get) => ({
   ...emptyLog(),
   view: 'work',
-  stash: { work: emptyLog(), chat: emptyLog() },
+  stash: { chat: emptyLog() },
+  tabs: [],
+  activeTab: '',
   mode: 'default',
   permissions: [],
   toasts: [],
@@ -329,10 +407,14 @@ export const useStore = create<State>((set, get) => ({
   services: [],
   gesture: null,
   listening: 'off',
+  talk: 'off',
+  talkNote: null,
   limits: { fiveHour: null, week: null },
   models: [],
   commands: [],
   characterRev: 0,
+  draft: null,
+  rewindItem: null,
 
   setSettings: (settings) => set({ settings }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
@@ -345,7 +427,12 @@ export const useStore = create<State>((set, get) => ({
     if (!replaying) set((s) => ({ gesture: { motion, n: (s.gesture?.n ?? 0) + 1 } }))
   },
   setListening: (listening) => set({ listening }),
+  setTalk: (talk) => set({ talk }),
+  setTalkNote: (kind, text) =>
+    set((s) => ({ talkNote: { kind, text, n: (s.talkNote?.n ?? 0) + 1, at: Date.now() } })),
   bumpCharacter: () => set((s) => ({ characterRev: s.characterRev + 1 })),
+  setDraft: (text) => set((s) => ({ draft: { text, n: (s.draft?.n ?? 0) + 1 } })),
+  setRewindItem: (rewindItem) => set({ rewindItem }),
   setCwd: (cwd) => set({ cwd }),
   setMode: (mode) => set({ mode }),
   setSpeaking: (speaking) => set({ speaking }),
@@ -356,38 +443,77 @@ export const useStore = create<State>((set, get) => ({
     setTimeout(() => get().dropToast(id), 4200)
   },
   dropToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-  reset: () => set({ ...emptyLog(get().cwd), busy: get().busy }),
+  reset: () => set({ ...emptyLog(get().cwd), busy: get().busy, mode: get().mode }),
   setView: (v) => {
     const s = get()
     if (v === s.view) return
-    set({ ...s.stash[v], stash: { ...s.stash, [s.view]: pickLog(s) }, view: v })
+    const to = v === 'chat' ? 'chat' : s.activeTab
+    set({
+      ...(s.stash[to] ?? emptyLog()),
+      unread: false,
+      stash: { ...s.stash, [visibleKey(s)]: pickLog(s) },
+      view: v
+    })
+  },
+  showTab: (id) => {
+    const s = get()
+    if (id === s.activeTab) return
+    if (s.view === 'chat') {
+      const t = s.stash[id]
+      set({ activeTab: id, stash: t ? { ...s.stash, [id]: { ...t, unread: false } } : s.stash })
+      return
+    }
+    // The empty key '' is the placeholder log before the tab list arrives; don't keep it.
+    const stash = s.activeTab ? { ...s.stash, [s.activeTab]: pickLog(s) } : { ...s.stash }
+    set({ ...(stash[id] ?? emptyLog()), unread: false, stash, activeTab: id })
+  },
+  setTabs: ({ tabs, activeId }) => {
+    const ids = new Set(tabs.map((t) => t.id))
+    get().showTab(activeId)
+    const s = get()
+    const stash = Object.fromEntries(
+      Object.entries(s.stash).filter(([k]) => k === 'chat' || ids.has(k))
+    )
+    set({ tabs, stash })
   },
 
-  applyClaude: (ev, src = 'work') => {
+  applyClaude: (ev, src = 'work', tab) => {
     const s = get()
+    const key = src === 'chat' ? 'chat' : (tab ?? s.activeTab)
     switch (ev.t) {
       // Shared across sessions.
       case 'limits':
+        // Already merged per window in main (main/claude/limits.ts).
         set({ limits: { fiveHour: ev.fiveHour, week: ev.week } })
         return
       case 'capabilities':
-        if (src === 'work') set({ models: ev.models, commands: ev.commands })
+        if (src === 'work' && key === s.activeTab) set({ models: ev.models, commands: ev.commands })
         return
       case 'permission-request':
-        set({ permissions: [...s.permissions, ev] })
+        set({ permissions: [...s.permissions, { ...ev, tab: src === 'chat' ? undefined : key }] })
         return
       case 'permission-resolved':
         set({ permissions: s.permissions.filter((p) => p.reqId !== ev.reqId) })
         return
     }
+    const visible = key === visibleKey(s)
+    // Toasts from a tab the user isn't looking at name its project.
+    const name = s.tabs.find((t) => t.id === key)?.name
     const fx: Effects = {
-      toast: s.pushToast,
+      toast:
+        !visible && src !== 'chat' && name
+          ? (t) => s.pushToast({ ...t, detail: `${name}${t.detail ? ` · ${t.detail}` : ''}` })
+          : s.pushToast,
       gesture: s.playGesture,
       flash: () => set({ errorFlashUntil: Date.now() + 4000 }),
       chat: src === 'chat'
     }
-    if (src === s.view) set(reduceLog(pickLog(s), ev, fx))
-    else set({ stash: { ...s.stash, [src]: reduceLog(s.stash[src], ev, fx) } })
+    if (visible) set(reduceLog(pickLog(s), ev, fx))
+    else {
+      const next = reduceLog(s.stash[key] ?? emptyLog(), ev, fx)
+      if (ev.t === 'result') next.unread = true
+      set({ stash: { ...s.stash, [key]: next } })
+    }
   },
 
   applyAvatar: (ev) => {
@@ -403,13 +529,14 @@ export const useStore = create<State>((set, get) => ({
             emotion: ev.emotion,
             motion: ev.motion,
             audio: ev.audio,
+            track: ev.track,
             stream: !!ev.stream
           },
           emotion: ev.emotion
         })
         break
       case 'say-chunk':
-        speechStreams.push(ev.id, { pcm: ev.pcm, sampleRate: ev.sampleRate })
+        speechStreams.push(ev.id, { pcm: ev.pcm, sampleRate: ev.sampleRate, track: ev.track })
         break
       case 'say-end':
         speechStreams.end(ev.id)
@@ -425,21 +552,38 @@ export const useStore = create<State>((set, get) => ({
 }))
 
 /** Whether a session is busy, whichever of the two is visible. */
-export function sessionBusy(s: Pick<State, 'view' | 'busy' | 'stash'>, m: SessionMode): boolean {
-  return s.view === m ? s.busy : s.stash[m].busy
+export function sessionBusy(
+  s: Pick<State, 'view' | 'busy' | 'stash' | 'activeTab'>,
+  m: SessionMode
+): boolean {
+  const key = m === 'chat' ? 'chat' : s.activeTab
+  return visibleKey(s) === key ? s.busy : (s.stash[key]?.busy ?? false)
+}
+
+/** Any session (any work tab or chat) is running a turn. */
+export function anyBusy(s: Pick<State, 'busy' | 'stash'>): boolean {
+  return s.busy || Object.values(s.stash).some((l) => l.busy)
+}
+
+/** Switch work tabs: show it now and tell main (which starts a restored tab's CLI). */
+export function switchTab(id: string): void {
+  useStore.getState().showTab(id)
+  void window.api.tabsActivate(id)
 }
 
 export function avatarStatus(
   s: Pick<
     State,
-    'permissions' | 'busy' | 'speaking' | 'errorFlashUntil' | 'listening' | 'view' | 'stash'
+    'permissions' | 'busy' | 'speaking' | 'errorFlashUntil' | 'listening' | 'stash' | 'talk'
   >
 ): AvatarStatus {
   if (s.permissions.length) return 'alert'
-  if (s.listening !== 'off') return 'listening'
+  if (s.listening !== 'off' || s.talk === 'capturing') return 'listening'
   if (s.errorFlashUntil > Date.now()) return 'error'
-  if (sessionBusy(s, 'work') || sessionBusy(s, 'chat')) return 'working'
+  if (anyBusy(s)) return 'working'
   if (s.speaking) return 'talking'
+  // Talk mode on: the LED shows she is listening while nothing else is going on.
+  if (s.talk !== 'off') return 'listening'
   return 'idle'
 }
 
@@ -455,4 +599,39 @@ export async function restartSession(cwd: string): Promise<void> {
   useStore.getState().reset()
   useStore.getState().setCwd(cwd)
   await window.api.startSession({ cwd })
+}
+
+/**
+ * Rewind the work session to just before a user message. A conversation rewind cuts the log
+ * there and puts the message back into the input box, like Claude Code's /rewind.
+ */
+export async function rewindTo(itemId: string, what: RewindTarget): Promise<RewindResult> {
+  const s = useStore.getState()
+  const tab = s.activeTab
+  const log = logOf(s, tab)
+  const idx = log.items.findIndex((i) => i.id === itemId)
+  const item = log.items[idx]
+  if (!item || item.kind !== 'user' || !item.uuid) throw new Error('Nothing to rewind to')
+  const res = await window.api.rewind({
+    uuid: item.uuid,
+    prevUuid: item.prevUuid,
+    what,
+    text: item.text
+  })
+  if (what !== 'code') {
+    const cut: Partial<LogState> = { items: log.items.slice(0, idx), objective: null, todos: [] }
+    const cur = useStore.getState()
+    if (cur.view === 'work' && cur.activeTab === tab) useStore.setState(cut)
+    else
+      useStore.setState({
+        stash: { ...cur.stash, [tab]: { ...(cur.stash[tab] ?? EMPTY_LOG), ...cut } }
+      })
+    cur.setDraft(item.text)
+  }
+  const parts = [
+    what !== 'conversation' && (res.files.length ? `${res.files.length} files restored` : null),
+    what !== 'code' && 'conversation forked'
+  ].filter(Boolean)
+  s.pushToast({ label: 'REWOUND', detail: parts.join(' · ') || 'nothing to restore', tone: 'ok' })
+  return res
 }

@@ -9,7 +9,12 @@ const MODES: { mode: PermissionMode; label: string; title: string }[] = [
     label: 'Accept Edits',
     title: 'Accept file edits automatically; ask for everything else'
   },
-  { mode: 'plan', label: 'Plan', title: 'Plan only; make no changes' }
+  { mode: 'plan', label: 'Plan', title: 'Plan only; make no changes' },
+  {
+    mode: 'auto',
+    label: 'Auto',
+    title: "A classifier approves or denies each request; you're asked only when it's unsure"
+  }
 ]
 
 const VIEWS: { view: SessionMode; label: string; title: string }[] = [
@@ -34,8 +39,24 @@ export function SessionBar(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
 
   const changeMode = async (m: PermissionMode): Promise<void> => {
-    useStore.getState().setMode(m)
-    await window.api.setPermissionMode(m)
+    const st = useStore.getState()
+    const before = st.mode
+    st.setMode(m)
+    try {
+      await window.api.setPermissionMode(m)
+    } catch (err) {
+      // Auto mode depends on the account and model; fall back to what was set before.
+      st.setMode(before)
+      const msg = String((err as Error)?.message ?? err).replace(
+        /^Error invoking remote method '[^']+': (Error: )?/,
+        ''
+      )
+      st.pushToast({
+        label: 'MODE',
+        detail: m === 'auto' ? `Auto mode isn't available here: ${msg}` : msg,
+        tone: 'warn'
+      })
+    }
   }
 
   return (

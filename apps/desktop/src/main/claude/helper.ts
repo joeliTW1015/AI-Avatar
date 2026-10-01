@@ -1,4 +1,5 @@
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { meterResult, type HelperKind } from './helperUsage'
 
 const TIMEOUT_MS = 20_000
 
@@ -12,7 +13,12 @@ function textOf(m: { message: { content: unknown } }): string {
 }
 
 /** One small-model call with no tools: spawns the CLI, answers, exits. */
-export async function askOnce(system: string, prompt: string, model: string): Promise<string> {
+export async function askOnce(
+  system: string,
+  prompt: string,
+  model: string,
+  kind: HelperKind
+): Promise<string> {
   const q = query({
     prompt,
     options: {
@@ -28,7 +34,10 @@ export async function askOnce(system: string, prompt: string, model: string): Pr
   let answer = ''
   for await (const m of q) {
     if (m.type === 'assistant' && !m.parent_tool_use_id) answer += textOf(m)
-    if (m.type === 'result') break
+    if (m.type === 'result') {
+      meterResult(kind, q, m, model)
+      break
+    }
   }
   return answer.trim()
 }
@@ -50,6 +59,7 @@ export class WarmHelper {
   constructor(
     private system: () => string,
     private model: () => string,
+    private kind: HelperKind,
     private maxTurns = 20
   ) {}
 
@@ -90,10 +100,11 @@ export class WarmHelper {
         }
       })
     }
+    const model = this.model()
     const q = query({
       prompt: input,
       options: {
-        model: this.model(),
+        model,
         systemPrompt: this.system(),
         tools: [],
         settingSources: [],
@@ -112,6 +123,7 @@ export class WarmHelper {
               this.resolve(t)
             }
           } else if (m.type === 'result') {
+            meterResult(this.kind, q, m, model)
             if (!this.answered) this.resolve(m.subtype === 'success' ? m.result : null)
             this.answered = false
           }

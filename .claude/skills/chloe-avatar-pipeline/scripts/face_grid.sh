@@ -15,11 +15,15 @@ exprs=("$@")
 steps=$(python3 - "$prefix" "${exprs[@]}" <<'PY'
 import json, sys
 prefix, names = sys.argv[1], sys.argv[2:]
-allx = ["aa","ih","ou","ee","oh","blink","blinkLeft","blinkRight","happy","sad","surprised","angry","relaxed","uneasy","pensive"]
+allx = ["aa","ih","ou","ee","oh","PP","FF","TH","DD","kk","CH","SS","RR","blink","blinkLeft","blinkRight","happy","sad",
+        "surprised","angry","relaxed","uneasy","pensive","happyL","happyR","browUp","browUpL","browUpR","smirkL","smirkR"]
 steps = [{"wait": 8000}, {"eval": "(()=>{const v=window.__viewer; v.idle&&v.idle.stop(); v.expr=null; v.followCursor=false; const h=v.head; "
          "v.camera.position.set(h.x,h.y+0.012,h.z+1.0); v.controls.target.set(h.x,h.y+0.002,h.z); v.controls.update(); return 1})()"}, {"wait": 1500}]
+# "name@deg" also opens the jaw (FaceRig) by deg degrees; "neutral@deg" is the jaw alone.
 for n in names:
-    steps.append({"eval": f"(()=>{{const v=window.__viewer; for (const k of {json.dumps(allx)}) v.setExpressionOverride(k, k==={json.dumps(n)}?1:0); return 1}})()"})
+    expr, _, deg = n.partition("@")
+    jaw = deg if deg else "0"  # hold the jaw still (it would follow the welcome line otherwise)
+    steps.append({"eval": f"(()=>{{const v=window.__viewer; for (const k of {json.dumps(allx)}) v.setExpressionOverride(k, k==={json.dumps(expr)}?1:0); if (v.faceRig) v.faceRig.debugJaw={jaw}; return 1}})()"})
     steps.append({"wait": 350, "shot": f"{prefix}-{n}", "crop": [0.2, 0.18, 0.42, 0.62]})
 print(json.dumps(steps))
 PY

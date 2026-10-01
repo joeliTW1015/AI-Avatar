@@ -34,12 +34,16 @@ function isMetaText(text: string): boolean {
 /** Turn a stored transcript into the same events a live session emits, for the log panel. */
 export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
   const out: ClaudeEvent[] = []
+  // The chain entry before each user turn: where a conversation rewind forks from.
+  let prevUuid: string | undefined
   for (const m of messages) {
     const msg = m.message as { content?: unknown } | undefined
     const content = msg?.content
+    const ids = { uuid: m.uuid, prevUuid }
+    prevUuid = m.uuid
     if (m.type === 'user') {
       if (typeof content === 'string') {
-        if (!isMetaText(content)) out.push({ t: 'user', text: content })
+        if (!isMetaText(content)) out.push({ t: 'user', text: content, ...ids })
         continue
       }
       if (!Array.isArray(content)) continue
@@ -65,7 +69,8 @@ export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
         out.push({
           t: 'user',
           text: texts.join('\n'),
-          attachments: attachments.length ? attachments : undefined
+          attachments: attachments.length ? attachments : undefined,
+          ...ids
         })
       }
     } else if (m.type === 'assistant' && Array.isArray(content)) {

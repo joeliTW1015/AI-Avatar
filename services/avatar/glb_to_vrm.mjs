@@ -148,7 +148,28 @@ for (const [finger, segs] of Object.entries(fingers)) {
 // --- expressions: bind every mesh that has a morph target with the preset's name ---
 const PRESETS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight']
 /** Extra emotions beyond the VRM presets (the app falls back when a model lacks them). */
-const CUSTOM = ['uneasy', 'pensive', 'browUp', 'blinkHalf', 'lidUp']
+const CUSTOM = [
+  'uneasy',
+  'pensive',
+  'browUp',
+  'blinkHalf',
+  'lidUp',
+  // Consonant mouth shapes (phoneme lip sync) and one-sided shapes (asymmetry)
+  'PP',
+  'FF',
+  'TH',
+  'DD',
+  'kk',
+  'CH',
+  'SS',
+  'RR',
+  'happyL',
+  'happyR',
+  'browUpL',
+  'browUpR',
+  'smirkL',
+  'smirkR'
+]
 const EMOTIONS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'uneasy', 'pensive']
 const preset = {}
 const custom = {}

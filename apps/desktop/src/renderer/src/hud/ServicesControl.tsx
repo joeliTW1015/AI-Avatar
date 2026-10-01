@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ServiceName, ServiceState } from '../../../shared/types'
 import { useStore } from '../store/store'
 
-const NAMES: Record<ServiceName, string> = { tts: 'TTS · GPT-SoVITS', stt: 'STT · faster-whisper' }
+const NAMES: Record<ServiceName, string> = { tts: 'TTS · GPT-SoVITS', stt: 'STT · 聽寫＋音素對嘴' }
 const STATUS: Record<ServiceState['status'], string> = {
   stopped: 'Stopped',
   starting: 'Starting',

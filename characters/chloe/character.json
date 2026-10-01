@@ -10,7 +10,7 @@
   "voice": {
     "engine": "gpt-sovits",
     "refAudio": "voice_ref.wav",
-    "promptText": "If you needed emergency surgery, would you agree to be operated on by a machine?",
+    "promptText": "I'm glad to see you again. I'm impatient to find out what will happen next in your story.",
     "promptLang": "en",
     "sovitsWeights": "voice/models/sovits.pth",
     "gptWeights": "voice/models/gpt.ckpt"

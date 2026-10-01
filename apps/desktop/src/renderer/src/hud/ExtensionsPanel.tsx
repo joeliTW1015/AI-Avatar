@@ -93,7 +93,9 @@ function ExtensionsDialog(): React.JSX.Element {
         <div className="settings-body">
           {dirty && (
             <div className="notice notice-row">
-              <span>變更會在重新載入對話後生效（對話內容會保留）。</span>
+              <span>
+                變更會在重新載入對話後生效（對話內容會保留）；只重新載入目前的分頁，其他分頁下次啟動時套用。
+              </span>
               <button className="btn btn-primary" disabled={applying} onClick={apply}>
                 {applying ? '套用中…' : '立即套用'}
               </button>

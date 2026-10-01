@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment, CommandInfo } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { CommandPalette } from './CommandPalette'
-import { filterCommands } from './commands'
+import { filterCommands, LOCAL_COMMANDS, runLocalCommand } from './commands'
 import { MicButton } from './MicButton'
+import { TalkButton } from './TalkButton'
 
 const MAX_PASTED_IMAGE = 5 * 1024 * 1024
 /** Stable fallback: a fresh [] in a store selector would re-render forever. */
@@ -39,18 +40,50 @@ export function InputBar(): React.JSX.Element {
   const commands = useStore((s) => s.commands)
   const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const allCommands = useMemo(
+    () => [
+      ...LOCAL_COMMANDS,
+      ...commands.filter((c) => !LOCAL_COMMANDS.some((l) => l.name === c.name))
+    ],
+    [commands]
+  )
 
+  // Text handed over from elsewhere (a conversation rewind puts the message back here).
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (!s.draft || s.draft === prev.draft) return
+        setText(s.draft.text)
+        ref.current?.focus()
+      }),
+    []
+  )
+
+  // Grow with the text. Empty stays one row: an empty textarea's scrollHeight counts a wrapped
+  // placeholder (the long "Working…" one), which used to leave a two-row box behind.
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${el.scrollHeight}px`
+    const fit = (): void => {
+      el.style.height = 'auto'
+      if (el.value) el.style.height = `${el.scrollHeight}px`
+    }
+    fit()
+    // Re-fit when the width changes (window or panel resized, buttons appearing).
+    let width = el.clientWidth
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fit()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [text])
 
   // The palette follows a leading "/word" until a space is typed or it is dismissed.
   const slash = /^\/(\S*)$/.exec(text)
   const paletteOpen = !!slash && dismissed !== text
-  const items = paletteOpen ? filterCommands(commands, slash![1], pinned) : []
+  const items = paletteOpen ? filterCommands(allCommands, slash![1], pinned) : []
   const activeIndex = Math.min(active, Math.max(0, items.length - 1))
 
   const submit = (value: string, files: Attachment[]): void => {
@@ -59,6 +92,7 @@ export function InputBar(): React.JSX.Element {
     setText('')
     setAttachments([])
     setActive(0)
+    if (!files.length && runLocalCommand(t)) return
     void window.api.send(t, files.length ? files : undefined, useStore.getState().view)
   }
 
@@ -227,6 +261,7 @@ export function InputBar(): React.JSX.Element {
               }
             }}
           />
+          <TalkButton target={() => useStore.getState().view} />
         </div>
         <textarea
           ref={ref}

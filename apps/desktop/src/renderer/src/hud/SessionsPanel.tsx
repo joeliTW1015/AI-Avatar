@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { SessionSummary } from '../../../shared/types'
-import { restartSession, useStore } from '../store/store'
+import { restartSession, switchTab, useStore } from '../store/store'
 
 const PER_GROUP = 6
 
@@ -75,9 +75,20 @@ function SessionsDrawer(): React.JSX.Element {
       .sort((a, b) => b.latest - a.latest)
   }, [sessions, query, currentCwd])
 
-  const openSession = async (s: SessionSummary): Promise<void> => {
+  const openSession = async (s: SessionSummary, newTab = false): Promise<void> => {
     close()
-    if (s.id !== currentId) await window.api.openSession(s.id, s.cwd)
+    // Already open in a tab: just show that tab.
+    const open = useStore.getState().tabs.find((t) => t.sessionId === s.id)
+    if (open) return switchTab(open.id)
+    try {
+      await window.api.openSession(s.id, s.cwd, newTab)
+    } catch (err) {
+      const detail = String((err as Error)?.message ?? err).replace(
+        /^Error invoking remote method '[^']+': (Error: )?/,
+        ''
+      )
+      useStore.getState().pushToast({ label: 'OPEN SESSION', detail, tone: 'warn' })
+    }
   }
   const newSession = async (cwd: string): Promise<void> => {
     close()
@@ -192,6 +203,15 @@ function SessionsDrawer(): React.JSX.Element {
                         </button>
                       )}
                       <div className="session-actions">
+                        {s.id !== currentId && (
+                          <button
+                            className="btn btn-quiet"
+                            title="Open in a new tab, next to the current work"
+                            onClick={() => void openSession(s, true)}
+                          >
+                            New tab
+                          </button>
+                        )}
                         <button
                           className="btn btn-quiet"
                           onClick={() => setRenaming({ id: s.id, title: s.title })}

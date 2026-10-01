@@ -102,14 +102,76 @@ CHEEKS_UP = ("Bip_FaceCheekFront00_L", "Bip_FaceCheekFront00_R", "Bip_FaceCheekF
              "Bip_FaceCheekSide02_R")
 
 
+# Lower lid, inner corner (0) to outer (5): how much each point rises in a smile, a crescent with
+# both corners nearly still. Kept small: lifting the Eyelid0k bones also pulls the upper lash line
+# down (a uniform 3.8 mm lift made the old smile a sleepy squint), and 04/05 sit by the outer
+# corner, so lifting them slants the outer eye down.
+SMILE_LID = (0.12, 0.3, 0.4, 0.34, 0.15, 0.05)
+# Most of the lift is the skin under the lid riding up and bulging forward (the cheek pushing up),
+# which narrows the eye from below only. EyelidLo01 sits below the inner corner, 05 by the outer.
+SMILE_UNDER = {"Bip_FaceEyelidLo01": 0.45, "Bip_FaceEyelidLo02": 0.8, "Bip_FaceEyelidLo03": 1.0,
+               "Bip_FaceEyelidLo04": 0.8, "Bip_FaceEyelidLo05": 0.45}
+CANTHUS_OUT = ("Bip_FaceEyeCanthusOut00_L", "Bip_FaceEyeCanthusOut00_R",
+               "Bip_FaceEyeCanthusOut01_L", "Bip_FaceEyeCanthusOut01_R")
+
+
+def smile_eyes(up, fwd=0.0):
+    """The eyes of a real smile: the lower lid lifts in a crescent (most in the middle), the skin
+    below rides up with it and the outer corners lift and draw out a little."""
+    out = {}
+    for k, f in enumerate(SMILE_LID):
+        out.update(side_move((f"Bip_FaceEyelid0{k}_L", f"Bip_FaceEyelid0{k}_R"), 0, -fwd * f, up * f))
+    for base, f in SMILE_UNDER.items():
+        out.update(side_move((base + "_L", base + "_R"), 0, -fwd * 1.5 * f, up * f))
+    out.update(side_move(CANTHUS_OUT, up * 0.12, 0, up * 0.3))
+    return out
+
+
+TONGUE = ("Bip_FaceTongueRoot", "Bip_FaceTongueMi", "Bip_FaceTongueEnd")
+
+
+def lower_lip(dy=0.0, dz=0.0):
+    """Move the lower lip line (with the ridge bones beside the centre)."""
+    names = LOWER_LIP + ("Bip_FaceLipRidge1Out_L", "Bip_FaceLipRidge1Out_R")
+    return {n: ("move", (0, dy, dz)) for n in names}
+
+
+def lips_forward(dy):
+    return {n: ("move", (0, dy, 0)) for n in LIPS_OUT}
+
+
+def tongue(root=(0, 0, 0), mid=(0, 0, 0), tip=(0, 0, 0)):
+    """Offsets for the tongue chain (root → tip); each bone moves its children with it."""
+    return {n: ("move", d) for n, d in zip(TONGUE, (root, mid, tip)) if any(d)}
+
+
+# Mouth shapes are lips (and tongue) only: the app opens the jaw itself at runtime by rotating the
+# Jaw bone (stage/faceRig.ts ports jaw_open), so a viseme never fights the jaw angle.
 EXPRESSIONS = {
-    "aa": {**jaw_open(13), **upper_lip(0, 0.003)},
-    "ih": {**jaw_open(7), **corners(0.003, 0, 0.001), **upper_lip(0, 0.0024)},
-    "ou": {**jaw_open(6), **corners(-0.006, -0.003), **{n: ("move", (0, -0.003, 0)) for n in LIPS_OUT},
-           **upper_lip(-0.005, 0.001)},
-    "ee": {**jaw_open(5), **corners(0.006, 0.001, 0.001), **upper_lip(0, 0.0028)},
-    "oh": {**jaw_open(10), **corners(-0.004, -0.002), **{n: ("move", (0, -0.002, 0)) for n in LIPS_OUT},
-           **upper_lip(-0.0035, 0.0018)},
+    "aa": {**upper_lip(0, 0.003)},
+    "ih": {**corners(0.003, 0, 0.001), **upper_lip(0, 0.0024)},
+    "ou": {**corners(-0.006, -0.003), **lips_forward(-0.003), **upper_lip(-0.005, 0.001)},
+    "ee": {**corners(0.006, 0.001, 0.001), **upper_lip(0, 0.0028)},
+    "oh": {**corners(-0.004, -0.002), **lips_forward(-0.002), **upper_lip(-0.0035, 0.0018)},
+    # Consonants (stage/lipSync.ts maps IPA onto these).
+    # p b m: lips pressed together and thinned, rolled slightly in.
+    "PP": {**upper_lip(0.0008, -0.0012), **lower_lip(0.0008, 0.0016), **corners(-0.0008)},
+    # f v: lower lip up and back under the upper teeth; upper lip lifts a little off them.
+    "FF": {**lower_lip(0.0028, 0.0026), **upper_lip(0, 0.0012), **corners(0.001, 0, 0.0005)},
+    # th: tongue tip forward between the teeth, lips slightly apart.
+    "TH": {**tongue(mid=(0, -0.004, 0.0015), tip=(0, -0.008, 0.002)), **upper_lip(0, 0.0012),
+           **lower_lip(0, -0.0012)},
+    # t d n l: tongue tip up behind the upper teeth.
+    "DD": {**tongue(mid=(0, -0.001, 0.003), tip=(0, -0.003, 0.006)), **upper_lip(0, 0.0008)},
+    # k g ng: back of the tongue up.
+    "kk": {**tongue(root=(0, 0, 0.003), mid=(0, 0, 0.003)), **upper_lip(0, 0.0008)},
+    # sh zh ch j: lips pushed forward and flared, corners in.
+    "CH": {**lips_forward(-0.0035), **upper_lip(-0.002, 0.0014), **lower_lip(-0.002, -0.0012),
+           **corners(-0.003, -0.001)},
+    # s z: teeth nearly together, corners drawn out a little, upper lip shows the teeth.
+    "SS": {**corners(0.003, 0, 0.0005), **upper_lip(0, 0.0016), **lower_lip(0, -0.0006)},
+    # r: light rounding, lips a little forward.
+    "RR": {**corners(-0.0035, -0.0015), **lips_forward(-0.0015), **upper_lip(-0.002, 0.0008)},
     # The menu Chloe's welcoming smile: closed lips, corners drawn back and out, then up,
     # cheeks up, soft raised brows (opening the jaw here exposes the teeth edge and reads as a grimace).
     "happy": {
@@ -119,11 +181,12 @@ EXPRESSIONS = {
         **{n: ("move", (0, 0.0008, 0)) for n in LOWER_LIP},
         **{n: ("move", (0, 0, 0.0008)) for n in ("Bip_FaceUpperLipUp", "Bip_FaceUpperLipUp00_L",
                                                  "Bip_FaceUpperLipUp00_R")},
-        # Cheeks bulge up and forward; lower lids push up so the eyes smile too.
+        # Cheeks bulge up and forward; the lower lids lift in a crescent so the eyes smile too.
+        # Brows stay put (raising the inner brows reads as worry) and the upper lids barely drop.
         **side_move(CHEEKS_UP, 0.0016, -0.001, 0.0062),
-        **side_move(BROWS_INNER + BROWS_MID, 0, 0, 0.0012),
-        "__lower": 0.0038,
-        "__lids": 0.12,
+        **smile_eyes(0.003, 0.0008),
+        # Counter the lash line the lid lift drags down.
+        "__lids": -0.06,
     },
     "sad": {
         **side_move(MOUTH_CORNERS, 0, 0, -0.004),
@@ -171,6 +234,15 @@ EXPRESSIONS = {
     "blinkLeft": {"__lids_L": 1.0},
     "blinkRight": {"__lids_R": 1.0},
 }
+
+# A small closed smile; only its one-sided halves (smirkL/R, see SPLIT) are used.
+EXPRESSIONS["smirk"] = {**smile_line(0.006, 0.003, 0.006), **side_move(CHEEKS_UP, 0.001, -0.0006, 0.0035)}
+
+# One-sided copies for asymmetry at runtime (stage/expressions.ts mixes them in). They are cut from
+# the finished shape key by vertex x with a soft seam, not posed per side: posing one side's bones
+# tears the lips at the centre line (and some face bones carry the wrong side in their names).
+SPLIT = {"happy": ("happyL", "happyR"), "browUp": ("browUpL", "browUpR"), "smirk": ("smirkL", "smirkR")}
+SPLIT_SEAM = 0.008  # metres either side of the centre line over which the weight fades
 
 EXPRESSIONS = {name: with_inner(e) for name, e in EXPRESSIONS.items()}
 
@@ -586,6 +658,32 @@ def bake_expressions(arm, meshes):
             ob.data.shape_keys.key_blocks[-1].name = key
         print(f"[xps] baked {key}", flush=True)
     reset_pose(arm)
+    split_shapes(face)
+
+
+def split_shapes(meshes):
+    """Add left/right halves of the SPLIT shape keys, faded across the centre line."""
+    import numpy as np
+
+    for ob in meshes:
+        keys = ob.data.shape_keys.key_blocks
+        n = len(ob.data.vertices)
+        basis = np.empty(n * 3, np.float32)
+        keys["Basis"].data.foreach_get("co", basis)
+        basis = basis.reshape(n, 3)
+        # +X is the character's left in Blender armature space.
+        t = np.clip(basis[:, 0] / SPLIT_SEAM * 0.5 + 0.5, 0, 1)
+        left = (t * t * (3 - 2 * t))[:, None]
+        for src, (lname, rname) in SPLIT.items():
+            if src not in keys:
+                continue
+            co = np.empty(n * 3, np.float32)
+            keys[src].data.foreach_get("co", co)
+            delta = co.reshape(n, 3) - basis
+            for name, w in ((lname, left), (rname, 1 - left)):
+                k = ob.shape_key_add(name=name, from_mix=False)
+                k.data.foreach_set("co", (basis + delta * w).ravel())
+    print(f"[xps] split {', '.join(SPLIT)} into left/right halves", flush=True)
 
 
 # ---------------------------------------------------------------- main

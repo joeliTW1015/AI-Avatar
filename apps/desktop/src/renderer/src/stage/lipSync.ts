@@ -1,11 +1,23 @@
 // Adapted from semperai/amica (MIT, © 2023 Semper AI, pixiv Inc.) src/features/lipSync/lipSync.ts
 
+import type { SpeechTrack } from '../../../shared/types'
+
 const TIME_DOMAIN_DATA_LENGTH = 2048
 
-export type Viseme = 'aa' | 'ih' | 'ou' | 'ee' | 'oh'
+/** Vowel shapes (the spectrum fallback can only tell these apart) */
+export type Vowel = 'aa' | 'ih' | 'ou' | 'ee' | 'oh'
+/** Every mouth shape: vowels plus consonants baked into the model (xps_to_glb.py) */
+export type Viseme = Vowel | 'PP' | 'FF' | 'TH' | 'DD' | 'kk' | 'CH' | 'SS' | 'RR'
 export type Visemes = Record<Viseme, number>
 
-export const VISEMES: Viseme[] = ['aa', 'ih', 'ou', 'ee', 'oh']
+export const VOWELS: Vowel[] = ['aa', 'ih', 'ou', 'ee', 'oh']
+export const VISEMES: Viseme[] = [...VOWELS, 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'RR']
+
+/** Lip shapes plus how far the jaw is open (0–1); the jaw is turned by FaceRig, not a shape. */
+export interface MouthFrame {
+  shapes: Visemes
+  jaw: number
+}
 
 /**
  * Vowel prototypes in a rough (openness, frontness) plane: openness follows the first formant
@@ -13,7 +25,7 @@ export const VISEMES: Viseme[] = ['aa', 'ih', 'ou', 'ee', 'oh']
  * band of front vowels (1.5–3.5 kHz). Placed so Chloe's TTS voice spreads over all five shapes
  * (measured on synthesized English: aa 30%, oh 23%, ou 22%, ee 14%, ih 11% of voiced frames).
  */
-const PROTOTYPES: Record<Viseme, [number, number]> = {
+const PROTOTYPES: Record<Vowel, [number, number]> = {
   aa: [0.6, 0.3],
   ih: [0.3, 0.55],
   ee: [0.2, 0.85],
@@ -22,14 +34,113 @@ const PROTOTYPES: Record<Viseme, [number, number]> = {
 }
 const SPREAD = 0.04
 
+/** How far each shape opens the jaw (fraction of FaceRig's maximum) */
+const JAW: Record<Viseme, number> = {
+  aa: 1,
+  oh: 0.8,
+  ih: 0.5,
+  ee: 0.4,
+  ou: 0.35,
+  kk: 0.3,
+  RR: 0.3,
+  DD: 0.25,
+  TH: 0.2,
+  CH: 0.15,
+  SS: 0.1,
+  FF: 0.08,
+  PP: 0
+}
+
+/** IPA (espeak, as the phoneme recognizer writes it) → mouth shape */
+const IPA: Record<string, Viseme> = {
+  p: 'PP',
+  b: 'PP',
+  m: 'PP',
+  f: 'FF',
+  v: 'FF',
+  θ: 'TH',
+  ð: 'TH',
+  t: 'DD',
+  d: 'DD',
+  n: 'DD',
+  l: 'DD',
+  ɾ: 'DD',
+  ɫ: 'DD',
+  k: 'kk',
+  ɡ: 'kk',
+  g: 'kk',
+  ŋ: 'kk',
+  x: 'kk',
+  ʃ: 'CH',
+  ʒ: 'CH',
+  tʃ: 'CH',
+  dʒ: 'CH',
+  s: 'SS',
+  z: 'SS',
+  ɹ: 'RR',
+  r: 'RR',
+  ɚ: 'RR',
+  ɝ: 'RR',
+  ɑ: 'aa',
+  a: 'aa',
+  æ: 'aa',
+  ʌ: 'aa',
+  ɐ: 'aa',
+  ə: 'aa',
+  ɒ: 'oh',
+  ɪ: 'ih',
+  ɛ: 'ih',
+  e: 'ih',
+  ᵻ: 'ih',
+  i: 'ee',
+  j: 'ee',
+  o: 'oh',
+  ɔ: 'oh',
+  u: 'ou',
+  ʊ: 'ou',
+  w: 'ou'
+}
+/** Weak vowels and h open the mouth less than their shape's usual amount */
+const WEAK: Record<string, number> = { ə: 0.45, ɐ: 0.6, ᵻ: 0.6, h: 0.5 }
+
+/** Map one recognized phone to a shape; h (and unknown symbols) keep the previous shape. */
+function visemeOf(ph: string): Viseme | null {
+  // Length and stress marks, tone digits and combining diacritics carry no mouth shape.
+  const p = ph.normalize('NFD').replace(/[ːˈˌ.0-9]|\p{M}/gu, '')
+  return IPA[p] ?? IPA[p.slice(0, 2)] ?? IPA[p[0]] ?? null
+}
+
+/** Lips start moving toward a sound this long before it is heard (seconds) */
+const LEAD: Partial<Record<Viseme, number>> = { PP: 0.075, FF: 0.065, CH: 0.05, ou: 0.045 }
+/** Shapes that need the jaw (nearly) shut: it closes faster for them, or the lips stretch */
+const CLOSERS = new Set<Viseme>(['PP', 'FF'])
+const LEAD_DEFAULT = 0.03
+/** Time constants for blending toward a shape (seconds): lip closures are quick */
+const TAU: Partial<Record<Viseme, number>> = { PP: 0.03, FF: 0.035, DD: 0.04, TH: 0.04 }
+const TAU_DEFAULT = 0.055
+/** Below this loudness for longer than PAUSE_S the mouth rests closed */
+const QUIET = 0.08
+const PAUSE_S = 0.12
+
+interface TimedPhone {
+  at: number
+  v: Viseme | null
+  weak: number
+}
+
 export interface PcmChunk {
   pcm: ArrayBuffer
   sampleRate: number
+  /** Phonemes and pitch of this chunk (phoneme lip sync) */
+  track?: SpeechTrack
 }
 
-const zero = (): Visemes => ({ aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 })
+const zero = (): Visemes => Object.fromEntries(VISEMES.map((v) => [v, 0])) as Visemes
 
-/** Plays audio (whole clips or streamed PCM) and reports mouth shapes that follow it. */
+/**
+ * Plays audio (whole clips or streamed PCM) and reports mouth shapes that follow it: from a
+ * phoneme timeline when the audio came with one, otherwise estimated from the spectrum.
+ */
 export class LipSync {
   readonly audio: AudioContext
   readonly analyser: AnalyserNode
@@ -41,11 +152,17 @@ export class LipSync {
   private generation = 0
   private smooth = zero()
   /** Vowel shape (weights summing to 1), smoothed slowly so shapes blend into each other. */
-  private shape: Visemes = { aa: 1, ih: 0, ou: 0, ee: 0, oh: 0 }
+  private shape: Record<Vowel, number> = { aa: 1, ih: 0, ou: 0, ee: 0, oh: 0 }
   /** Mouth opening, closing faster than it opens so syllables separate. */
   private amp = 0
+  /** Phoneme timeline in AudioContext time, oldest first */
+  private phones: TimedPhone[] = []
+  private pitches: { at: number; hz: number }[] = []
+  private quietFor = 0
   /** Loudness of the current frame (0–1), for speech-driven face motion. */
   level = 0
+  /** Use the phoneme timeline when there is one (false: spectrum only) */
+  usePhonemes = true
 
   constructor() {
     this.audio = new AudioContext()
@@ -57,6 +174,73 @@ export class LipSync {
     this.gain.connect(this.audio.destination)
   }
 
+  /** Audio clock of what is being heard now (scheduled time minus output latency) */
+  private heardTime(): number {
+    return this.audio.currentTime - (this.audio.outputLatency || 0)
+  }
+
+  /** Add a chunk's phonemes and pitch, given when its audio starts playing. */
+  private addTrack(track: SpeechTrack | undefined, at: number): void {
+    if (!track) return
+    for (const p of track.phones) {
+      this.phones.push({ at: at + p.t, v: visemeOf(p.ph), weak: WEAK[p.ph[0]] ?? 1 })
+    }
+    for (const f of track.f0) this.pitches.push({ at: at + f.t, hz: f.hz })
+  }
+
+  /** Voice pitch being heard now (Hz), or null when unvoiced or unknown. */
+  pitch(): number | null {
+    const now = this.heardTime()
+    // Drop what is long past; the nearest point within 25 ms counts.
+    while (this.pitches.length && this.pitches[0].at < now - 0.5) this.pitches.shift()
+    let best: { at: number; hz: number } | null = null
+    for (const p of this.pitches) {
+      if (p.at > now + 0.025) break
+      if (Math.abs(p.at - now) <= 0.025) best = p
+    }
+    return best?.hz ?? null
+  }
+
+  /** Mouth for this frame: phoneme timeline when available, else the spectrum estimate. */
+  frame(dt: number): MouthFrame {
+    const vol = this.volume()
+    this.level = vol
+    if (this.usePhonemes && this.phones.length && this.sources.size) return this.fromPhones(dt, vol)
+    const shapes = this.visemes(dt, vol)
+    let jaw = 0
+    for (const v of VOWELS) jaw += shapes[v] * JAW[v]
+    return { shapes, jaw }
+  }
+
+  private fromPhones(dt: number, vol: number): MouthFrame {
+    const now = this.heardTime()
+    this.quietFor = vol < QUIET ? this.quietFor + dt : 0
+    while (this.phones.length > 1 && this.phones[1].at < now - 1) this.phones.shift()
+    // The latest phone whose (anticipated) onset has come; h and unknowns keep the shape before.
+    let cur: TimedPhone | null = null
+    let shape: Viseme | null = null
+    for (const p of this.phones) {
+      const lead = p.v ? (LEAD[p.v] ?? LEAD_DEFAULT) : LEAD_DEFAULT
+      if (p.at - lead > now) break
+      cur = p
+      if (p.v) shape = p.v
+    }
+    const silent = !cur || this.quietFor > PAUSE_S
+    const target = silent ? null : shape
+    for (const v of VISEMES) {
+      const goal = v === target ? 1 : 0
+      const tau = goal > this.smooth[v] ? (TAU[v] ?? TAU_DEFAULT) : TAU_DEFAULT
+      this.smooth[v] += (goal - this.smooth[v]) * Math.min(1, dt / tau)
+    }
+    // Jaw: the shape's own opening, scaled a little by loudness (stressed syllables open wider).
+    const loud = 0.6 + 0.5 * Math.min(1, Math.pow(vol, 0.8))
+    const jawGoal = target ? JAW[target] * (cur?.weak ?? 1) * loud : 0
+    const close = target && CLOSERS.has(target) ? 50 : 26
+    const ka = Math.min(1, dt * (jawGoal < this.amp ? close : 16))
+    this.amp += (jawGoal - this.amp) * ka
+    return { shapes: this.smooth, jaw: Math.min(1, this.amp) }
+  }
+
   setVolume(v: number): void {
     this.gain.gain.value = v
   }
@@ -64,6 +248,15 @@ export class LipSync {
   /** Audio is playing. */
   get playing(): boolean {
     return this.sources.size > 0
+  }
+
+  /** RMS of the audio being played (0 when silent). */
+  outputRms(): number {
+    if (!this.sources.size) return 0
+    this.analyser.getFloatTimeDomainData(this.data)
+    let s = 0
+    for (let i = 0; i < this.data.length; i++) s += this.data[i] * this.data[i]
+    return Math.sqrt(s / this.data.length)
   }
 
   /** Mouth-open amount in [0, 1]. */
@@ -81,10 +274,9 @@ export class LipSync {
    * separately: the shape blends over ~110 ms (coarticulation), the opening snaps shut in ~35 ms
    * and opens in ~70 ms, so the lips meet between syllables.
    */
-  visemes(dt: number): Visemes {
-    const vol = this.volume()
+  visemes(dt: number, vol = this.volume()): Visemes {
     this.level = vol
-    const target = zero()
+    const target: Record<Vowel, number> = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }
     if (vol > 0) {
       this.analyser.getFloatFrequencyData(this.freq)
       const hz = this.audio.sampleRate / this.analyser.fftSize
@@ -103,25 +295,28 @@ export class LipSync {
       const open = clamp((Math.sqrt(mid / (low + mid || 1)) - 0.1) / 0.6)
       const front = clamp((Math.sqrt(high / total) - 0.05) / 0.7)
       let sum = 0
-      for (const v of VISEMES) {
+      for (const v of VOWELS) {
         const [po, pf] = PROTOTYPES[v]
         const d2 = (open - po) ** 2 + (front - pf) ** 2
         target[v] = Math.exp(-d2 / SPREAD)
         sum += target[v]
       }
       const ks = Math.min(1, dt * 9)
-      for (const v of VISEMES) this.shape[v] += (target[v] / (sum || 1) - this.shape[v]) * ks
+      for (const v of VOWELS) this.shape[v] += (target[v] / (sum || 1) - this.shape[v]) * ks
     }
     // Loud syllables would pin the jaw open; compress the top of the range.
     const goal = Math.pow(vol, 1.25) * 0.92
     const ka = Math.min(1, dt * (goal < this.amp ? 30 : 14))
     this.amp += (goal - this.amp) * ka
-    for (const v of VISEMES) this.smooth[v] = this.shape[v] * this.amp
+    for (const v of VISEMES)
+      this.smooth[v] = v in this.shape ? this.shape[v as Vowel] * this.amp : 0
     return this.smooth
   }
 
   stop(): void {
     this.generation++
+    this.phones = []
+    this.pitches = []
     for (const src of this.sources) {
       try {
         src.stop()
@@ -153,13 +348,15 @@ export class LipSync {
   }
 
   /** Resolves when playback ends or is superseded. */
-  async play(buffer: ArrayBuffer): Promise<void> {
+  async play(buffer: ArrayBuffer, track?: SpeechTrack): Promise<void> {
     this.stop()
     const gen = this.generation
     await this.ready()
     const decoded = await this.audio.decodeAudioData(buffer)
     if (gen !== this.generation) return
-    await this.schedule(decoded, 0)
+    const at = this.audio.currentTime + 0.02
+    this.addTrack(track, at)
+    await this.schedule(decoded, at)
   }
 
   /**
@@ -181,6 +378,7 @@ export class LipSync {
       const ch = buf.getChannelData(0)
       for (let i = 0; i < samples.length; i++) ch[i] = samples[i] / 32768
       next = Math.max(next, this.audio.currentTime + 0.08)
+      this.addTrack(c.track, next)
       last = this.schedule(buf, next)
       next += buf.duration
       played++

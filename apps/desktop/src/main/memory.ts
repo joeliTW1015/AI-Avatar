@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { AppSettings, MemoryEntry, MemoryState } from '../shared/types'
 import { askOnce } from './claude/helper'
+import { stamp } from './timeOfDay'
 
 const MAX_FACTS = 40
 const MAX_FACT_CHARS = 120
@@ -87,6 +88,27 @@ export class ChloeMemory {
     }
   }
 
+  /**
+   * Forget a rewound exchange: the latest recent entry where the user said `text` in this
+   * mode, and everything after it in that mode. Returns whether anything was dropped.
+   */
+  forgetFrom(mode: MemoryEntry['mode'], text: string): boolean {
+    const t = text.replace(/\s+/g, ' ').trim().slice(0, MAX_ENTRY_CHARS)
+    const recent = this.state.recent
+    let from = -1
+    for (let i = recent.length - 1; i >= 0; i--) {
+      const e = recent[i]
+      if (e.who === 'user' && e.mode === mode && e.text === t) {
+        from = i
+        break
+      }
+    }
+    if (from === -1) return false
+    this.state.recent = recent.filter((e, i) => i < from || e.mode !== mode)
+    this.save(false)
+    return true
+  }
+
   saveFacts(facts: string[]): void {
     this.state.facts = facts
       .map((f) => f.trim())
@@ -115,11 +137,11 @@ export class ChloeMemory {
     const input = JSON.stringify({
       facts: this.state.facts,
       digest: this.state.digest,
-      entries: old.map((e) => ({ who: e.who, when: new Date(e.ts).toLocaleString(), text: e.text }))
+      entries: old.map((e) => ({ who: e.who, when: stamp(e.ts), text: e.text }))
     })
     let out: string
     try {
-      out = await askOnce(CONSOLIDATE_SYSTEM, input, this.settings().narrator.model)
+      out = await askOnce(CONSOLIDATE_SYSTEM, input, this.settings().narrator.model, 'memory')
     } catch (err) {
       console.error('[memory] consolidate failed:', err)
       return false

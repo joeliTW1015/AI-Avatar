@@ -17,22 +17,53 @@ const bell = (t: number): number => Math.sin(Math.PI * Math.min(1, Math.max(0, t
 const ease = (t: number): number => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)))
 /** Rise over `a`, hold, fall over the last `a` of the unit interval. */
 const hold = (t: number, a: number): number => Math.min(ease(t / a), ease((1 - t) / a))
+const clamp01 = (t: number): number => Math.min(1, Math.max(0, t))
+
+/**
+ * One nod over t ∈ [0, 1]: a quick dip (ease-out) in the first 30%, a slower return that
+ * overshoots upward by 15%, then settles — people nod down fast and come back loosely.
+ */
+export function nodCurve(t: number): number {
+  const u = clamp01(t)
+  if (u < 0.3) return Math.sin((u / 0.3) * (Math.PI / 2))
+  if (u < 0.75) return 1 - 1.15 * ease((u - 0.3) / 0.45)
+  return -0.15 * (1 - ease((u - 0.75) / 0.25))
+}
+
+/** Share of a nod or bow taken by each bone (the head lags a little behind the neck). */
+const NOD_SPLIT = { upperChest: 0.1, neck: 0.3, head: 0.6 }
+/** Head lag behind the neck, as a fraction of a 1 s gesture */
+const HEAD_LAG = 0.06
 
 /** One-shot gestures: duration in seconds and the offset pose at normalized time t ∈ [0, 1]. */
 const GESTURES: Record<GestureName, { duration: number; pose: (t: number) => Pose }> = {
-  // Two small nods, the second softer.
+  // Two nods, the second softer; spread down the neck, the head following a beat later.
   nod: {
-    duration: 1.1,
+    duration: 1.3,
     pose: (t) => {
-      const p = t < 0.5 ? bell(t / 0.5) * 11 : bell((t - 0.5) / 0.5) * 7
-      return { head: [p, 0, 0], neck: [p * 0.4, 0, 0] }
+      const at = (u: number): number =>
+        u < 0.5 ? nodCurve(u / 0.5) * 14 : nodCurve((u - 0.5) / 0.5) * 8
+      const lead = at(t)
+      const head = at(t - HEAD_LAG / 1.3)
+      return {
+        upperChest: [lead * NOD_SPLIT.upperChest, 0, 0],
+        neck: [lead * NOD_SPLIT.neck, 0, 0],
+        head: [head * NOD_SPLIT.head, 0, 0]
+      }
     }
   },
+  // A shake that starts at once and dies away; the head rolls a little with each turn.
   shake: {
-    duration: 1.2,
+    duration: 1.3,
     pose: (t) => {
-      const y = Math.sin(t * Math.PI * 4) * 9 * bell(t)
-      return { head: [2 * bell(t), y, 0], neck: [0, y * 0.4, 0] }
+      const swing = (u: number): number =>
+        Math.sin(clamp01(u) * Math.PI * 3.5) * 10 * Math.pow(1 - clamp01(u), 1.3) * ease(u / 0.12)
+      const neck = swing(t + 0.03)
+      const head = swing(t)
+      return {
+        head: [1.5 * bell(t), head * 0.65, -head * 0.12],
+        neck: [0, neck * 0.35, 0]
+      }
     }
   },
   bow: {
@@ -80,6 +111,14 @@ const THINK_CURL: [VRMHumanBoneName, number][] = (
 const THINK_ON = 7
 const THINK_OFF = 18
 
+/** Neck share of a head turn, and its spring (Hz) */
+const NECK_SHARE = 0.35
+const NECK_HZ = 1.6
+/** Head roll per radian of turn (tilts toward the side it turns to) */
+const TURN_ROLL = 0.12
+/** Talking sway amplitude at full loudness (degrees) */
+const SWAY_DEG = 1.2
+
 const REST = new THREE.Vector3(-1, 0, 0)
 const DEG = Math.PI / 180
 const tmpQ = new THREE.Quaternion()
@@ -107,6 +146,15 @@ export class Gestures {
   readonly look = { yaw: 0, pitch: 0 }
   /** Extra head pitch (radians) from speech rhythm (SpeechMotion). */
   speechPitch = 0
+  /** Head roll from speech (radians), e.g. a questioning tilt */
+  speechRoll = 0
+  /** How animated the head is while talking (0 silent – 1 loud), for a slow living sway */
+  speechLevel = 0
+  private sway = 0
+  private swayT = Math.random() * 100
+  /** The neck takes part of a head turn, later and slower (its own spring) */
+  private neckYaw = 0
+  private neckVel = 0
 
   constructor(private vrm: VRM) {}
 
@@ -143,10 +191,33 @@ export class Gestures {
       if (this.active.t >= 1) this.active = null
       else add(g.pose(this.active.t), 1)
     }
+    // The neck carries a share of the turn on a slower spring; the head the rest, tilting a
+    // little toward the side it turns to.
+    const w = 2 * Math.PI * NECK_HZ
+    const steps = Math.max(1, Math.ceil(dt / 0.01))
+    for (let i = 0; i < steps; i++) {
+      const h = dt / steps
+      this.neckVel +=
+        (w * w * (this.look.yaw * NECK_SHARE - this.neckYaw) - 2 * w * this.neckVel) * h
+      this.neckYaw += this.neckVel * h
+    }
+    // While talking, a slow sway (a few incommensurate sines) keeps the head alive.
+    this.swayT += dt
+    this.sway += (this.speechLevel - this.sway) * Math.min(1, dt * 2)
+    const s = this.sway * SWAY_DEG
+    const T = this.swayT * 2 * Math.PI
+    const swayYaw = (s * (Math.sin(T * 0.23) + 0.5 * Math.sin(T * 0.51 + 1.3))) / 1.5
+    const swayPitch = (s * 0.7 * (Math.sin(T * 0.31 + 0.7) + 0.5 * Math.sin(T * 0.67))) / 1.5
+    const swayRoll = s * 0.8 * Math.sin(T * 0.19 + 2.1)
+    const headYaw = this.look.yaw - this.neckYaw
     add(
       {
-        head: [(this.look.pitch + this.speechPitch) / DEG, this.look.yaw / DEG, 0],
-        neck: [0, (this.look.yaw / DEG) * 0.4, 0]
+        head: [
+          (this.look.pitch + this.speechPitch) / DEG + swayPitch,
+          headYaw / DEG + swayYaw,
+          (this.speechRoll - this.look.yaw * TURN_ROLL) / DEG + swayRoll
+        ],
+        neck: [0, this.neckYaw / DEG, 0]
       },
       1
     )

@@ -1,6 +1,7 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
 
-export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'
+/** 'auto': a model classifier approves or denies each request (asks when unsure) */
+export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
 
 export type Emotion =
   | 'neutral'
@@ -64,6 +65,12 @@ export interface LimitWindow {
   /** 0–1 */
   utilization: number
   resetsAt: string | null
+}
+
+/** The plan's 5-hour and weekly usage windows (null = unknown) */
+export interface Limits {
+  fiveHour: LimitWindow | null
+  week: LimitWindow | null
 }
 
 export interface McpServerInfo {
@@ -157,8 +164,22 @@ export interface AppSettings {
     volume: number
     /** Play audio as GPT-SoVITS produces it instead of waiting for the whole line */
     streaming: boolean
-    /** Mouth shapes from the audio spectrum (aa/ih/ou/ee/oh) or open/close by loudness */
-    lipSync: 'visemes' | 'volume'
+    /**
+     * phonemes: mouth shapes from recognized phonemes (needs the STT service; English speech),
+     * falling back to visemes; visemes: vowel shapes from the audio spectrum; volume: open/close
+     */
+    lipSync: 'phonemes' | 'visemes' | 'volume'
+    /** Talk mode (hands-free conversation) */
+    talk: {
+      /** Silence that ends an utterance (ms) */
+      silenceMs: number
+      /** Turn talk mode off after this long without speech (s) */
+      idleOffSec: number
+      /** Talking over the avatar stops her */
+      bargeIn: boolean
+      /** Answer permission requests by voice (risky ones still need a click) */
+      voiceApprovals: boolean
+    }
   }
   narrator: {
     enabled: boolean
@@ -206,6 +227,10 @@ export interface AppSettings {
     stageLook: 'menu' | 'studio'
     /** Desktop notifications while the window is in the background */
     notifications: { permission: boolean; done: boolean }
+    /** Pet-mode window size (Wayland gives apps no say over position) */
+    pet: { width: number; height: number }
+    /** Interface sound effects (synthesized, game-menu style) */
+    sfx: { enabled: boolean; volume: number }
   }
   memory: {
     /** Remember things about the user and use them in everything the avatar says */
@@ -278,7 +303,15 @@ export interface TodoItem {
 export type ClaudeEvent =
   | { t: 'init'; sessionId: string; model: string; cwd: string; permissionMode: string }
   | { t: 'busy'; busy: boolean }
-  | { t: 'user'; text: string; attachments?: AttachmentSummary[] }
+  | {
+      t: 'user'
+      text: string
+      attachments?: AttachmentSummary[]
+      /** Transcript id of this message (rewind target) */
+      uuid?: string
+      /** The chain entry before it (a conversation rewind forks there; none for the first) */
+      prevUuid?: string
+    }
   | { t: 'text-delta'; blockKey: string; text: string }
   | { t: 'text'; blockKey: string; text: string }
   | {
@@ -378,11 +411,24 @@ export interface UsageDay {
   inputTokens: number
   outputTokens: number
   cacheTokens: number
+  /** Of costUsd: the app's own small-model calls (narrator, memory, dictation, git) */
+  helperCostUsd: number
+}
+
+/** The app's own small-model calls, per purpose */
+export interface HelperUsageTotal {
+  kind: 'narrator' | 'memory' | 'dictation' | 'git'
+  costUsd: number
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
 }
 
 export interface UsageHistory {
   days: UsageDay[]
   projects: { cwd: string; costUsd: number; turns: number }[]
+  helpers: HelperUsageTotal[]
   limits: { ts: number; fiveHour: number | null; week: number | null }[]
 }
 
@@ -418,18 +464,62 @@ export type AvatarEvent =
       audio: ArrayBuffer | null
       /** Audio follows as say-chunk events, ended by say-end */
       stream?: boolean
+      /** Phoneme onsets and pitch of `audio` (phoneme lip sync) */
+      track?: SpeechTrack
     }
-  /** 16-bit mono PCM for a streaming line */
-  | { t: 'say-chunk'; id: string; pcm: ArrayBuffer; sampleRate: number }
+  /** 16-bit mono PCM for a streaming line, with the phonemes and pitch in it when known */
+  | { t: 'say-chunk'; id: string; pcm: ArrayBuffer; sampleRate: number; track?: SpeechTrack }
   | { t: 'say-end'; id: string }
   | { t: 'emotion'; emotion: Emotion }
   | { t: 'tts-status'; ok: boolean; detail: string }
+
+/** Timing of speech audio: phoneme onsets (IPA) and voiced pitch, in seconds from its start */
+export interface SpeechTrack {
+  phones: { t: number; ph: string }[]
+  f0: { t: number; hz: number }[]
+}
 
 export interface CharacterInfo {
   name: string
   /** URL (avatar:// protocol) of the VRM model */
   modelUrl: string
   animations: Record<string, string>
+}
+
+/** One project-work tab (a Claude Code session of its own) */
+export interface TabInfo {
+  id: string
+  cwd: string
+  /** Folder name, for labels */
+  name: string
+  sessionId: string | null
+  /** The CLI has run (restored tabs start when first activated) */
+  started: boolean
+}
+
+export interface TabsState {
+  tabs: TabInfo[]
+  activeId: string
+}
+
+export type RewindTarget = 'both' | 'conversation' | 'code'
+
+export interface RewindRequest {
+  uuid: string
+  prevUuid?: string
+  what: RewindTarget
+  dryRun?: boolean
+  /** The message's text, so the avatar can forget the rewound exchange too */
+  text?: string
+}
+
+export interface RewindResult {
+  /** Files that differ from the checkpoint (dry run) or were restored */
+  files: string[]
+  insertions: number
+  deletions: number
+  /** Why the files can't be restored (no checkpoint for that turn, …) */
+  error?: string
 }
 
 export interface AppApi {
@@ -450,7 +540,8 @@ export interface AppApi {
   ): Promise<void>
   getCharacter(): Promise<CharacterInfo>
   getDefaultCwd(): Promise<string>
-  onClaudeEvent(cb: (ev: ClaudeEvent, src: SessionMode) => void): () => void
+  /** `tab`: the work tab an event came from (absent for chat) */
+  onClaudeEvent(cb: (ev: ClaudeEvent, src: SessionMode, tab?: string) => void): () => void
   onAvatarEvent(cb: (ev: AvatarEvent) => void): () => void
 
   getSettings(): Promise<AppSettings>
@@ -477,7 +568,19 @@ export interface AppApi {
   readAttachment(path: string): Promise<Attachment>
   getPathForFile(file: File): string
   listSessions(): Promise<SessionSummary[]>
-  openSession(id: string, cwd: string): Promise<void>
+  /** Open a stored session in the active tab, or in a new tab */
+  openSession(id: string, cwd: string, newTab?: boolean): Promise<void>
+
+  tabsList(): Promise<TabsState>
+  /** The transcript replay a tab sent when it resumed (for windows that missed the event) */
+  tabsHistory(id: string): Promise<Extract<ClaudeEvent, { t: 'history' }> | null>
+  /** New tab in `cwd` (default: the active tab's folder); returns its id */
+  tabsNew(cwd?: string): Promise<string>
+  tabsClose(id: string): Promise<void>
+  tabsActivate(id: string): Promise<void>
+  onTabsChanged(cb: (s: TabsState) => void): () => void
+  /** Ctrl+W, caught before the window menu could close the window */
+  onCloseTabKey(cb: () => void): () => void
   renameSession(id: string, title: string, cwd: string): Promise<void>
   deleteSession(id: string, cwd: string): Promise<void>
 
@@ -504,8 +607,26 @@ export interface AppApi {
   gitGenerateMessage(): Promise<string>
   gitCommitPush(message: string, push: boolean): Promise<string>
 
-  transcribe(audio: ArrayBuffer): Promise<{ raw: string; text: string }>
-  getLimits(): Promise<{ fiveHour: LimitWindow | null; week: LimitWindow | null }>
+  transcribe(
+    audio: ArrayBuffer,
+    opts?: { raw?: boolean; beam?: number }
+  ): Promise<{ raw: string; text: string }>
+  /** Talk mode: on/off (main reads permission requests aloud while on) */
+  setTalkActive(on: boolean): Promise<void>
+  /** Talk mode was last switched on (the pet / main window takes it over when shown) */
+  talkWanted(): Promise<boolean>
+  /** The user talked over the avatar: drop what she is saying and anything queued */
+  hush(): Promise<void>
+  /**
+   * Speech probability per 32 ms window of 16 kHz 16-bit PCM (Silero VAD in the STT service);
+   * null when the service can't answer (talk mode then falls back to its own detector)
+   */
+  vadProbs(pcm: ArrayBuffer): Promise<number[] | null>
+  /** A spoken line finished playing (or was dropped); the next one may start */
+  speechDone(id: string): Promise<void>
+  /** Talk-mode cue lines */
+  talkCue(key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny'): Promise<void>
+  getLimits(): Promise<Limits>
 
   servicesStatus(): Promise<ServiceState[]>
   serviceControl(name: ServiceName, action: 'start' | 'stop' | 'restart'): Promise<void>
@@ -522,6 +643,14 @@ export interface AppApi {
   /** Add (no id) or replace a hook; returns the updated list */
   saveHook(entry: Omit<HookEntry, 'id'>, replaceId?: string): Promise<HookEntry[]>
   deleteHook(id: string): Promise<HookEntry[]>
+
+  /** Rewind the work session to just before a user message (dryRun: only report file changes) */
+  rewind(req: RewindRequest): Promise<RewindResult>
+
+  /** Pet mode: a small transparent window with just the avatar */
+  togglePet(open?: boolean): Promise<boolean>
+  petOpen(): Promise<boolean>
+  onPetChanged(cb: (open: boolean) => void): () => void
 
   memoryGet(): Promise<MemoryState>
   memorySaveFacts(facts: string[]): Promise<MemoryState>

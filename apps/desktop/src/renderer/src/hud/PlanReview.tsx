@@ -16,6 +16,11 @@ export function PlanReview(): React.JSX.Element | null {
 
 function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
   const [notes, setNotes] = useState('')
+  const otherTab = useStore((s) =>
+    req.tab && (req.tab !== s.activeTab || s.view === 'chat')
+      ? s.tabs.find((t) => t.id === req.tab)
+      : undefined
+  )
   const plan = typeof req.input.plan === 'string' ? req.input.plan : ''
 
   const approve = (mode: PermissionMode): void => {
@@ -51,7 +56,9 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
       <div className="plan-review">
         <header className="settings-head">
           <div>
-            <div className="label settings-eyebrow">Plan review</div>
+            <div className="label settings-eyebrow">
+              Plan review{otherTab ? ` · Project ${otherTab.name}` : ''}
+            </div>
             <h1 className="settings-title">Review the plan</h1>
           </div>
           {typeof req.input.planFilePath === 'string' && (
@@ -85,6 +92,13 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
               title="Approve; confirm every change afterwards"
             >
               Approve · Ask
+            </button>
+            <button
+              className="btn"
+              onClick={() => approve('auto')}
+              title="Approve; then a classifier approves or denies each step, asking only when unsure"
+            >
+              Approve · Auto
             </button>
             <button
               className="btn btn-primary"

@@ -111,9 +111,17 @@ function ServiceLights(): React.JSX.Element | null {
   )
 }
 
+const TALK_TEXT = {
+  off: '',
+  listening: 'Listening',
+  capturing: 'Hearing you',
+  transcribing: 'Thinking'
+}
+
 export function StatusReadout(): React.JSX.Element {
   const status = useStore(avatarStatus)
   const tts = useStore((s) => s.tts)
+  const talk = useStore((s) => s.talk)
   // Re-evaluate once the error flash window passes.
   const errorFlashUntil = useStore((s) => s.errorFlashUntil)
   const [, tick] = useState(0)
@@ -131,7 +139,11 @@ export function StatusReadout(): React.JSX.Element {
         <span className="label">
           {tts && !tts.ok ? 'Voice offline · subtitles only' : 'Status'}
         </span>
-        <span className="status-state">{STATUS_TEXT[status]}</span>
+        <span className="status-state">
+          {talk !== 'off' && status === 'listening'
+            ? `Talk · ${TALK_TEXT[talk]}`
+            : STATUS_TEXT[status]}
+        </span>
       </div>
       <ServiceLights />
     </div>

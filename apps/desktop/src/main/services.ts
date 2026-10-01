@@ -50,7 +50,7 @@ interface Proc {
 }
 
 /**
- * Starts and stops the local voice services (GPT-SoVITS TTS, faster-whisper STT) from their
+ * Starts and stops the local voice services (GPT-SoVITS TTS; STT = faster-whisper dictation plus phoneme lip sync) from their
  * start scripts. Only processes this app started are ever stopped.
  */
 export class ServiceManager {
@@ -92,7 +92,9 @@ export class ServiceManager {
 
   /** Check every service once (at startup) and start the ones set to auto-start. */
   async init(): Promise<void> {
-    const auto = this.settings().services.autoStart
+    const auto = { ...this.settings().services.autoStart }
+    // Phoneme lip sync runs in the speech (STT) service.
+    if (this.settings().voice.lipSync === 'phonemes') auto.stt = true
     await Promise.all(
       (['tts', 'stt'] as const).map(async (name) => {
         if (auto[name]) await this.start(name)
