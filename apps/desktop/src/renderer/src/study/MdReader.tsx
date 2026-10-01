@@ -1,0 +1,178 @@
+import { memo, useEffect, useRef } from 'react'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
+import type { StudyHighlight } from '../../../shared/types'
+import type { OutlineItem, ReaderHandle } from './reader'
+import { chunk, findRange, paint, type ReadChunk } from './text'
+
+/** Blocks that are read aloud one after another */
+const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,figcaption'
+
+const Body = memo(function Body({ text, session }: { text: string; session: string }) {
+  // Relative links and images resolve next to the document (served read-only by main).
+  const urlTransform = (url: string): string =>
+    /^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(url)
+      ? defaultUrlTransform(url)
+      : `studydoc://${session}/${url.replace(/^\.\//, '')}`
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeKatex]}
+      urlTransform={urlTransform}
+    >
+      {text}
+    </ReactMarkdown>
+  )
+})
+
+/**
+ * Markdown notes and slides as a page: GitHub-flavoured Markdown with KaTeX math. Highlights
+ * and the sentence being read are drawn with CSS highlights (no change to the rendered text).
+ */
+export function MdReader({
+  text,
+  session,
+  startScroll,
+  highlights,
+  onReady,
+  onPos,
+  onHighlightClick
+}: {
+  text: string
+  /** The study session (for the document-relative image URLs) */
+  session: string
+  startScroll?: number
+  highlights: StudyHighlight[]
+  onReady: (h: ReaderHandle) => void
+  onPos: (page: number, pages: number) => void
+  onHighlightClick: (id: string, at: { x: number; y: number }) => void
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const ranges = useRef<{ id: string; range: Range }[]>([])
+  const cb = useRef({ onReady, onPos, onHighlightClick })
+  useEffect(() => {
+    cb.current = { onReady, onPos, onHighlightClick }
+  })
+
+  // Stored highlights → ranges in the rendered text.
+  useEffect(() => {
+    const root = body.current
+    if (!root) return
+    ranges.current = highlights
+      .map((h) => ({ id: h.id, range: findRange(root, h.text)?.range }))
+      .filter((x): x is { id: string; range: Range } => !!x.range)
+    paint(
+      'study-hl',
+      ranges.current.map((r) => r.range)
+    )
+  }, [highlights, text])
+
+  useEffect(() => {
+    const container = box.current!
+    const root = body.current!
+    let find = { query: '', hits: [] as Range[], i: -1 }
+    let readFrom = 0
+
+    const handle: ReaderHandle = {
+      page: () => 1,
+      pages: () => 1,
+      goTo: () => {},
+      zoom: () => {},
+      find: (query, again) => {
+        const q = query.trim()
+        if (!again || q !== find.query) {
+          const hits: Range[] = []
+          let from = 0
+          for (
+            let f = findRange(root, q, from);
+            f && hits.length < 500;
+            f = findRange(root, q, from)
+          ) {
+            hits.push(f.range)
+            from = f.end
+          }
+          find = { query: q, hits, i: -1 }
+          paint('study-find', hits)
+        }
+        if (!find.hits.length) return
+        find.i = (find.i + 1) % find.hits.length
+        const r = find.hits[find.i].getBoundingClientRect()
+        const cr = container.getBoundingClientRect()
+        container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
+      },
+      readFrom: async () => {
+        // From the first block still on screen to the end.
+        const top = container.getBoundingClientRect().top
+        const blocks = [...root.querySelectorAll<HTMLElement>(BLOCKS)].filter(
+          (el) => !el.querySelector(BLOCKS) && el.getBoundingClientRect().bottom > top + 8
+        )
+        readFrom = 0
+        const out: ReadChunk[] = []
+        for (const el of blocks) out.push(...chunk(el.textContent ?? '', 0))
+        return out
+      },
+      showReading: (c) => {
+        if (!c) {
+          paint('study-reading', [])
+          return
+        }
+        const f = findRange(root, c.text, readFrom) ?? findRange(root, c.text)
+        paint('study-reading', f ? [f.range] : [])
+        if (!f) return
+        readFrom = f.end
+        const r = f.range.getBoundingClientRect()
+        const cr = container.getBoundingClientRect()
+        if (r.top < cr.top + 40 || r.bottom > cr.bottom - 60)
+          container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
+      },
+      outline: async () =>
+        [...root.querySelectorAll<HTMLElement>('h1,h2,h3')].map((h): OutlineItem => ({
+          title: h.textContent ?? '',
+          depth: Number(h.tagName[1]) - 1,
+          go: () => h.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        })),
+      scrollFraction: () =>
+        container.scrollTop / Math.max(1, container.scrollHeight - container.clientHeight),
+      scrollTo: (f) => {
+        container.scrollTop = f * (container.scrollHeight - container.clientHeight)
+      }
+    }
+    // Let the math and images lay out before restoring the position.
+    requestAnimationFrame(() => {
+      if (startScroll) handle.scrollTo(startScroll)
+      cb.current.onReady(handle)
+      cb.current.onPos(1, 1)
+    })
+
+    // A click on highlighted text opens its note.
+    const onClick = (e: MouseEvent): void => {
+      if (window.getSelection()?.toString()) return
+      const at = document.caretRangeFromPoint(e.clientX, e.clientY)
+      if (!at) return
+      const hit = ranges.current.find((r) =>
+        r.range.isPointInRange(at.startContainer, at.startOffset)
+      )
+      if (hit) cb.current.onHighlightClick(hit.id, { x: e.clientX, y: e.clientY })
+    }
+    root.addEventListener('click', onClick)
+    return () => {
+      root.removeEventListener('click', onClick)
+      paint('study-reading', [])
+      paint('study-find', [])
+      paint('study-hl', [])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <div className="md-box" ref={box}>
+      <article className="md-page" ref={body}>
+        <Body text={text} session={session} />
+      </article>
+    </div>
+  )
+}

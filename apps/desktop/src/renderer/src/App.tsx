@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Stage } from './stage/Stage'
+import { PanelResizer } from './hud/PanelResizer'
 import { Meters, Objective, StatusReadout, Subtitle, Toasts } from './hud/StageHud'
 import { NavBar } from './hud/NavBar'
 import { GitPanel } from './hud/GitPanel'
@@ -13,10 +14,14 @@ import { PlanReview } from './hud/PlanReview'
 import { RewindDialog } from './hud/RewindDialog'
 import { SettingsPanel } from './hud/SettingsPanel'
 import { SessionsPanel } from './hud/SessionsPanel'
-import { switchTab, switchView, useStore } from './store/store'
+import { activePage, switchTab, useStore } from './store/store'
 import { TabStrip } from './hud/TabStrip'
 import { TalkIndicator } from './hud/TalkIndicator'
-import { closeTab, newTab } from './hud/tabs'
+import { closeTab } from './hud/tabs'
+import { NewPageDialog, NoPage } from './hud/NewPageDialog'
+import { StudyReader } from './study/StudyReader'
+import { TimerPanel } from './hud/TimerPanel'
+import { AlarmCard } from './hud/AlarmCard'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
@@ -43,21 +48,18 @@ function App(): React.JSX.Element {
       } else if (e.key.toLowerCase() === 'e' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         st.setExtensionsOpen(!st.extensionsOpen)
-      } else if (e.key.toLowerCase() === 'j' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault()
-        switchView(st.view === 'work' ? 'chat' : 'work')
       } else if (e.key.toLowerCase() === 'u' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         st.setUsageOpen(!st.usageOpen)
       } else if (e.key.toLowerCase() === 'm' && e.ctrlKey && e.shiftKey) {
         e.preventDefault()
-        toggleTalk(() => useStore.getState().view)
+        toggleTalk()
       } else if (e.key.toLowerCase() === 'w' && e.ctrlKey && !e.shiftKey) {
         e.preventDefault()
         void closeTab(st.activeTab)
       } else if (e.key.toLowerCase() === 't' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
-        void newTab(true)
+        st.setNewPageOpen(true)
       } else if (e.key === 'Tab' && e.ctrlKey && st.tabs.length > 1) {
         e.preventDefault()
         const i = st.tabs.findIndex((t) => t.id === st.activeTab)
@@ -78,10 +80,11 @@ function App(): React.JSX.Element {
         !st.gitOpen &&
         !st.extensionsOpen &&
         !st.usageOpen &&
+        !st.newPageOpen &&
         !st.rewindItem
       ) {
         e.preventDefault()
-        void window.api.interrupt(st.view)
+        void window.api.interrupt()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -91,7 +94,7 @@ function App(): React.JSX.Element {
       if (open) stopTalk({ report: false })
       else
         void window.api.talkWanted().then((on) => {
-          if (on) void startTalk(() => useStore.getState().view)
+          if (on) void startTalk()
         })
     })
     return () => {
@@ -104,11 +107,16 @@ function App(): React.JSX.Element {
   useEffect(() => {
     window.api.getCharacter().then((c) => setName(c.name))
   }, [characterRev])
+  const mode = useStore((s) => activePage(s)?.mode ?? 'work')
+  const studyView = useStore((s) => s.studyView)
+  const hasPage = useStore((s) => s.tabs.length > 0)
+  const pip = useStore((s) => s.studyPip)
 
   return (
-    <div className="app">
+    <div className="app" data-mode={mode} data-study-view={studyView} data-pip={pip ? '1' : '0'}>
       <section className="stage" aria-label="Avatar">
         <Stage key={characterRev} />
+        <StudyReader />
         <NavBar />
         <div className="stage-right">
           <Objective />
@@ -122,10 +130,17 @@ function App(): React.JSX.Element {
         </div>
       </section>
       <section className="panel" aria-label="Log">
+        <PanelResizer />
         <TabStrip />
-        <SessionBar />
-        <LogPanel />
-        <InputBar />
+        {hasPage ? (
+          <>
+            <SessionBar />
+            <LogPanel />
+            <InputBar />
+          </>
+        ) : (
+          <NoPage />
+        )}
       </section>
       <PermissionDial />
       <PlanReview />
@@ -135,6 +150,9 @@ function App(): React.JSX.Element {
       <ExtensionsPanel />
       <UsagePanel />
       <RewindDialog />
+      <NewPageDialog />
+      <TimerPanel />
+      <AlarmCard />
     </div>
   )
 }

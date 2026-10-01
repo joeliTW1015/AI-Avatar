@@ -1,5 +1,5 @@
 import type { CommandInfo } from '../../../shared/types'
-import { logOf, useStore } from '../store/store'
+import { activePage, logOf, useStore } from '../store/store'
 
 /** Commands matching the text after "/", pinned first, then prefix matches. */
 export function filterCommands(
@@ -41,8 +41,8 @@ export function runLocalCommand(text: string): boolean {
   } else if (name === 'rewind') {
     const items = logOf(st, st.activeTab).items
     const last = items.findLast((i) => i.kind === 'user' && !!i.uuid)
-    if (st.view !== 'work') {
-      st.pushToast({ label: 'REWIND', detail: 'Only project work can be rewound', tone: 'warn' })
+    if (activePage(st)?.mode !== 'work') {
+      st.pushToast({ label: 'REWIND', detail: 'Only work pages can be rewound', tone: 'warn' })
     } else if (st.busy) {
       st.pushToast({ label: 'REWIND', detail: 'Wait for this turn to finish', tone: 'warn' })
     } else if (!last) {

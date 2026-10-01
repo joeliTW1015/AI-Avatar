@@ -1,4 +1,4 @@
-import { restartSession, sessionBusy, useStore } from '../store/store'
+import { activePage, useStore } from '../store/store'
 
 const shortPath = (p: string): string => {
   const parts = p.split(/[\\/]/).filter(Boolean)
@@ -7,32 +7,28 @@ const shortPath = (p: string): string => {
 
 /** Stage top-left: where you are (project) and where you can go (sessions, git, extensions, settings). */
 export function NavBar(): React.JSX.Element {
-  const cwd = useStore((s) => s.cwd)
-  const busy = useStore((s) => sessionBusy(s, 'work'))
+  const page = useStore(activePage)
+  const where = page?.doc ?? page?.cwd ?? ''
   const st = useStore.getState
-
-  const pickProject = async (): Promise<void> => {
-    const dir = await window.api.pickDirectory()
-    if (dir) await restartSession(dir)
-  }
 
   return (
     <nav className="navbar" aria-label="Navigation">
       <button
         className="nav-primary"
         onClick={() => st().setSessionsOpen(true)}
-        title="Sessions and projects (Ctrl+O)"
+        title="Sessions: open, rename or delete (Ctrl+O)"
       >
         Sessions
       </button>
       <button
         className="nav-project"
-        onClick={pickProject}
-        disabled={busy}
-        title={`${cwd}\nClick to switch project folder (starts a new session)`}
+        onClick={() => st().setNewPageOpen(true)}
+        title={`${where}\nOpen another session or create one (Ctrl+T)`}
       >
-        <span className="label">Project</span>
-        <span className="nav-path">{cwd ? shortPath(cwd) : 'none'}</span>
+        <span className="label">
+          {page?.mode === 'study' ? 'Document' : page?.mode === 'chat' ? 'Chat' : 'Project'}
+        </span>
+        <span className="nav-path">{where ? shortPath(where) : 'none'}</span>
       </button>
       <span className="nav-sep" aria-hidden="true" />
       <button className="nav-link" onClick={() => st().setGitOpen(true)} title="Git（Ctrl+G）">
@@ -51,6 +47,13 @@ export function NavBar(): React.JSX.Element {
         title="Usage history (Ctrl+U)"
       >
         Usage
+      </button>
+      <button
+        className="nav-link"
+        onClick={() => st().setTimersOpen(!st().timersOpen)}
+        title="Reminders: ring in N minutes or at a time of day"
+      >
+        Timers
       </button>
       <button
         className="nav-link"

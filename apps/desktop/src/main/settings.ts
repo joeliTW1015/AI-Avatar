@@ -64,7 +64,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     stageLook: 'menu',
     notifications: { permission: true, done: true },
     pet: { width: 320, height: 460 },
-    sfx: { enabled: true, volume: 0.6 }
+    sfx: { enabled: true, volume: 0.6 },
+    alarm: { volume: 0.85 }
   },
   memory: {
     enabled: true

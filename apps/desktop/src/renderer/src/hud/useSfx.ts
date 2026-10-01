@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '../store/store'
-import { configureSfx, play, type Sfx } from './sfx'
+import { configureAlarm, configureSfx, play, type Sfx } from './sfx'
 
 const OVERLAYS = ['settingsOpen', 'sessionsOpen', 'gitOpen', 'extensionsOpen', 'usageOpen'] as const
 /** Things that tick when the pointer passes over them, like the game's menu items */
@@ -18,9 +18,13 @@ function toastSound(label: string, tone: string): Sfx {
 /** Interface sounds for a window: store changes and pointer/clicks on controls. */
 export function useSfx(): void {
   const cfg = useStore((s) => s.settings?.ui.sfx)
+  const alarm = useStore((s) => s.settings?.ui.alarm)
   useEffect(() => {
     if (cfg) configureSfx(cfg)
   }, [cfg])
+  useEffect(() => {
+    if (alarm) configureAlarm(alarm)
+  }, [alarm])
 
   useEffect(() => {
     const offStore = useStore.subscribe((s, prev) => {

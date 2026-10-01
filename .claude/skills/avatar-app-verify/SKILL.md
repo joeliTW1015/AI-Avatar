@@ -80,3 +80,11 @@ Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-f
   has the app open (`pgrep -f "electron-vite dev"`), those servers belong to it. Only kill servers you
   started by hand, by PID. Same for `~/.config/ai-avatar/*`: don't delete it while the user's app runs.
 - Each launch spawns a Claude Code session in `AVATAR_CWD`, which appears in the user's session list; prompts cost real usage, so keep test prompts short.
+
+## Study-page tests
+
+- Make a test PDF with Electron's `webContents.printToPDF` (no downloads); create the session with `window.api.createSession({name, mode:'study', doc})`.
+- Programmatic text selection only sticks after `document.activeElement.blur()` (the chat textarea has focus; Chromium then reports an empty document selection). Select a `.textLayer span` / `.md-page p` with a Range, then dispatch `mouseup` on `.reader-doc` to get the selection bar.
+- Drags (Capture, the panel resizer): `mainEval` + `webContents.sendInputEvent` with `modifiers: ['leftButtonDown']` on every `mouseMove`, and keep coordinates inside the window.
+- Save dialogs: stub them in `mainEval` (`dialog.showSaveDialog = async () => ({ canceled: false, filePath })`).
+- Tests create `~/AI_Avatar/<Chat|Study>/…`: delete the test sessions through `window.api.deleteAppSession` (also removes their transcripts), then remove the empty folders.

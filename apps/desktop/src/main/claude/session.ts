@@ -33,8 +33,9 @@ import type {
   TodoItem
 } from '../../shared/types'
 import { listSkills } from '../extensions'
+import { AVATAR_MCP, SCREEN_TOOL, avatarMcpServer } from './screenTool'
 import { buildContent, summarize } from './attachments'
-import { MAX_TOOL_RESULT_CHARS, stringifyToolResult, transcriptToEvents } from './history'
+import { MAX_TOOL_RESULT_CHARS, imagesOf, stringifyToolResult, transcriptToEvents } from './history'
 
 /** Larger files are not loaded for the permission diff. */
 const MAX_DIFF_BYTES = 200_000
@@ -87,7 +88,16 @@ interface PendingPermission {
 
 type Listener = (ev: ClaudeEvent) => void
 
-/** How a session differs from the default project-work session (used for chat mode). */
+/** A session with its own system prompt instead of Claude Code's (chat and study pages). */
+export interface CustomSession {
+  systemPrompt: string
+  /** The tools it may use ([]: none) */
+  tools: string[]
+  /** Extended thinking off (quick spoken replies) */
+  noThinking?: boolean
+}
+
+/** How a session differs from the default project-work session (chat and study pages). */
 export interface SessionProfile {
   /** Replaces claude.appendSystemPrompt; built fresh at every start */
   appendSystemPrompt?: () => string
@@ -98,10 +108,28 @@ export interface SessionProfile {
   model?: () => string
   effort?: () => EffortLevel | ''
   /**
-   * A light session: this whole system prompt instead of Claude Code's, no tools and no user or
-   * project settings (≈7k tokens per turn instead of 20–30k). Null: a full Claude Code session.
+   * Tools that run without asking (chat's web lookups, study's reading). Approved inside
+   * canUseTool rather than through the SDK's allowedTools, which would bypass the callback.
    */
-  light?: () => string | null
+  autoAllow?: string[]
+  /**
+   * A custom session: its own whole system prompt instead of Claude Code's, only the listed tools
+   * and no user or project settings (a few thousand tokens per turn instead of 20–30k). Null: a
+   * full Claude Code session.
+   */
+  custom?: () => CustomSession | null
+}
+
+/** Every stored Claude Code session (any project), newest first */
+export async function listClaudeSessions(): Promise<SessionSummary[]> {
+  const all = await listSessions({ limit: 500 })
+  return all.map((s) => ({
+    id: s.sessionId,
+    title: (s.customTitle || s.summary || s.firstPrompt || '(untitled)').trim(),
+    cwd: s.cwd ?? '',
+    lastModified: s.lastModified,
+    gitBranch: s.gitBranch
+  }))
 }
 
 /**
@@ -173,7 +201,7 @@ export class ClaudeSession {
           .filter((s) => s.enabled)
           .map((s) => s.id)
       : undefined
-    const light = this.profile.light?.() ?? null
+    const custom = this.profile.custom?.() ?? null
     this.q = query({
       prompt: this.input,
       options: {
@@ -185,11 +213,17 @@ export class ClaudeSession {
         includePartialMessages: true,
         permissionMode: this.permissionMode,
         canUseTool: this.canUseTool,
-        settingSources: light !== null ? [] : ['user', 'project', 'local'],
+        // The app's own tools (see_screen); permission is asked for every call.
+        mcpServers: { [AVATAR_MCP]: avatarMcpServer() },
+        settingSources: custom !== null ? [] : ['user', 'project', 'local'],
         model: this.profile.model?.() || claude.model || undefined,
         effort: this.profile.effort?.() || claude.effort || undefined,
-        ...(light !== null
-          ? { systemPrompt: light, tools: [], thinking: { type: 'disabled' as const } }
+        ...(custom !== null
+          ? {
+              systemPrompt: custom.systemPrompt,
+              tools: custom.tools,
+              ...(custom.noThinking ? { thinking: { type: 'disabled' as const } } : {})
+            }
           : {
               skills,
               systemPrompt: {
@@ -256,14 +290,17 @@ export class ClaudeSession {
   async listMcp(): Promise<McpServerInfo[]> {
     if (!this.q) return []
     const list = await this.q.mcpServerStatus()
-    return list.map((m) => ({
-      name: m.name,
-      status: m.status,
-      scope: m.scope,
-      error: m.error,
-      transport: (m.config as { type?: string } | undefined)?.type ?? 'stdio',
-      tools: (m.tools ?? []).map((t) => ({ name: t.name, description: t.description }))
-    }))
+    // The app's own server (screenshots) is not something the user manages.
+    return list
+      .filter((m) => m.name !== AVATAR_MCP)
+      .map((m) => ({
+        name: m.name,
+        status: m.status,
+        scope: m.scope,
+        error: m.error,
+        transport: (m.config as { type?: string } | undefined)?.type ?? 'stdio',
+        tools: (m.tools ?? []).map((t) => ({ name: t.name, description: t.description }))
+      }))
   }
 
   async toggleMcp(name: string, enabled: boolean): Promise<void> {
@@ -377,14 +414,7 @@ export class ClaudeSession {
   }
 
   async listSessions(): Promise<SessionSummary[]> {
-    const all = await listSessions({ limit: 500 })
-    return all.map((s) => ({
-      id: s.sessionId,
-      title: (s.customTitle || s.summary || s.firstPrompt || '(untitled)').trim(),
-      cwd: s.cwd ?? '',
-      lastModified: s.lastModified,
-      gitBranch: s.gitBranch
-    }))
+    return listClaudeSessions()
   }
 
   async renameSession(id: string, title: string, cwd: string): Promise<void> {
@@ -499,6 +529,8 @@ export class ClaudeSession {
   }
 
   private canUseTool: CanUseTool = async (toolName, input, opts) => {
+    if (this.profile.autoAllow?.includes(toolName))
+      return { behavior: 'allow', updatedInput: input }
     const before = await this.writeBefore(toolName, input)
     return new Promise<PermissionResult>((resolve) => {
       const reqId = randomUUID()
@@ -518,7 +550,9 @@ export class ClaudeSession {
         description: opts.description,
         reason: opts.decisionReason,
         defaultToNo: opts.defaultToNo,
-        noAlwaysAllow: opts.suppressAlwaysAllowRule || !opts.suggestions?.length,
+        // Screenshots are asked for every time: no "allow for this session".
+        noAlwaysAllow:
+          toolName === SCREEN_TOOL || opts.suppressAlwaysAllowRule || !opts.suggestions?.length,
         before
       })
     })
@@ -621,6 +655,7 @@ export class ClaudeSession {
             t: 'tool-result',
             toolUseId: block.tool_use_id,
             content: stringifyToolResult(block.content).slice(0, MAX_TOOL_RESULT_CHARS),
+            ...imagesOf(block.content),
             isError: !!block.is_error
           })
         }

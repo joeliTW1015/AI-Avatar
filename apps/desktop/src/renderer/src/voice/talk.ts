@@ -1,4 +1,3 @@
-import type { SessionMode } from '../../../shared/types'
 import { stageRef } from '../stage/stageRef'
 import { anyBusy, logOf, useStore } from '../store/store'
 import { isRisky, matchApproval } from './approval'
@@ -90,7 +89,12 @@ class TalkLoop {
   private carry: Float32Array | null = null
   private lastPlaying = false
 
-  constructor(private target: () => SessionMode) {}
+  /** One-shot listening (an approval in pet mode): utterances only answer the pending request */
+  once = false
+  /** Called after each utterance is handled */
+  onHeard: (() => void) | null = null
+
+  constructor(private target: () => string | undefined) {}
 
   async start(): Promise<void> {
     await this.mic.start()
@@ -250,8 +254,12 @@ class TalkLoop {
       ])
       if (pending.cancelled) return
       if (this.pending === pending) this.pending = null
-      if (text.trim()) handleUtterance(text.trim(), this.target())
-      else st.setTalkNote('unclear', "Didn't catch any words. Say it again?")
+      // Listening for one answer: once the request is gone, nothing goes to the chat.
+      if (this.once && !useStore.getState().permissions.length) this.onHeard?.()
+      else if (text.trim()) {
+        handleUtterance(text.trim(), this.target())
+        this.onHeard?.()
+      } else st.setTalkNote('unclear', "Didn't catch any words. Say it again?")
     } catch (err) {
       if (!pending.cancelled) st.setTalkNote('error', `Transcription failed: ${errText(err)}`)
       if (this.pending === pending) this.pending = null
@@ -263,7 +271,7 @@ class TalkLoop {
 }
 
 /** An utterance either answers the pending permission request or goes to the session. */
-function handleUtterance(text: string, target: SessionMode): void {
+function handleUtterance(text: string, target: string | undefined): void {
   const st = useStore.getState()
   const req = st.permissions[0]
   if (req && st.settings?.voice.talk.voiceApprovals !== false) {
@@ -309,8 +317,8 @@ export function talkOn(): boolean {
   return loop !== null
 }
 
-/** Turn talk mode on; `target` says where speech goes (work or chat). */
-export async function startTalk(target: () => SessionMode): Promise<void> {
+/** Turn talk mode on; `target` says which page speech goes to (default: the active one). */
+export async function startTalk(target: () => string | undefined = () => undefined): Promise<void> {
   if (loop) return
   const st = useStore.getState()
   const l = new TalkLoop(target)
@@ -339,6 +347,37 @@ export async function startTalk(target: () => SessionMode): Promise<void> {
   }, 2000)
 }
 
+/**
+ * Listen for one spoken answer to the pending permission request (pet mode, talk mode off):
+ * stops after the request is answered or `ms` without one. Talk mode itself stays off.
+ */
+export async function listenOnce(ms = 10_000): Promise<void> {
+  if (loop) return
+  const before = useStore.getState().permissions.length
+  if (!before) return
+  const l = new TalkLoop(() => undefined)
+  l.once = true
+  loop = l
+  const end = (): void => {
+    clearTimeout(timer)
+    unsub()
+    if (loop === l) stopTalk({ report: false })
+  }
+  const timer = setTimeout(end, ms)
+  // Answered by voice or by a click: stop listening either way.
+  const unsub = useStore.subscribe((st) => {
+    if (st.permissions.length < before) end()
+  })
+  try {
+    await l.start()
+  } catch {
+    end()
+    loop = null
+    return
+  }
+  useStore.getState().setTalk('listening')
+}
+
 /** Turn talk mode off. `report: false` keeps main's "talk wanted" (handing over to the other window). */
 export function stopTalk(opts: { report?: boolean } = {}): void {
   loop?.stop()
@@ -352,7 +391,7 @@ export function talkSendNow(): void {
   loop?.sendNow()
 }
 
-export function toggleTalk(target: () => SessionMode): void {
+export function toggleTalk(target: () => string | undefined = () => undefined): void {
   if (loop) stopTalk()
   else void startTalk(target)
 }

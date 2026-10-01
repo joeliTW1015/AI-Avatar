@@ -8,15 +8,17 @@ import type {
   SpokenLine,
   VoiceCandidate
 } from '../../../shared/types'
-import { restartSession, useStore } from '../store/store'
+import { useStore } from '../store/store'
+import { play, previewAlarm } from './sfx'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
 
-type Tab = 'character' | 'voice' | 'narrator' | 'claude'
+type Tab = 'character' | 'voice' | 'sound' | 'narrator' | 'claude'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'character', label: 'Character', hint: '角色、個性、聲線' },
   { id: 'voice', label: 'Voice', hint: '語音與字幕' },
+  { id: 'sound', label: 'Sound', hint: '語音、音效、提醒鈴聲的音量' },
   { id: 'narrator', label: 'Narrator', hint: '旁白與 prompt' },
   { id: 'claude', label: 'Claude Code', hint: '模型與附加 prompt' }
 ]
@@ -209,6 +211,7 @@ function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Elemen
         <div className="settings-body">
           {tab === 'character' && <CharacterTab settings={draft} set={set} />}
           {tab === 'voice' && <VoiceTab settings={draft} set={set} />}
+          {tab === 'sound' && <SoundTab settings={draft} set={set} />}
           {tab === 'narrator' && <NarratorTab settings={draft} set={set} />}
           {tab === 'claude' && <ClaudeTab settings={draft} set={set} />}
         </div>
@@ -430,6 +433,80 @@ function LinesEditor(props: {
 
 /* ---------- voice ---------- */
 
+/** Every volume in one place: her voice, the interface sounds and the reminder alarm. */
+function SoundTab({ settings, set }: TabProps): React.JSX.Element {
+  const v = settings.voice
+  const sfx = settings.ui.sfx
+  const alarm = settings.ui.alarm
+  const pct = (x: number): string => `${Math.round(x * 100)}%`
+  return (
+    <div className="settings-section">
+      <h2 className="settings-h2">Chloe</h2>
+      <div className="settings-grid sound-row">
+        <Field label={`語音音量 ${pct(v.volume)}`} hint="她說話、旁白、朗讀">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={v.volume}
+            onChange={(e) => set('voice', { volume: Number(e.target.value) })}
+          />
+        </Field>
+        <button className="btn sound-test" onClick={() => void window.api.previewVoice()}>
+          試聽
+        </button>
+      </div>
+
+      <h2 className="settings-h2">Interface sounds</h2>
+      <div className="settings-grid sound-row">
+        <Field
+          label={`介面音效音量 ${pct(sfx.volume)}`}
+          hint="游標經過、點擊、面板開關、完成、警示"
+        >
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={sfx.volume}
+            disabled={!sfx.enabled}
+            onChange={(e) => set('ui', { sfx: { ...sfx, volume: +e.target.value } })}
+          />
+        </Field>
+        <button className="btn sound-test" disabled={!sfx.enabled} onClick={() => play('complete')}>
+          試聽
+        </button>
+      </div>
+      <Toggle
+        checked={sfx.enabled}
+        onChange={(enabled) => set('ui', { sfx: { ...sfx, enabled } })}
+        label="播放介面音效（仿遊戲選單）"
+      />
+
+      <h2 className="settings-h2">Reminder alarm</h2>
+      <div className="settings-grid sound-row">
+        <Field
+          label={`提醒鈴聲音量 ${pct(alarm.volume)}`}
+          hint="獨立於介面音效；關掉介面音效時鈴聲照樣會響"
+        >
+          <input
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={alarm.volume}
+            onChange={(e) => set('ui', { alarm: { volume: +e.target.value } })}
+          />
+        </Field>
+        <button className="btn sound-test" onClick={previewAlarm}>
+          試聽
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
   const v = settings.voice
   const tts = useStore((s) => s.tts)
@@ -480,16 +557,6 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
             onChange={(e) => set('voice', { speedFactor: Number(e.target.value) })}
           />
         </Field>
-        <Field label={`音量 ${Math.round(v.volume * 100)}%`}>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={v.volume}
-            onChange={(e) => set('voice', { volume: Number(e.target.value) })}
-          />
-        </Field>
       </div>
       <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
         <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
@@ -538,25 +605,6 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         checked={settings.ui.followCursor}
         onChange={(followCursor) => set('ui', { followCursor })}
         label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"
-      />
-
-      <h2 className="settings-h2">Sound effects</h2>
-      <div className="settings-grid">
-        <Field label={`介面音效音量 ${Math.round(settings.ui.sfx.volume * 100)}%`}>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={settings.ui.sfx.volume}
-            onChange={(e) => set('ui', { sfx: { ...settings.ui.sfx, volume: +e.target.value } })}
-          />
-        </Field>
-      </div>
-      <Toggle
-        checked={settings.ui.sfx.enabled}
-        onChange={(enabled) => set('ui', { sfx: { ...settings.ui.sfx, enabled } })}
-        label="介面音效（仿遊戲選單：游標經過、點擊、面板開關、目標更新、完成、警示）"
       />
 
       <h2 className="settings-h2">Pet mode</h2>
@@ -808,7 +856,6 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
 
 function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
   const c = settings.claude
-  const cwd = useStore((s) => s.cwd)
   const busy = useStore((s) => s.busy)
   const [restarted, setRestarted] = useState(false)
   return (
@@ -923,13 +970,13 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
           onClick={async () => {
             // Let the debounced save land first so the new session reads it.
             await new Promise((r) => setTimeout(r, 450))
-            await restartSession(cwd)
+            await window.api.applyExtensions()
             setRestarted(true)
           }}
         >
-          開始新對話
+          套用到目前頁面
         </button>
-        {restarted && <span className="field-hint">已用新設定開始新對話</span>}
+        {restarted && <span className="field-hint">已用新設定重新啟動目前頁面（對話保留）</span>}
       </div>
     </div>
   )

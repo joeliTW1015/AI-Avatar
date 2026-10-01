@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { avatarStatus, sessionBusy, useStore } from '../store/store'
+import { activePage, avatarStatus, useStore } from '../store/store'
 import { Viewer } from './viewer'
 import { stageRef } from './stageRef'
 
@@ -46,10 +46,16 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
     }
   }, [pet])
 
+  // Study pages shrink her into a corner portrait beside the reader.
+  const pip = useStore((s) => !pet && activePage(s)?.mode === 'study' && s.studyView !== 'chat')
+  useEffect(() => {
+    viewerRef.current?.setPip(pip)
+  }, [pip, progress])
+
   const speech = useStore((s) => s.speech)
   const emotion = useStore((s) => s.emotion)
   // Project work pulls her gaze to the log; while chatting she stays with the user.
-  const busy = useStore((s) => sessionBusy(s, 'work'))
+  const busy = useStore((s) => s.busy && activePage(s)?.mode !== 'chat')
   const status = useStore(avatarStatus)
   const setSpeaking = useStore((s) => s.setSpeaking)
   const volume = useStore((s) => s.settings?.voice.volume ?? 1)

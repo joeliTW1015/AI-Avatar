@@ -153,6 +153,8 @@ export class Viewer {
 
     this.resizeObs = new ResizeObserver(() => this.resize())
     this.resizeObs.observe(canvas.parentElement!)
+    // The canvas itself shrinks into a corner box on study pages.
+    this.resizeObs.observe(canvas)
     window.addEventListener('pointermove', this.onPointer)
     this.resize()
     this.loop()
@@ -441,15 +443,16 @@ export class Viewer {
    * fits whatever the stage aspect is (tall tiled windows included).
    */
   private frame = (): void => {
-    const menu = this.look === 'menu' || this.pet
+    const close = this.pet || this.pip
+    const menu = this.look === 'menu' || close
     // Menu: the game's shoulders-up portrait, pulled back so the whole face and head fit. Studio: head to waist.
     // Pet: a little wider than the menu so the whole head and shoulders fit the small window.
-    const FRAME_H = this.pet ? PET_FRAME.h : menu ? 0.38 : 1.0
-    const FRAME_W = this.pet ? PET_FRAME.w : menu ? 0.26 : 0.66
+    const FRAME_H = close ? PET_FRAME.h : menu ? 0.38 : 1.0
+    const FRAME_W = close ? PET_FRAME.w : menu ? 0.26 : 0.66
     const t = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     const dist = Math.max(FRAME_H / 2 / t, FRAME_W / 2 / (t * this.camera.aspect))
     const { x, y, z } = this.head
-    if (this.pet) {
+    if (close) {
       // Head and shoulders, aimed low enough that the subtitle and input sit on her chest.
       this.camera.position.set(x, y - PET_FRAME.drop + 0.03, z + dist)
       this.controls.target.set(x, y - PET_FRAME.drop, z)
@@ -465,10 +468,19 @@ export class Viewer {
     this.controls.update()
   }
 
+  /** Study pages: a small corner portrait (head and shoulders) beside the reader. */
+  private pip = false
+  setPip(on: boolean): void {
+    if (on === this.pip) return
+    this.pip = on
+    this.resize()
+    this.frame()
+  }
+
   private resize(): void {
-    const el = this.canvas.parentElement!
-    const w = el.clientWidth
-    const h = el.clientHeight
+    // The canvas's own box (it fills the stage, or a corner box on study pages).
+    const w = this.canvas.clientWidth || this.canvas.parentElement!.clientWidth
+    const h = this.canvas.clientHeight || this.canvas.parentElement!.clientHeight
     this.renderer.setSize(w, h, false)
     this.menu.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)

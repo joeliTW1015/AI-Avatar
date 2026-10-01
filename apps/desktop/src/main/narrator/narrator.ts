@@ -5,10 +5,12 @@ import type {
   AvatarMotion,
   ClaudeEvent,
   Emotion,
+  Lang,
   SessionMode,
   SpokenLine
 } from '../../shared/types'
 import { parseChatReply } from '../../shared/chatReply'
+import { asksForTools } from '../chat'
 import { spokenDuration } from '../../shared/format'
 import { pickLine, type Character } from '../character'
 import type { ChloeMemory } from '../memory'
@@ -75,18 +77,20 @@ const FALLBACK = {
   }
 }
 
-/** Which work tab an event came from (the narrator's view of it) */
+/** Which page an event came from (the narrator's view of it) */
 export interface WorkTabRef {
   id: string
-  /** Project folder name */
+  /** The session's name */
   name: string
+  /** Work: comment on finished turns. Chat: speak the replies. Study: comment on explanations. */
+  mode: SessionMode
   /** The tab the user is looking at */
   active: boolean
   /** More than one tab is open (then reports name the project) */
   many: boolean
 }
 
-const SINGLE_TAB: WorkTabRef = { id: 'work', name: '', active: true, many: false }
+const SINGLE_TAB: WorkTabRef = { id: 'work', name: '', mode: 'work', active: true, many: false }
 
 interface TurnStats {
   startedAt: number
@@ -112,6 +116,8 @@ export class Narrator {
   private hushGen = 0
   /** Talk mode is on: permission requests are read out so they can be answered by voice */
   talkActive = false
+  /** Pet mode: requests are read out too (the pet listens for the answer) */
+  petOpen = false
   /** Work tabs with a turn running */
   private busyTabs = new Set<string>()
   /** Last thing the user did (prompt, answer, approval); idle remarks count from here. */
@@ -123,7 +129,6 @@ export class Narrator {
   private recentIdle: string[] = []
   private lastRequest = ''
   private idleTimer: ReturnType<typeof setInterval>
-  private chatBusy = false
   /** Chat lines are spoken in order; each waits for the previous one to finish playing. */
   private chatChain: Promise<void> = Promise.resolve()
   /** When the line being played ends (estimated from its audio length). */
@@ -185,14 +190,7 @@ export class Narrator {
 
   private async checkIdle(): Promise<void> {
     const n = this.settings().narrator
-    if (
-      !n.enabled ||
-      !n.speakOn.idle ||
-      this.busyTabs.size > 0 ||
-      this.chatBusy ||
-      !this.isFocused()
-    )
-      return
+    if (!n.enabled || !n.speakOn.idle || this.busyTabs.size > 0 || !this.isFocused()) return
     const now = Date.now()
     const wait = n.idleMinutes * 60_000 * 2 ** this.idleRemarks
     if (now - this.lastActivity < wait || now - this.lastSpokeAt < MIN_REMARK_GAP_MS) return
@@ -228,7 +226,10 @@ export class Narrator {
     event: string,
     fallbackKey: string,
     emotion: Emotion,
-    forceEmotion = false
+    forceEmotion = false,
+    mode: SessionMode = 'work',
+    /** Speak at most this many of the model's sentences */
+    maxSegments = Infinity
   ): Promise<string | null> {
     const line = await this.ask(event)
     if (!line) {
@@ -236,8 +237,10 @@ export class Narrator {
       return null
     }
     // A forced emotion (the welcome smile) applies to the opening sentence only.
-    const segs = line.segments.map((sg, i) => (forceEmotion && i === 0 ? { ...sg, emotion } : sg))
-    await this.saySegments(segs, 'none')
+    const segs = line.segments
+      .slice(0, maxSegments)
+      .map((sg, i) => (forceEmotion && i === 0 ? { ...sg, emotion } : sg))
+    await this.saySegments(segs, 'none', mode)
     return segs.map((sg) => sg.speech).join(' ')
   }
 
@@ -265,6 +268,7 @@ export class Narrator {
    * tab's finished turn is reported, naming the project when several tabs are open.
    */
   handle(ev: ClaudeEvent, tab: WorkTabRef = SINGLE_TAB): void {
+    if (tab.mode === 'chat') return this.handleChat(ev, tab)
     const n = this.settings().narrator
     const turn = this.turns.get(tab.id)
     switch (ev.t) {
@@ -278,7 +282,7 @@ export class Narrator {
 
       case 'user':
         this.touch()
-        this.memory?.add('user', 'work', tab.many ? `[${tab.name}] ${ev.text}` : ev.text)
+        this.memory?.add('user', tab.mode, tab.many ? `[${tab.name}] ${ev.text}` : ev.text)
         this.lastRequest = ev.text
         this.turns.set(tab.id, {
           startedAt: Date.now(),
@@ -319,7 +323,7 @@ export class Narrator {
         break
 
       case 'permission-request':
-        if (this.talkActive) {
+        if (this.talkActive || this.petOpen) {
           // Hands-free: say what it is, so it can be answered by voice.
           void this.say(
             requestLine(ev, tab.many && !tab.active ? tab.name : ''),
@@ -363,7 +367,9 @@ export class Narrator {
     const tools = [...t.tools].map(([name, n]) => `${name}×${n}`).join(', ') || 'none'
     const finalText = (ev.text || t.lastText).slice(-MAX_EXCERPT)
     const event = [
-      "[Work report] Claude Code just finished a turn. You are not the one doing the work and don't need to do anything; say something to the user in character.",
+      tab.mode === 'study'
+        ? `[Study] The user is studying "${tab.name}" and Claude just answered them in the chat (they can read it on screen). You are not the tutor and don't repeat the explanation; say one short line in character: the key idea in a few plain words, a little encouragement, or a question that checks they got it.`
+        : "[Work report] Claude Code just finished a turn. You are not the one doing the work and don't need to do anything; say something to the user in character.",
       ...(tab.many ? [`Project: ${tab.name}`] : []),
       // Finished while the user looks at another tab: lead with the project's name.
       ...(tab.many && !tab.active
@@ -393,14 +399,18 @@ export class Narrator {
   }
 
   /**
-   * Chat mode: the reply itself is what she says. Every finished text block is spoken in order
-   * (a short "let me check" before a tool, then the answer); no canned lines or summaries.
+   * Chat pages: the reply itself is what she says. Every finished text block is spoken in order
+   * (a short "let me check" before a tool, then the answer); no canned lines or summaries. A chat
+   * on a page the user isn't looking at stays silent (its reply is still remembered).
    */
-  handleChat(ev: ClaudeEvent): void {
+  private handleChat(ev: ClaudeEvent, tab: WorkTabRef): void {
     switch (ev.t) {
       case 'busy':
-        this.chatBusy = ev.busy
-        if (!ev.busy) this.touch()
+        if (ev.busy) this.busyTabs.add(tab.id)
+        else {
+          this.busyTabs.delete(tab.id)
+          this.touch()
+        }
         break
       case 'user':
         this.touch()
@@ -408,6 +418,15 @@ export class Narrator {
         this.emit({ t: 'emotion', emotion: 'thinking' })
         break
       case 'text': {
+        // The light chat asking for its tools is a signal to the app, not something to say.
+        if (asksForTools(ev.text)) break
+        if (!tab.active) {
+          const said = parseChatReply(ev.text)
+            .map((sg) => sg.speech)
+            .join(' ')
+          if (said.trim()) this.memory?.add('chloe', 'chat', said)
+          break
+        }
         // Each tagged sentence is spoken on its own, with its own emotion.
         const lang = this.settings().voice.speechLang
         let budget = MAX_CHAT_SPEECH
@@ -425,7 +444,7 @@ export class Narrator {
         break
       }
       case 'permission-request':
-        if (this.talkActive)
+        if (this.talkActive || this.petOpen)
           void this.say(requestLine(ev, ''), 'surprised', 'none', false, true, 'chat', false)
         break
       case 'error':
@@ -435,9 +454,13 @@ export class Narrator {
   }
 
   /** Speak model-written sentences one after another, each with its own emotion. */
-  private async saySegments(segments: Segment[], motion: AvatarMotion): Promise<void> {
+  private async saySegments(
+    segments: Segment[],
+    motion: AvatarMotion,
+    mode: SessionMode = 'work'
+  ): Promise<void> {
     for (const [i, sg] of segments.entries())
-      await this.say(sg, sg.emotion, i === 0 ? motion : 'none', false)
+      await this.say(sg, sg.emotion, i === 0 ? motion : 'none', false, false, mode)
   }
 
   private sayCanned(key: string, emotion: Emotion, force = false): void {
@@ -449,6 +472,78 @@ export class Narrator {
   /** A talk-mode cue (stopped listening, needs a click, say allow or deny). */
   cue(key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny'): void {
     this.sayCanned(key, key === 'talkOff' ? 'relaxed' : 'neutral', true)
+  }
+
+  /**
+   * Read passages aloud word for word (study pages): no length limit, each chunk in order, in the
+   * passage's own language. `onChunk(i)` fires as chunk i starts (-1 when done). Stops early on
+   * hush(); resolves with how many chunks were read.
+   */
+  async readAloud(chunks: string[], onChunk: (i: number) => void): Promise<number> {
+    const hush = this.hushGen
+    let read = 0
+    // Reading counts as being busy: no idle remarks in between.
+    this.busyTabs.add('reading')
+    try {
+      for (const [i, text] of chunks.entries()) {
+        if (hush !== this.hushGen) break
+        const speech = text.replace(/\s+/g, ' ').trim()
+        if (!speech) continue
+        onChunk(i)
+        await this.say(
+          { speech, lang: langOf(speech) },
+          'neutral',
+          'none',
+          false,
+          true,
+          'study',
+          false
+        )
+        if (hush !== this.hushGen) break
+        read = i + 1
+      }
+    } finally {
+      this.busyTabs.delete('reading')
+      this.touch()
+      onChunk(-1)
+    }
+    return read
+  }
+
+  /**
+   * A reminder went off: she tells the user it's time, in a way that fits what it is for (a
+   * break ending, homework, a shower, bed). Always spoken, even with the narrator turned off.
+   */
+  async remind(label: string): Promise<void> {
+    this.touch()
+    const event = [
+      `[Reminder] The user set a reminder called "${label}" and it is time now. It is ${clock()}. ${TIME_NOTE}`,
+      'Tell them in one or two short, warm lines, in character, and fit what the reminder is for: a break ending, bring them back gently; homework or work, encourage them; a shower, a meal or bed, care about them. Say what it is for in your own words.',
+      'Output one line of JSON only.'
+    ].join('\n')
+    this.emit({ t: 'emotion', emotion: 'surprised' })
+    const line = await this.ask(event)
+    const segs = line?.segments.slice(0, 2)
+    if (segs?.length) {
+      for (const sg of segs) await this.say(sg, sg.emotion, 'none', false, true, 'work')
+    } else {
+      await this.say(
+        { speech: `It's time: ${label}.`, subtitle: `時間到了：${label}。` },
+        'neutral',
+        'none',
+        false,
+        true,
+        'work',
+        false
+      )
+    }
+  }
+
+  /** A model-written line about a study moment (starting or finishing a read-aloud). */
+  async studyRemark(event: string, emotion: Emotion = 'neutral'): Promise<string | null> {
+    if (!this.settings().narrator.enabled) return null
+    // One sentence: she is about to read, or has just read, a lot.
+    return this.remark(event, 'ack', emotion, false, 'study', 1)
   }
 
   /** The user talked over her: drop the line being spoken and everything queued behind it. */
@@ -548,14 +643,15 @@ export class Narrator {
           })
         },
         () => seq !== this.sayingSeq,
-        cacheable
+        cacheable,
+        line.lang
       )
       await chain
       this.emit({ t: 'say-end', id })
       await played
       return ok
     }
-    const audio = await this.tts.synthesize(line.speech, cacheable)
+    const audio = await this.tts.synthesize(line.speech, cacheable, line.lang)
     const track = audio ? await this.phonemes.analyzeWav(audio) : null
     // hush() came while this one was synthesizing; drop it.
     if (seq !== this.sayingSeq) return false
@@ -580,6 +676,14 @@ export class Narrator {
   }
 }
 
+/** The voice language of a passage: Chinese when it is mostly CJK, else English. */
+function langOf(text: string): Lang {
+  const cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length
+  if (/[\u3040-\u30ff]/.test(text) && cjk > latin / 4) return 'ja'
+  return cjk > latin / 4 ? 'zh' : 'en'
+}
+
 /** What a permission request is, said out loud (talk mode), with an English line and a subtitle. */
 function requestLine(
   ev: Extract<ClaudeEvent, { t: 'permission-request' }>,
@@ -593,6 +697,16 @@ function requestLine(
       subtitle: `計畫${zhWhere}好了。說「批准」，或「再想想」。`
     }
   const i = ev.input
+  if (ev.toolName === 'mcp__avatar__see_screen') {
+    const raw = typeof i.reason === 'string' ? i.reason.trim().replace(/[.。]$/, '') : ''
+    const why = raw && raw[0].toLowerCase() + raw.slice(1)
+    return {
+      speech: why
+        ? `May I look at your screen? It's to ${why}. Allow it?`
+        : 'May I look at your screen? Allow it?',
+      subtitle: `我可以看一下你的螢幕嗎？${why ? `（${why}）` : ''}要允許嗎？`
+    }
+  }
   const file = typeof i.file_path === 'string' ? i.file_path.split('/').pop() : ''
   const cmd = typeof i.command === 'string' ? i.command.replace(/\s+/g, ' ').slice(0, 60) : ''
   const what =

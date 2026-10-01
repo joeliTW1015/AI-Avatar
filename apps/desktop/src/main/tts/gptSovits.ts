@@ -75,13 +75,13 @@ export class GptSovitsTts {
     }
   }
 
-  async synthesize(text: string, cacheable = false): Promise<ArrayBuffer | null> {
+  async synthesize(text: string, cacheable = false, lang?: Lang): Promise<ArrayBuffer | null> {
     if (!this.enabled || !text.trim()) return null
-    const cached = this.cache.get(text)
+    const cached = lang ? undefined : this.cache.get(text)
     if (cached) return cached.slice(0)
     this.live++
     try {
-      return await this.request(text, cacheable)
+      return await this.request(text, cacheable && !lang, lang)
     } finally {
       this.live--
     }
@@ -101,7 +101,9 @@ export class GptSovitsTts {
     text: string,
     onChunk: (pcm: ArrayBuffer, sampleRate: number) => void,
     stale: () => boolean,
-    cacheable = false
+    cacheable = false,
+    /** Speak in this language instead of the voice setting */
+    lang?: Lang
   ): Promise<boolean> {
     if (!this.enabled || !text.trim() || !(await this.loadWeights())) return false
     this.live++
@@ -110,7 +112,7 @@ export class GptSovitsTts {
     let sampleRate = 0
     let sent = false
     try {
-      const res = await this.post(text, STREAMING_MODE, 60_000)
+      const res = await this.post(text, STREAMING_MODE, 60_000, lang)
       if (!res.ok || !res.body)
         throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
       const reader = res.body.getReader()
@@ -161,21 +163,27 @@ export class GptSovitsTts {
     }
   }
 
-  private post(raw: string, streamingMode: number, timeoutMs: number): Promise<Response> {
+  private post(
+    raw: string,
+    streamingMode: number,
+    timeoutMs: number,
+    langOverride?: Lang
+  ): Promise<Response> {
     const v = this.ch.config.voice
     const s = this.settings().voice
-    const text = speakable(raw, s.speechLang)
+    const lang = langOverride ?? s.speechLang
+    const text = speakable(raw, lang)
     const refAudio = isAbsolute(v.refAudio) ? v.refAudio : join(this.ch.dir, v.refAudio)
     return fetch(`${s.endpoint.replace(/\/$/, '')}/tts`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         text,
-        text_lang: s.speechLang,
+        text_lang: lang,
         ref_audio_path: refAudio,
         prompt_text: v.promptText,
         prompt_lang: v.promptLang,
-        text_split_method: splitMethod(text, s.speechLang, streamingMode > 0),
+        text_split_method: splitMethod(text, lang, streamingMode > 0),
         batch_size: 1,
         media_type: 'wav',
         streaming_mode: streamingMode,
@@ -211,11 +219,15 @@ export class GptSovitsTts {
     return this.weights
   }
 
-  private async request(text: string, cacheable: boolean): Promise<ArrayBuffer | null> {
+  private async request(
+    text: string,
+    cacheable: boolean,
+    lang?: Lang
+  ): Promise<ArrayBuffer | null> {
     if (!this.enabled || !(await this.loadWeights())) return null
     const gen = this.generation
     try {
-      const res = await this.post(text, 0, 20_000)
+      const res = await this.post(text, 0, 20_000, lang)
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
       const buf = await res.arrayBuffer()
       if (cacheable && gen === this.generation) this.cache.set(text, buf.slice(0))

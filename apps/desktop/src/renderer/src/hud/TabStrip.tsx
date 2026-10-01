@@ -1,5 +1,6 @@
 import { logOf, switchTab, useStore } from '../store/store'
-import { closeTab, newTab } from './tabs'
+import { MODE_MARK, MODE_NAME } from './sessionText'
+import { closeTab } from './tabs'
 
 type TabState = 'idle' | 'working' | 'alert' | 'unread'
 
@@ -11,13 +12,13 @@ const STATE_TEXT: Record<TabState, string> = {
 }
 
 /**
- * Project tabs above the log: one Claude Code session per tab, all running at once. A dot shows
- * what each is doing — amber working, red waiting for approval, blue finished while you were away.
+ * Pages above the log: one session each (work, chat or study), all running at once. The mode
+ * mark says what kind; a dot shows what each is doing — amber working, red waiting for approval,
+ * blue finished while you were away.
  */
 export function TabStrip(): React.JSX.Element | null {
   const tabs = useStore((s) => s.tabs)
   const active = useStore((s) => s.activeTab)
-  const chat = useStore((s) => s.view === 'chat')
   // One string for every tab's state keeps the selector stable.
   const states = useStore((s) =>
     s.tabs
@@ -29,27 +30,30 @@ export function TabStrip(): React.JSX.Element | null {
       .join(',')
   ).split(',') as TabState[]
 
-  if (!tabs.length || chat) return null
   return (
-    <div className="tab-strip" role="tablist" aria-label="Project tabs">
+    <div className="tab-strip" role="tablist" aria-label="Pages">
       {tabs.map((t, i) => (
         <div className="tab-item" key={t.id} data-active={t.id === active ? '1' : '0'}>
           <button
             role="tab"
             aria-selected={t.id === active}
             className="tab"
-            title={`${t.cwd}${t.sessionId ? `\nSession ${t.sessionId.slice(0, 8)}` : ''}${
+            data-mode={t.mode}
+            title={`${MODE_NAME[t.mode]} · ${t.name}\n${t.doc ?? t.cwd}${
               STATE_TEXT[states[i]] ? `\n${STATE_TEXT[states[i]]}` : ''
             }\nCtrl+${i + 1}`}
             onClick={() => switchTab(t.id)}
           >
+            <span className="tab-mode" aria-hidden="true">
+              {MODE_MARK[t.mode]}
+            </span>
             <span className="tab-dot" data-state={states[i]} aria-hidden="true" />
             <span className="tab-name">{t.name}</span>
           </button>
           <button
             className="tab-close"
             aria-label={`Close ${t.name}`}
-            title="Close tab (Ctrl+W)"
+            title="Close page (Ctrl+W) · the session stays in Sessions"
             onClick={() => void closeTab(t.id)}
           >
             ×
@@ -58,9 +62,9 @@ export function TabStrip(): React.JSX.Element | null {
       ))}
       <button
         className="tab-new"
-        aria-label="New tab"
-        title="New tab: pick a project folder (Ctrl+T opens one in this folder)"
-        onClick={() => void newTab()}
+        aria-label="New page"
+        title="New page: open a session or create one (Ctrl+T)"
+        onClick={() => useStore.getState().setNewPageOpen(true)}
       >
         +
       </button>

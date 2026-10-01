@@ -32,3 +32,10 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
     }
   }
 }
+
+/** A tool's name as the UI shows it: MCP tools without the mcp__server__ prefix. */
+export function toolLabel(name: string): string {
+  if (name === 'mcp__avatar__see_screen') return 'See screen'
+  const m = /^mcp__(.+?)__(.+)$/.exec(name)
+  return m ? `${m[1]} · ${m[2]}` : name
+}

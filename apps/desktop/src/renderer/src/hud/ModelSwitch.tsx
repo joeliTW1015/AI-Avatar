@@ -1,5 +1,5 @@
 import type { EffortLevel } from '../../../shared/types'
-import { useStore } from '../store/store'
+import { activePage, useStore } from '../store/store'
 
 const EFFORT_LABELS: Record<EffortLevel, string> = {
   low: 'Low',
@@ -9,31 +9,28 @@ const EFFORT_LABELS: Record<EffortLevel, string> = {
   max: 'Max'
 }
 
-/** Chat: "follow the work session's model" is an extra choice, stored as an empty setting. */
-const SAME = '__same'
-
 /**
- * Model picker and effort level for the visible session; choices persist in settings (chat
- * mode has its own, and can follow the work settings).
+ * Model picker and effort level of the page on screen. Each session remembers its own; empty
+ * means the app default (Settings → Claude Code, or the chat default for chat pages).
  */
 export function ModelSwitch(): React.JSX.Element {
-  const view = useStore((s) => s.view)
-  const chat = view === 'chat'
+  const page = useStore(activePage)
   const models = useStore((s) => s.models)
   const live = useStore((s) => s.model)
-  const workModel = useStore((s) => s.settings?.claude.model ?? '')
-  const chatModel = useStore((s) => s.settings?.chat.model ?? '')
-  const effort = useStore((s) => (chat ? s.settings?.chat.effort : s.settings?.claude.effort) ?? '')
-  const chosen = chat ? chatModel : workModel
+  const appModel = useStore((s) =>
+    page?.mode === 'chat'
+      ? s.settings?.chat.model || s.settings?.claude.model || ''
+      : (s.settings?.claude.model ?? '')
+  )
+  const chosen = page?.model ?? ''
+  const effort = page?.effort ?? ''
 
-  // An empty setting means "Claude Code's default", which the CLI lists as value "default".
-  const effective = chat && !chatModel ? workModel : chosen
+  // An empty choice means the app default, which the CLI lists as value "default".
+  const effective = chosen || appModel
   const current = models.find((m) => m.value === (effective || 'default')) ?? models[0]
   const efforts = current?.efforts ?? []
-  const pick = (v: string): void =>
-    void window.api.setModel(v === SAME || v === 'default' ? '' : v, view)
-  // In chat, "Default" would be ambiguous next to "Same as Work"; offer concrete models only.
-  const options = chat ? models.filter((m) => m.value !== 'default') : models
+  const defaultName = models.find((m) => m.value === (appModel || 'default'))?.displayName
+  const pick = (v: string): void => void window.api.setModel(v === 'default' ? '' : v, page?.id)
 
   return (
     <div className="model-switch">
@@ -41,16 +38,18 @@ export function ModelSwitch(): React.JSX.Element {
         <span className="label">Model</span>
         {models.length ? (
           <select
-            value={chat && !chatModel ? SAME : (current?.value ?? '')}
+            value={chosen || 'default'}
             onChange={(e) => pick(e.target.value)}
             title={current?.description}
           >
-            {chat && <option value={SAME}>Same as Work</option>}
-            {options.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.displayName}
-              </option>
-            ))}
+            <option value="default">Default{defaultName ? ` (${defaultName})` : ''}</option>
+            {models
+              .filter((m) => m.value !== 'default')
+              .map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.displayName}
+                </option>
+              ))}
           </select>
         ) : (
           <span className="model-live">{live ?? '—'}</span>
@@ -62,8 +61,8 @@ export function ModelSwitch(): React.JSX.Element {
           <div className="modes">
             <button
               aria-pressed={effort === ''}
-              onClick={() => void window.api.setEffort('', view)}
-              title={chat ? 'Same as the work session' : "The model's default"}
+              onClick={() => void window.api.setEffort('', page?.id)}
+              title="The app default"
             >
               Auto
             </button>
@@ -71,7 +70,7 @@ export function ModelSwitch(): React.JSX.Element {
               <button
                 key={lvl}
                 aria-pressed={effort === lvl}
-                onClick={() => void window.api.setEffort(lvl, view)}
+                onClick={() => void window.api.setEffort(lvl, page?.id)}
               >
                 {EFFORT_LABELS[lvl]}
               </button>

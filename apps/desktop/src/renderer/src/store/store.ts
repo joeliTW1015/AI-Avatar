@@ -18,6 +18,7 @@ import type {
   SpeechTrack,
   TabInfo,
   TabsState,
+  Timer,
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
@@ -41,6 +42,8 @@ export type LogItem =
       parentId: string | null
       result?: string
       isError?: boolean
+      /** Images the tool returned (thumbnails) */
+      images?: string[]
     }
   | {
       kind: 'result'
@@ -62,7 +65,7 @@ export interface TalkNote {
 }
 
 export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }> & {
-  /** The work tab asking (absent for chat) */
+  /** The page asking */
   tab?: string
 }
 
@@ -89,7 +92,7 @@ export interface Speech {
 /** LED semantics: blue idle, amber processing, red needs attention. */
 export type AvatarStatus = 'idle' | 'working' | 'talking' | 'alert' | 'error' | 'listening'
 
-/** One session's log and status (work and chat each have one). */
+/** One page's log and status. */
 export interface LogState {
   items: LogItem[]
   busy: boolean
@@ -121,15 +124,27 @@ const emptyLog = (cwd = ''): LogState => ({
 })
 
 /**
- * The visible session's log lives at the top level (components read s.items, s.busy…); the
- * others wait in `stash` (keyed 'chat' or a work tab id) and keep receiving their events.
+ * The visible page's log lives at the top level (components read s.items, s.busy…); the other
+ * pages' logs wait in `stash` (keyed by page id) and keep receiving their events.
  */
 interface State extends LogState {
-  view: SessionMode
   stash: Record<string, LogState>
-  /** Work tabs (one Claude Code session each) and the one shown in work view */
+  /** Open pages (one session each) and the one on screen */
   tabs: TabInfo[]
   activeTab: string
+  /** The New page dialog is open */
+  newPageOpen: boolean
+  /** Study pages: reader and chat side by side, or just one of them */
+  studyView: 'both' | 'reader' | 'chat'
+  /** Reminders (soonest first) and whether the timers panel is open */
+  timers: Timer[]
+  timersOpen: boolean
+  /** A reminder rang in this window (its alarm sound plays here) */
+  alarmHere: boolean
+  /** Study pages: Chloe's corner portrait is shown */
+  studyPip: boolean
+  /** Study pages: where the reader is (sent along with every question) */
+  studyPos: { page: number; pages: number } | null
   permissions: PermissionReq[]
   toasts: Toast[]
   speech: Speech | null
@@ -162,13 +177,19 @@ interface State extends LogState {
   /** Log item id of the user message the rewind dialog is for */
   rewindItem: string | null
 
-  applyClaude(ev: ClaudeEvent, src?: SessionMode, tab?: string): void
-  /** The tab list from main (new, closed or switched tabs) */
+  /** A session event from a page (none: app-wide, e.g. usage limits) */
+  applyClaude(ev: ClaudeEvent, page?: string): void
+  /** The page list from main (new, closed or switched pages) */
   setTabs(t: TabsState): void
-  /** Show another work tab (main is told by switchTab) */
+  /** Show another page (main is told by switchTab) */
   showTab(id: string): void
-  /** Switch the visible session (work ↔ chat) */
-  setView(v: SessionMode): void
+  setNewPageOpen(open: boolean): void
+  setStudyView(v: State['studyView']): void
+  setStudyPos(p: State['studyPos']): void
+  setStudyPip(on: boolean): void
+  setTimers(list: Timer[]): void
+  setTimersOpen(open: boolean): void
+  setAlarmHere(on: boolean): void
   applyAvatar(ev: AvatarEvent): void
   setCwd(cwd: string): void
   setMode(mode: PermissionMode): void
@@ -198,6 +219,9 @@ let replaying = false
 let itemSeq = 0
 const nextId = (): string => `i${++itemSeq}`
 
+/** "[Reading: file, page 3/40]" line a study page puts before each question */
+export const STUDY_PREFIX = /^\[Reading: [^\]\n]*\]\n/
+
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
 function basename(p: unknown): string {
@@ -210,12 +234,21 @@ function pickLog(s: LogState): LogState {
 }
 
 /** Key of the log shown at the top level */
-const visibleKey = (s: Pick<State, 'view' | 'activeTab'>): string =>
-  s.view === 'chat' ? 'chat' : s.activeTab
+const visibleKey = (s: Pick<State, 'activeTab'>): string => s.activeTab
 
 const EMPTY_LOG = emptyLog()
 
-/** A session's log, visible or stashed ('chat' or a work tab id). */
+/** A page's mode (work until the page list arrives) */
+export function modeOf(s: Pick<State, 'tabs'>, page: string): SessionMode {
+  return s.tabs.find((t) => t.id === page)?.mode ?? 'work'
+}
+
+/** The page on screen */
+export function activePage(s: Pick<State, 'tabs' | 'activeTab'>): TabInfo | undefined {
+  return s.tabs.find((t) => t.id === s.activeTab)
+}
+
+/** A page's log, visible or stashed. */
 export function logOf(s: State, key: string): LogState {
   return visibleKey(s) === key ? s : (s.stash[key] ?? EMPTY_LOG)
 }
@@ -254,6 +287,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
     case 'busy':
       return { ...log, busy: ev.busy }
     case 'user':
+      // The message re-sent after a chat upgraded to its tools (hidden live, but in transcripts).
+      if (fx.chat && ev.text.startsWith('(Your tools are available now.)')) return log
       return {
         ...log,
         items: [
@@ -261,7 +296,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
           {
             kind: 'user',
             id: nextId(),
-            text: ev.text,
+            // Study questions carry where the reader was; the log shows just the question.
+            text: ev.text.replace(STUDY_PREFIX, ''),
             attachments: ev.attachments,
             uuid: ev.uuid,
             prevUuid: ev.prevUuid
@@ -284,6 +320,9 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       return { ...log, items }
     }
     case 'text': {
+      // A light chat asking the app for its tools ("[tools]") is not part of the conversation.
+      if (fx.chat && ev.text.includes('[tools]'))
+        return { ...log, items: log.items.filter((i) => i.id !== ev.blockKey) }
       const idx = log.items.findIndex((i) => i.kind === 'text' && i.id === ev.blockKey)
       const item: LogItem = { kind: 'text', id: ev.blockKey, text: ev.text, streaming: false }
       if (idx === -1) return { ...log, items: [...log.items, item] }
@@ -302,7 +341,7 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
     case 'tool-result': {
       const items = log.items.map((i) =>
         i.kind === 'tool' && i.id === ev.toolUseId
-          ? { ...i, result: ev.content, isError: ev.isError }
+          ? { ...i, result: ev.content, isError: ev.isError, images: ev.images }
           : i
       )
       const tool = items.find((i) => i.kind === 'tool' && i.id === ev.toolUseId) as
@@ -386,10 +425,16 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
 
 export const useStore = create<State>((set, get) => ({
   ...emptyLog(),
-  view: 'work',
-  stash: { chat: emptyLog() },
+  stash: {},
   tabs: [],
   activeTab: '',
+  newPageOpen: false,
+  studyView: 'both',
+  studyPos: null,
+  studyPip: true,
+  timers: [],
+  timersOpen: false,
+  alarmHere: false,
   mode: 'default',
   permissions: [],
   toasts: [],
@@ -419,6 +464,19 @@ export const useStore = create<State>((set, get) => ({
   setSettings: (settings) => set({ settings }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setSessionsOpen: (sessionsOpen) => set({ sessionsOpen }),
+  setNewPageOpen: (newPageOpen) => set({ newPageOpen }),
+  setStudyView: (studyView) => set({ studyView }),
+  setStudyPip: (studyPip) => set({ studyPip }),
+  setTimers: (timers) =>
+    set((s) => ({ timers, alarmHere: s.alarmHere && timers.some((t) => t.ringing) })),
+  setTimersOpen: (timersOpen) => set({ timersOpen }),
+  setAlarmHere: (alarmHere) => set({ alarmHere }),
+  setStudyPos: (studyPos) =>
+    set((s) =>
+      s.studyPos?.page === studyPos?.page && s.studyPos?.pages === studyPos?.pages
+        ? s
+        : { studyPos }
+    ),
   setGitOpen: (gitOpen) => set({ gitOpen }),
   setExtensionsOpen: (extensionsOpen) => set({ extensionsOpen }),
   setUsageOpen: (usageOpen) => set({ usageOpen }),
@@ -444,25 +502,9 @@ export const useStore = create<State>((set, get) => ({
   },
   dropToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   reset: () => set({ ...emptyLog(get().cwd), busy: get().busy, mode: get().mode }),
-  setView: (v) => {
-    const s = get()
-    if (v === s.view) return
-    const to = v === 'chat' ? 'chat' : s.activeTab
-    set({
-      ...(s.stash[to] ?? emptyLog()),
-      unread: false,
-      stash: { ...s.stash, [visibleKey(s)]: pickLog(s) },
-      view: v
-    })
-  },
   showTab: (id) => {
     const s = get()
     if (id === s.activeTab) return
-    if (s.view === 'chat') {
-      const t = s.stash[id]
-      set({ activeTab: id, stash: t ? { ...s.stash, [id]: { ...t, unread: false } } : s.stash })
-      return
-    }
     // The empty key '' is the placeholder log before the tab list arrives; don't keep it.
     const stash = s.activeTab ? { ...s.stash, [s.activeTab]: pickLog(s) } : { ...s.stash }
     set({ ...(stash[id] ?? emptyLog()), unread: false, stash, activeTab: id })
@@ -471,15 +513,14 @@ export const useStore = create<State>((set, get) => ({
     const ids = new Set(tabs.map((t) => t.id))
     get().showTab(activeId)
     const s = get()
-    const stash = Object.fromEntries(
-      Object.entries(s.stash).filter(([k]) => k === 'chat' || ids.has(k))
-    )
+    const stash = Object.fromEntries(Object.entries(s.stash).filter(([k]) => ids.has(k)))
     set({ tabs, stash })
   },
 
-  applyClaude: (ev, src = 'work', tab) => {
+  applyClaude: (ev, page) => {
     const s = get()
-    const key = src === 'chat' ? 'chat' : (tab ?? s.activeTab)
+    const key = page ?? s.activeTab
+    const chat = modeOf(s, key) === 'chat'
     switch (ev.t) {
       // Shared across sessions.
       case 'limits':
@@ -487,31 +528,31 @@ export const useStore = create<State>((set, get) => ({
         set({ limits: { fiveHour: ev.fiveHour, week: ev.week } })
         return
       case 'capabilities':
-        if (src === 'work' && key === s.activeTab) set({ models: ev.models, commands: ev.commands })
+        if (key === s.activeTab) set({ models: ev.models, commands: ev.commands })
         return
       case 'permission-request':
-        set({ permissions: [...s.permissions, { ...ev, tab: src === 'chat' ? undefined : key }] })
+        set({ permissions: [...s.permissions, { ...ev, tab: key }] })
         return
       case 'permission-resolved':
         set({ permissions: s.permissions.filter((p) => p.reqId !== ev.reqId) })
         return
     }
     const visible = key === visibleKey(s)
-    // Toasts from a tab the user isn't looking at name its project.
+    // Toasts from a page the user isn't looking at name its session.
     const name = s.tabs.find((t) => t.id === key)?.name
     const fx: Effects = {
       toast:
-        !visible && src !== 'chat' && name
+        !visible && name
           ? (t) => s.pushToast({ ...t, detail: `${name}${t.detail ? ` · ${t.detail}` : ''}` })
           : s.pushToast,
       gesture: s.playGesture,
       flash: () => set({ errorFlashUntil: Date.now() + 4000 }),
-      chat: src === 'chat'
+      chat
     }
     if (visible) set(reduceLog(pickLog(s), ev, fx))
     else {
       const next = reduceLog(s.stash[key] ?? emptyLog(), ev, fx)
-      if (ev.t === 'result') next.unread = true
+      if (ev.t === 'result' || (chat && ev.t === 'text')) next.unread = true
       set({ stash: { ...s.stash, [key]: next } })
     }
   },
@@ -547,25 +588,19 @@ export const useStore = create<State>((set, get) => ({
       case 'tts-status':
         set({ tts: { ok: ev.ok, detail: ev.detail } })
         break
+      case 'alarm':
+        set({ alarmHere: true })
+        break
     }
   }
 }))
 
-/** Whether a session is busy, whichever of the two is visible. */
-export function sessionBusy(
-  s: Pick<State, 'view' | 'busy' | 'stash' | 'activeTab'>,
-  m: SessionMode
-): boolean {
-  const key = m === 'chat' ? 'chat' : s.activeTab
-  return visibleKey(s) === key ? s.busy : (s.stash[key]?.busy ?? false)
-}
-
-/** Any session (any work tab or chat) is running a turn. */
+/** Any page is running a turn. */
 export function anyBusy(s: Pick<State, 'busy' | 'stash'>): boolean {
   return s.busy || Object.values(s.stash).some((l) => l.busy)
 }
 
-/** Switch work tabs: show it now and tell main (which starts a restored tab's CLI). */
+/** Switch pages: show it now and tell main (which starts a restored page's CLI). */
 export function switchTab(id: string): void {
   useStore.getState().showTab(id)
   void window.api.tabsActivate(id)
@@ -587,22 +622,14 @@ export function avatarStatus(
   return 'idle'
 }
 
-/** Switch between project work and chatting with the avatar (the chat session starts lazily). */
-export function switchView(v: SessionMode): void {
-  useStore.getState().setView(v)
-  if (v === 'chat') void window.api.chatEnsure()
-}
-
-/** Start a fresh Claude session in the given folder, clearing the log. */
-export async function restartSession(cwd: string): Promise<void> {
-  useStore.getState().setView('work')
-  useStore.getState().reset()
-  useStore.getState().setCwd(cwd)
-  await window.api.startSession({ cwd })
+/** Show a session: its page if open, else a new page. */
+export async function openSession(appSessionId: string): Promise<void> {
+  const page = await window.api.openAppSession(appSessionId)
+  useStore.getState().showTab(page)
 }
 
 /**
- * Rewind the work session to just before a user message. A conversation rewind cuts the log
+ * Rewind the active page's session to just before a user message. A conversation rewind cuts the log
  * there and puts the message back into the input box, like Claude Code's /rewind.
  */
 export async function rewindTo(itemId: string, what: RewindTarget): Promise<RewindResult> {
@@ -621,7 +648,7 @@ export async function rewindTo(itemId: string, what: RewindTarget): Promise<Rewi
   if (what !== 'code') {
     const cut: Partial<LogState> = { items: log.items.slice(0, idx), objective: null, todos: [] }
     const cur = useStore.getState()
-    if (cur.view === 'work' && cur.activeTab === tab) useStore.setState(cut)
+    if (cur.activeTab === tab) useStore.setState(cut)
     else
       useStore.setState({
         stash: { ...cur.stash, [tab]: { ...(cur.stash[tab] ?? EMPTY_LOG), ...cut } }

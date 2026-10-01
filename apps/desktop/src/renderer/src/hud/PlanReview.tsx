@@ -17,9 +17,7 @@ export function PlanReview(): React.JSX.Element | null {
 function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
   const [notes, setNotes] = useState('')
   const otherTab = useStore((s) =>
-    req.tab && (req.tab !== s.activeTab || s.view === 'chat')
-      ? s.tabs.find((t) => t.id === req.tab)
-      : undefined
+    req.tab && req.tab !== s.activeTab ? s.tabs.find((t) => t.id === req.tab) : undefined
   )
   const plan = typeof req.input.plan === 'string' ? req.input.plan : ''
 

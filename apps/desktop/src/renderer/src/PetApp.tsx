@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SessionMode } from '../../shared/types'
 import { MicButton } from './hud/MicButton'
 import { TalkButton } from './hud/TalkButton'
 import { TalkIndicator } from './hud/TalkIndicator'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { Subtitle } from './hud/StageHud'
+import { AlarmCard } from './hud/AlarmCard'
+import { PetNotices } from './hud/PetNotices'
+import { TimerPanel } from './hud/TimerPanel'
+import { MODE_NAME } from './hud/sessionText'
+import { left, useNow } from './hud/timeText'
 import { Stage } from './stage/Stage'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
-import { avatarStatus, sessionBusy, useStore } from './store/store'
+import { activePage, avatarStatus, switchTab, useStore } from './store/store'
 
 /**
  * Pet mode: the avatar alone in a small transparent window, with her subtitles and a one-line
@@ -19,10 +23,14 @@ function PetApp(): React.JSX.Element {
   useSfx()
   const [name, setName] = useState('')
   const [text, setText] = useState('')
-  const [mode, setMode] = useState<SessionMode>('chat')
   const characterRev = useStore((s) => s.characterRev)
-  const awaiting = useStore((s) => s.permissions.length > 0)
-  const busy = useStore((s) => sessionBusy(s, mode))
+  const timersOpen = useStore((s) => s.timersOpen)
+  const next = useStore((s) => s.timers.find((t) => !t.ringing))
+  const now = useNow(!!next)
+  const busy = useStore((s) => s.busy)
+  const page = useStore(activePage)
+  const pages = useStore((s) => s.tabs)
+  const mode = page?.mode ?? 'chat'
   const status = useStore(avatarStatus)
 
   useEffect(() => {
@@ -30,15 +38,16 @@ function PetApp(): React.JSX.Element {
   }, [characterRev])
 
   const openFull = (): void => void window.api.togglePet(false)
-  const modeRef = useRef(mode)
-  useEffect(() => {
-    modeRef.current = mode
-  }, [mode])
+  /** The pet talks to the active page; this steps through the open pages. */
+  const nextPage = (): void => {
+    const i = pages.findIndex((p) => p.id === page?.id)
+    if (pages.length > 1) switchTab(pages[(i + 1) % pages.length].id)
+  }
 
   // Take over talk mode if it was on in the full window.
   useEffect(() => {
     void window.api.talkWanted().then((on) => {
-      if (on) void startTalk(() => modeRef.current)
+      if (on) void startTalk()
     })
     return () => stopTalk({ report: false })
   }, [])
@@ -47,7 +56,7 @@ function PetApp(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() === 'm' && e.ctrlKey && e.shiftKey) {
         e.preventDefault()
-        toggleTalk(() => modeRef.current)
+        toggleTalk()
         return
       }
       if (e.key.toLowerCase() !== 'p' || !(e.ctrlKey || e.metaKey)) return
@@ -65,7 +74,7 @@ function PetApp(): React.JSX.Element {
     const t = value.trim()
     if (!t) return
     setText('')
-    void window.api.send(t, undefined, mode)
+    void window.api.send(t)
   }
 
   return (
@@ -76,6 +85,15 @@ function PetApp(): React.JSX.Element {
       <header className="pet-bar">
         <span className="label">{name}</span>
         <span className="pet-spacer" />
+        <button
+          className="btn-quiet pet-timer"
+          aria-pressed={timersOpen}
+          onClick={() => useStore.getState().setTimersOpen(!timersOpen)}
+          title={next ? `Next: ${next.label}` : 'Reminders'}
+        >
+          <span aria-hidden="true">◷</span>
+          {next && <span className="pet-timer-left">{left(next.at - now)}</span>}
+        </button>
         <button className="btn-quiet" onClick={openFull} title="Back to the full window (Ctrl+P)">
           Open
         </button>
@@ -85,11 +103,9 @@ function PetApp(): React.JSX.Element {
       </header>
       <Subtitle name={name} />
       <TalkIndicator />
-      {awaiting && (
-        <button className="pet-alert" onClick={openFull}>
-          <span className="label">Approval needed</span> Open
-        </button>
-      )}
+      <PetNotices />
+      <TimerPanel compact />
+      <AlarmCard />
       <form
         className="pet-input"
         onSubmit={(e) => {
@@ -100,16 +116,17 @@ function PetApp(): React.JSX.Element {
         <button
           type="button"
           className="pet-mode label"
-          onClick={() => setMode((m) => (m === 'chat' ? 'work' : 'chat'))}
+          data-mode={mode}
+          onClick={page ? nextPage : openFull}
           title={
-            mode === 'chat'
-              ? `Talking to ${name} · click for project work`
-              : 'Project work · click to chat'
+            page
+              ? `${MODE_NAME[mode]} · ${page.name}${pages.length > 1 ? ' · click for the next page' : ''}`
+              : 'No page open · open the full window'
           }
         >
-          {mode === 'chat' ? 'Chat' : 'Work'}
+          {page ? MODE_NAME[mode] : 'None'}
         </button>
-        <TalkButton target={() => modeRef.current} />
+        <TalkButton />
         <MicButton
           onText={(t) => {
             const next = text.trim() ? `${text.trimEnd()} ${t}` : t
@@ -124,11 +141,20 @@ function PetApp(): React.JSX.Element {
           ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          disabled={!page}
           placeholder={
-            busy ? 'Working…' : mode === 'chat' ? `Say something to ${name}` : 'Instruction'
+            !page
+              ? 'No page open · Open'
+              : busy
+                ? 'Working…'
+                : mode === 'chat'
+                  ? `Say something to ${name}`
+                  : mode === 'study'
+                    ? `Ask about ${page.name}`
+                    : 'Instruction'
           }
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && busy) void window.api.interrupt(mode)
+            if (e.key === 'Escape' && busy) void window.api.interrupt()
           }}
         />
       </form>

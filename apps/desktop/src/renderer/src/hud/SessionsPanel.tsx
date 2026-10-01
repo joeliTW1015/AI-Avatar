@@ -1,24 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { SessionSummary } from '../../../shared/types'
-import { restartSession, switchTab, useStore } from '../store/store'
+import type { AppSession, SessionMode } from '../../../shared/types'
+import { openSession, useStore } from '../store/store'
+import { MODE_MARK, MODE_NAME, ago, fileName, whereOf } from './sessionText'
+import { errText } from './tabs'
 
-const PER_GROUP = 6
+const ORDER: SessionMode[] = ['work', 'chat', 'study']
 
-function ago(ms: number): string {
-  const s = Math.max(0, (Date.now() - ms) / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`
-  return new Date(ms).toLocaleDateString()
-}
-
-const folderName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
-
-interface Group {
-  cwd: string
-  latest: number
-  sessions: SessionSummary[]
+/** What deleting a session removes, spelled out before it happens */
+const DELETES: Record<SessionMode, string> = {
+  work: 'Deletes the conversation. The project folder is not touched.',
+  chat: "Deletes the conversation and the chat's folder with every file in it.",
+  study:
+    "Deletes the conversation and the session's folder (notes, quiz, text index). The document and its highlights stay."
 }
 
 export function SessionsPanel(): React.JSX.Element | null {
@@ -26,21 +19,21 @@ export function SessionsPanel(): React.JSX.Element | null {
   return open ? <SessionsDrawer /> : null
 }
 
+/** Every session the app keeps, by mode: open, rename or delete them. */
 function SessionsDrawer(): React.JSX.Element {
-  const [sessions, setSessions] = useState<SessionSummary[] | null>(null)
+  const [sessions, setSessions] = useState<AppSession[] | null>(null)
   const [query, setQuery] = useState('')
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-  const currentId = useStore((s) => s.sessionId)
-  const currentCwd = useStore((s) => s.cwd)
-  const busy = useStore((s) => s.busy)
+  const pages = useStore((s) => s.tabs)
+  const activeTab = useStore((s) => s.activeTab)
   const close = (): void => useStore.getState().setSessionsOpen(false)
+  const onPage = new Map(pages.map((p) => [p.appSessionId, p.id]))
 
   const refresh = (): void => {
-    void window.api.listSessions().then(setSessions)
+    void window.api.appSessions().then(setSessions)
   }
-  useEffect(refresh, [])
+  useEffect(refresh, [pages])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -55,63 +48,42 @@ function SessionsDrawer(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
-  const groups = useMemo<Group[]>(() => {
+  const groups = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const byCwd = new Map<string, SessionSummary[]>()
-    for (const s of sessions ?? []) {
-      if (q && !s.title.toLowerCase().includes(q) && !s.cwd.toLowerCase().includes(q)) continue
-      const list = byCwd.get(s.cwd) ?? []
-      list.push(s)
-      byCwd.set(s.cwd, list)
-    }
-    // Keep the current folder visible even before it has any saved session.
-    if (currentCwd && !byCwd.has(currentCwd) && !q) byCwd.set(currentCwd, [])
-    return [...byCwd]
-      .map(([cwd, list]) => ({
-        cwd,
-        sessions: list.sort((a, b) => b.lastModified - a.lastModified),
-        latest: cwd === currentCwd ? Infinity : Math.max(0, ...list.map((s) => s.lastModified))
-      }))
-      .sort((a, b) => b.latest - a.latest)
-  }, [sessions, query, currentCwd])
+    const hit = (s: AppSession): boolean =>
+      !q || s.name.toLowerCase().includes(q) || whereOf(s).toLowerCase().includes(q)
+    return ORDER.map((mode) => ({
+      mode,
+      items: (sessions ?? []).filter((s) => s.mode === mode && hit(s))
+    })).filter((g) => g.items.length || !q)
+  }, [sessions, query])
 
-  const openSession = async (s: SessionSummary, newTab = false): Promise<void> => {
+  const show = async (s: AppSession): Promise<void> => {
     close()
-    // Already open in a tab: just show that tab.
-    const open = useStore.getState().tabs.find((t) => t.sessionId === s.id)
-    if (open) return switchTab(open.id)
     try {
-      await window.api.openSession(s.id, s.cwd, newTab)
+      await openSession(s.id)
     } catch (err) {
-      const detail = String((err as Error)?.message ?? err).replace(
-        /^Error invoking remote method '[^']+': (Error: )?/,
-        ''
-      )
-      useStore.getState().pushToast({ label: 'OPEN SESSION', detail, tone: 'warn' })
+      useStore.getState().pushToast({ label: 'OPEN SESSION', detail: errText(err), tone: 'warn' })
     }
   }
-  const newSession = async (cwd: string): Promise<void> => {
-    close()
-    await restartSession(cwd)
-  }
-  const addFolder = async (): Promise<void> => {
-    const dir = await window.api.pickDirectory()
-    if (dir) await newSession(dir)
-  }
-  const saveRename = async (s: SessionSummary): Promise<void> => {
-    const title = renaming?.title.trim()
+  const saveRename = async (s: AppSession): Promise<void> => {
+    const name = renaming?.name.trim()
     setRenaming(null)
-    if (!title || title === s.title) return
-    await window.api.renameSession(s.id, title, s.cwd)
+    if (!name || name === s.name) return
+    await window.api.renameAppSession(s.id, name)
     refresh()
   }
-  const remove = async (s: SessionSummary): Promise<void> => {
+  const remove = async (s: AppSession): Promise<void> => {
     if (confirmDelete !== s.id) {
       setConfirmDelete(s.id)
       return
     }
     setConfirmDelete(null)
-    await window.api.deleteSession(s.id, s.cwd)
+    try {
+      await window.api.deleteAppSession(s.id)
+    } catch (err) {
+      useStore.getState().pushToast({ label: 'DELETE', detail: errText(err), tone: 'warn' })
+    }
     refresh()
   }
 
@@ -130,55 +102,54 @@ function SessionsDrawer(): React.JSX.Element {
         <div className="drawer-tools">
           <input
             className="drawer-search"
-            placeholder="Search titles or paths"
+            placeholder="Search names, folders or documents"
             value={query}
             autoFocus
             onChange={(e) => setQuery(e.target.value)}
           />
-          <button className="btn" onClick={addFolder} disabled={busy}>
-            + Open folder
+          <button
+            className="btn"
+            onClick={() => {
+              close()
+              useStore.getState().setNewPageOpen(true)
+            }}
+          >
+            + New page
           </button>
         </div>
         <div className="drawer-body">
           {sessions === null && <div className="label drawer-empty">Loading…</div>}
-          {sessions !== null && groups.length === 0 && (
+          {sessions !== null && groups.every((g) => !g.items.length) && (
             <div className="drawer-empty">No matching sessions.</div>
           )}
-          {groups.map((g) => {
-            const showAll = expanded.has(g.cwd) || !!query
-            const visible = showAll ? g.sessions : g.sessions.slice(0, PER_GROUP)
-            return (
-              <section
-                className="project"
-                key={g.cwd}
-                data-current={g.cwd === currentCwd ? '1' : '0'}
-              >
-                <div className="project-head">
-                  <div className="project-title">
-                    <span className="project-name">{folderName(g.cwd) || '(unknown folder)'}</span>
-                    <span className="project-path">{g.cwd}</span>
-                  </div>
-                  <button
-                    className="btn btn-quiet"
-                    disabled={busy}
-                    onClick={() => newSession(g.cwd)}
-                  >
-                    + New session
-                  </button>
+          {groups.map((g) => (
+            <section className="project" key={g.mode} data-mode={g.mode}>
+              <div className="project-head">
+                <div className="project-title">
+                  <span className="project-name">
+                    <span className="tab-mode">{MODE_MARK[g.mode]}</span> {MODE_NAME[g.mode]}
+                  </span>
+                  <span className="project-path">
+                    {g.items.length} {g.items.length === 1 ? 'session' : 'sessions'}
+                  </span>
                 </div>
-                <ul className="session-list">
-                  {visible.map((s) => (
+              </div>
+              {g.items.length === 0 && <div className="drawer-empty">None yet.</div>}
+              <ul className="session-list">
+                {g.items.map((s) => {
+                  const page = onPage.get(s.id)
+                  return (
                     <li
                       key={s.id}
                       className="session-item"
-                      data-current={s.id === currentId ? '1' : '0'}
+                      data-current={page && page === activeTab ? '1' : '0'}
                     >
                       {renaming?.id === s.id ? (
                         <input
                           className="session-rename"
-                          value={renaming.title}
+                          value={renaming.name}
                           autoFocus
-                          onChange={(e) => setRenaming({ id: s.id, title: e.target.value })}
+                          onChange={(e) => setRenaming({ id: s.id, name: e.target.value })}
                           onBlur={() => void saveRename(s)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') void saveRename(s)
@@ -191,58 +162,47 @@ function SessionsDrawer(): React.JSX.Element {
                       ) : (
                         <button
                           className="session-open"
-                          disabled={busy && s.id !== currentId}
-                          onClick={() => void openSession(s)}
+                          title={whereOf(s)}
+                          onClick={() => void show(s)}
                         >
-                          <span className="session-title">{s.title}</span>
+                          <span className="session-title">{s.name}</span>
                           <span className="session-meta-line">
-                            {ago(s.lastModified)}
-                            {s.gitBranch && <span className="session-branch">⎇ {s.gitBranch}</span>}
-                            {s.id === currentId && <span className="badge">Current</span>}
+                            {ago(s.lastUsedAt)}
+                            <span className="session-branch">{fileName(whereOf(s))}</span>
+                            {page && (
+                              <span className="badge">
+                                {page === activeTab ? 'On screen' : 'Open'}
+                              </span>
+                            )}
                           </span>
                         </button>
                       )}
                       <div className="session-actions">
-                        {s.id !== currentId && (
-                          <button
-                            className="btn btn-quiet"
-                            title="Open in a new tab, next to the current work"
-                            onClick={() => void openSession(s, true)}
-                          >
-                            New tab
-                          </button>
-                        )}
                         <button
                           className="btn btn-quiet"
-                          onClick={() => setRenaming({ id: s.id, title: s.title })}
+                          onClick={() => setRenaming({ id: s.id, name: s.name })}
                         >
                           Rename
                         </button>
-                        {s.id !== currentId && (
-                          <button
-                            className="btn btn-quiet"
-                            data-danger={confirmDelete === s.id ? '1' : '0'}
-                            onClick={() => void remove(s)}
-                            onBlur={() => confirmDelete === s.id && setConfirmDelete(null)}
-                          >
-                            {confirmDelete === s.id ? 'Delete?' : 'Delete'}
-                          </button>
-                        )}
+                        <button
+                          className="btn btn-quiet"
+                          data-danger={confirmDelete === s.id ? '1' : '0'}
+                          title={DELETES[s.mode]}
+                          onClick={() => void remove(s)}
+                          onBlur={() => confirmDelete === s.id && setConfirmDelete(null)}
+                        >
+                          {confirmDelete === s.id ? 'Delete?' : 'Delete'}
+                        </button>
                       </div>
+                      {confirmDelete === s.id && (
+                        <div className="session-delete-note">{DELETES[s.mode]}</div>
+                      )}
                     </li>
-                  ))}
-                </ul>
-                {!showAll && g.sessions.length > PER_GROUP && (
-                  <button
-                    className="btn btn-quiet project-more"
-                    onClick={() => setExpanded((x) => new Set(x).add(g.cwd))}
-                  >
-                    Show all {g.sessions.length}
-                  </button>
-                )}
-              </section>
-            )
-          })}
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
         </div>
       </aside>
     </div>

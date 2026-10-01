@@ -6,8 +6,8 @@ import type {
   ClaudeEvent,
   MemoryState,
   ServiceState,
-  SessionMode,
-  TabsState
+  TabsState,
+  Timer
 } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
@@ -20,22 +20,13 @@ const api: AppApi = {
   pickDirectory: () => ipcRenderer.invoke('app:pick-directory'),
   getDefaultCwd: () => ipcRenderer.invoke('app:default-cwd'),
   getCharacter: () => ipcRenderer.invoke('app:character'),
-  startSession: (opts) => ipcRenderer.invoke('claude:start', opts),
-  send: (text, attachments, mode) => ipcRenderer.invoke('claude:send', text, attachments, mode),
-  interrupt: (mode) => ipcRenderer.invoke('claude:interrupt', mode),
-  chatEnsure: () => ipcRenderer.invoke('chat:ensure'),
-  chatNew: () => ipcRenderer.invoke('chat:new'),
-  chatFolder: () => ipcRenderer.invoke('chat:folder'),
+  send: (text, attachments, page) => ipcRenderer.invoke('claude:send', text, attachments, page),
+  interrupt: (page) => ipcRenderer.invoke('claude:interrupt', page),
   setPermissionMode: (mode) => ipcRenderer.invoke('claude:set-mode', mode),
   respondPermission: (reqId, decision, extra) =>
     ipcRenderer.invoke('claude:permission', reqId, decision, extra),
   onClaudeEvent: (cb) => {
-    const listener = (
-      _e: IpcRendererEvent,
-      ev: ClaudeEvent,
-      src?: SessionMode,
-      tab?: string
-    ): void => cb(ev, src ?? 'work', tab)
+    const listener = (_e: IpcRendererEvent, ev: ClaudeEvent, page?: string): void => cb(ev, page)
     ipcRenderer.on('claude:event', listener)
     return () => ipcRenderer.removeListener('claude:event', listener)
   },
@@ -53,16 +44,35 @@ const api: AppApi = {
   previewVoice: (line) => ipcRenderer.invoke('voice:preview', line),
   onCharacterChanged: (cb) => subscribe<void>('app:character-changed', cb),
 
-  setModel: (model, mode) => ipcRenderer.invoke('claude:set-model', model, mode),
-  setEffort: (effort, mode) => ipcRenderer.invoke('claude:set-effort', effort, mode),
+  setModel: (model, page) => ipcRenderer.invoke('claude:set-model', model, page),
+  setEffort: (effort, page) => ipcRenderer.invoke('claude:set-effort', effort, page),
   getCapabilities: () => ipcRenderer.invoke('claude:capabilities'),
   pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
   readAttachment: (path) => ipcRenderer.invoke('attachments:read', path),
   getPathForFile: (file) => webUtils.getPathForFile(file),
-  listSessions: () => ipcRenderer.invoke('sessions:list'),
-  openSession: (id, cwd) => ipcRenderer.invoke('sessions:open', id, cwd),
-  renameSession: (id, title, cwd) => ipcRenderer.invoke('sessions:rename', id, title, cwd),
-  deleteSession: (id, cwd) => ipcRenderer.invoke('sessions:delete', id, cwd),
+  listImportable: () => ipcRenderer.invoke('sessions:importable'),
+  appSessions: () => ipcRenderer.invoke('sessions:list'),
+  createSession: (req) => ipcRenderer.invoke('sessions:create', req),
+  openAppSession: (id) => ipcRenderer.invoke('sessions:open', id),
+  renameAppSession: (id, name) => ipcRenderer.invoke('sessions:rename', id, name),
+  deleteAppSession: (id) => ipcRenderer.invoke('sessions:delete', id),
+  pickDocument: () => ipcRenderer.invoke('app:pick-document'),
+  timersList: () => ipcRenderer.invoke('timers:list'),
+  timersAdd: (req) => ipcRenderer.invoke('timers:add', req),
+  timersCancel: (id) => ipcRenderer.invoke('timers:cancel', id),
+  timersSnooze: (id, minutes) => ipcRenderer.invoke('timers:snooze', id, minutes),
+  onTimers: (cb) => subscribe<Timer[]>('timers:changed', cb),
+  studyOpen: (page) => ipcRenderer.invoke('study:open', page),
+  studyIndex: (page, pages) => ipcRenderer.invoke('study:index', page, pages),
+  studySaveAnnotations: (doc, a) => ipcRenderer.invoke('study:annotations', doc, a),
+  studyTranslate: (text) => ipcRenderer.invoke('study:translate', text),
+  studyRead: (page, chunks, full) => ipcRenderer.invoke('study:read', page, chunks, full),
+  studyStopReading: () => ipcRenderer.invoke('study:stop'),
+  studyCapture: (rect) => ipcRenderer.invoke('study:capture', rect),
+  studyExportNotes: (page, withChat) => ipcRenderer.invoke('study:export', page, withChat),
+  listSessionFiles: (page) => ipcRenderer.invoke('files:list', page),
+  openSessionFile: (path) => ipcRenderer.invoke('files:open', path),
+  saveSessionFileAs: (path) => ipcRenderer.invoke('files:save-as', path),
 
   listMcp: () => ipcRenderer.invoke('ext:mcp-list'),
   toggleMcp: (name, enabled) => ipcRenderer.invoke('ext:mcp-toggle', name, enabled),
@@ -113,7 +123,6 @@ const api: AppApi = {
   rewind: (req) => ipcRenderer.invoke('claude:rewind', req),
   tabsList: () => ipcRenderer.invoke('tabs:list'),
   tabsHistory: (id) => ipcRenderer.invoke('tabs:history', id),
-  tabsNew: (cwd) => ipcRenderer.invoke('tabs:new', cwd),
   tabsClose: (id) => ipcRenderer.invoke('tabs:close', id),
   tabsActivate: (id) => ipcRenderer.invoke('tabs:activate', id),
   onTabsChanged: (cb) => subscribe<TabsState>('tabs:changed', cb),

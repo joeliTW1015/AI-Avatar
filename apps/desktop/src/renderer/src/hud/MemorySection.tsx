@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MemoryState } from '../../../shared/types'
+import { MODE_NAME } from './sessionText'
 
 const time = (ts: number): string =>
   new Date(ts).toLocaleString(undefined, {
@@ -124,8 +125,7 @@ export function MemorySection(props: {
             .map((e) => (
               <li key={e.ts + e.text.slice(0, 8)}>
                 <span className="memory-who">
-                  {e.who === 'user' ? '你' : 'Chloe'} · {e.mode === 'chat' ? 'Chat' : 'Work'} ·{' '}
-                  {time(e.ts)}
+                  {e.who === 'user' ? '你' : 'Chloe'} · {MODE_NAME[e.mode] ?? e.mode} · {time(e.ts)}
                 </span>
                 <span>{e.text}</span>
               </li>

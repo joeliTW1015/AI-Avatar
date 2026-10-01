@@ -148,6 +148,8 @@ export interface SessionSummary {
 export interface SpokenLine {
   speech: string
   subtitle?: string
+  /** Speak in this language instead of the voice setting (reading a document aloud) */
+  lang?: Lang
 }
 
 export interface AppSettings {
@@ -231,6 +233,8 @@ export interface AppSettings {
     pet: { width: number; height: number }
     /** Interface sound effects (synthesized, game-menu style) */
     sfx: { enabled: boolean; volume: number }
+    /** Reminder alarm (its own loudness, independent of the interface sounds) */
+    alarm: { volume: number }
   }
   memory: {
     /** Remember things about the user and use them in everything the avatar says */
@@ -321,7 +325,14 @@ export type ClaudeEvent =
       input: Record<string, unknown>
       parentId: string | null
     }
-  | { t: 'tool-result'; toolUseId: string; content: string; isError: boolean }
+  | {
+      t: 'tool-result'
+      toolUseId: string
+      content: string
+      isError: boolean
+      /** Thumbnails of images in the result (a screenshot Claude looked at) */
+      images?: string[]
+    }
   | {
       t: 'permission-request'
       reqId: string
@@ -371,8 +382,111 @@ export interface PermissionExtra {
   mode?: PermissionMode
 }
 
-/** Which Claude session an event or command belongs to: project work, or chatting with the avatar. */
-export type SessionMode = 'work' | 'chat'
+/**
+ * The three ways of working with Claude and the avatar: project work (Claude Code in a folder,
+ * she comments), chatting with her, and studying a document with a reader beside the chat.
+ */
+export type SessionMode = 'work' | 'chat' | 'study'
+
+/** A session the app keeps (sessions.json): one page shows exactly one of these. */
+export interface AppSession {
+  id: string
+  name: string
+  mode: SessionMode
+  /** Work: the project folder. Chat / study: the session's own folder (~/AI_Avatar/<Mode>/<name>) */
+  cwd: string
+  /** Study: the .pdf / .md being read (absolute path; never copied) */
+  doc?: string
+  /** The Claude Code transcript, once there is one */
+  claudeSessionId: string | null
+  /** Study: page count of the document (known once the viewer has opened it) */
+  pages?: number
+  /** Chat: upgraded from the light session to full Claude Code (tools) */
+  full?: boolean
+  /** Model and effort for this session (empty: the app defaults) */
+  model?: string
+  effort?: EffortLevel | ''
+  createdAt: number
+  lastUsedAt: number
+}
+
+/** A reminder: rings at `at` with Chloe saying it's time for `label` */
+export interface Timer {
+  id: string
+  label: string
+  /** When it rings (epoch ms) */
+  at: number
+  createdAt: number
+  /** Ringing now (until stopped, snoozed, or it gives up after a few minutes) */
+  ringing?: boolean
+}
+
+/** A file in a chat / study session's folder */
+export interface SessionFile {
+  path: string
+  /** Relative to the session folder */
+  name: string
+  size: number
+  mtime: number
+}
+
+/** A highlighted passage of a studied document (with an optional note) */
+export interface StudyHighlight {
+  id: string
+  /** PDF page (1-based); 0 for Markdown */
+  page: number
+  /** PDF: boxes on the page as fractions of its width / height [x, y, w, h] */
+  rects: [number, number, number, number][]
+  /** The highlighted text (Markdown: located again by this plus its context) */
+  text: string
+  prefix?: string
+  suffix?: string
+  note?: string
+  createdAt: number
+}
+
+export interface StudyBookmark {
+  id: string
+  page: number
+  label: string
+  /** Markdown: scroll position as a fraction of the document */
+  at?: number
+  createdAt: number
+}
+
+/** Bookmarks, highlights and notes of one document (kept per file path, shared by sessions) */
+export interface StudyAnnotations {
+  doc: string
+  bookmarks: StudyBookmark[]
+  highlights: StudyHighlight[]
+  /** Where the reader was last (PDF page, or Markdown scroll fraction) */
+  lastPage?: number
+  lastScroll?: number
+}
+
+/** A study page's document, as the reader opens it */
+export interface StudyDoc {
+  path: string
+  name: string
+  kind: 'pdf' | 'md'
+  /** PDF bytes, or the Markdown text */
+  data: ArrayBuffer | string
+  annotations: StudyAnnotations
+  /** The per-page text index matches the file (no need to extract it again) */
+  indexed: boolean
+}
+
+/** What the New page dialog asks for */
+export interface NewSessionRequest {
+  name: string
+  mode: SessionMode
+  /** Work: the project folder */
+  cwd?: string
+  /** Study: the document */
+  doc?: string
+  /** Work: adopt an existing Claude Code session (one started in a terminal) */
+  claudeSessionId?: string
+}
 
 export interface MemoryEntry {
   ts: number
@@ -417,7 +531,7 @@ export interface UsageDay {
 
 /** The app's own small-model calls, per purpose */
 export interface HelperUsageTotal {
-  kind: 'narrator' | 'memory' | 'dictation' | 'git'
+  kind: 'narrator' | 'memory' | 'dictation' | 'git' | 'study'
   costUsd: number
   calls: number
   inputTokens: number
@@ -472,6 +586,10 @@ export type AvatarEvent =
   | { t: 'say-end'; id: string }
   | { t: 'emotion'; emotion: Emotion }
   | { t: 'tts-status'; ok: boolean; detail: string }
+  /** A reminder went off: play the alarm in the window showing her */
+  | { t: 'alarm'; id: string; label: string }
+  /** Reading a document aloud: chunk `index` of the passage on `page` is being spoken (-1: done) */
+  | { t: 'reading'; page: string; index: number }
 
 /** Timing of speech audio: phoneme onsets (IPA) and voiced pitch, in seconds from its start */
 export interface SpeechTrack {
@@ -487,13 +605,22 @@ export interface CharacterInfo {
 }
 
 /** One project-work tab (a Claude Code session of its own) */
+/** A page: one open AppSession */
 export interface TabInfo {
   id: string
-  cwd: string
-  /** Folder name, for labels */
+  /** The AppSession shown */
+  appSessionId: string
+  mode: SessionMode
+  /** The session's name, for labels */
   name: string
+  cwd: string
+  /** Study: the document */
+  doc?: string
+  /** Claude Code transcript id */
   sessionId: string | null
-  /** The CLI has run (restored tabs start when first activated) */
+  model: string
+  effort: EffortLevel | ''
+  /** The CLI has run (restored pages start when first shown) */
   started: boolean
 }
 
@@ -524,14 +651,9 @@ export interface RewindResult {
 
 export interface AppApi {
   pickDirectory(): Promise<string | null>
-  startSession(opts: { cwd: string; resume?: string }): Promise<void>
-  send(text: string, attachments?: Attachment[], mode?: SessionMode): Promise<void>
-  interrupt(mode?: SessionMode): Promise<void>
-  /** Start the chat session if it isn't running */
-  chatEnsure(): Promise<void>
-  /** Fresh chat: stop the session, wipe the scratch folder, start again */
-  chatNew(): Promise<void>
-  chatFolder(): Promise<string>
+  /** Send to a page (default: the active one) */
+  send(text: string, attachments?: Attachment[], page?: string): Promise<void>
+  interrupt(page?: string): Promise<void>
   setPermissionMode(mode: PermissionMode): Promise<void>
   respondPermission(
     reqId: string,
@@ -540,8 +662,8 @@ export interface AppApi {
   ): Promise<void>
   getCharacter(): Promise<CharacterInfo>
   getDefaultCwd(): Promise<string>
-  /** `tab`: the work tab an event came from (absent for chat) */
-  onClaudeEvent(cb: (ev: ClaudeEvent, src: SessionMode, tab?: string) => void): () => void
+  /** `page`: the page an event came from (absent for app-wide events such as limits) */
+  onClaudeEvent(cb: (ev: ClaudeEvent, page?: string) => void): () => void
   onAvatarEvent(cb: (ev: AvatarEvent) => void): () => void
 
   getSettings(): Promise<AppSettings>
@@ -560,29 +682,70 @@ export interface AppApi {
   /** Fired when the active character (model, voice or persona) is reloaded */
   onCharacterChanged(cb: () => void): () => void
 
-  setModel(model: string, mode?: SessionMode): Promise<void>
+  /** Model / effort of a page's session (default: the active page); remembered per session */
+  setModel(model: string, page?: string): Promise<void>
   getCapabilities(): Promise<{ models: ModelOption[]; commands: CommandInfo[] } | null>
-  setEffort(effort: EffortLevel | '', mode?: SessionMode): Promise<void>
+  setEffort(effort: EffortLevel | '', page?: string): Promise<void>
   pickAttachments(): Promise<Attachment[]>
   /** Read a dropped file by path (use getPathForFile first) */
   readAttachment(path: string): Promise<Attachment>
   getPathForFile(file: File): string
-  listSessions(): Promise<SessionSummary[]>
-  /** Open a stored session in the active tab, or in a new tab */
-  openSession(id: string, cwd: string, newTab?: boolean): Promise<void>
+  /** Claude Code sessions not yet in the app (started in a terminal), for importing into Work */
+  listImportable(): Promise<SessionSummary[]>
+
+  /** The app's sessions (all modes), most recently used first */
+  appSessions(): Promise<AppSession[]>
+  /** Create a session and open it in a new page; returns the page id */
+  createSession(req: NewSessionRequest): Promise<string>
+  /** Show a session: its page if open, else a new page; returns the page id */
+  openAppSession(id: string): Promise<string>
+  renameAppSession(id: string, name: string): Promise<void>
+  /** Delete a session: its transcript, and for chat / study its folder (never a project folder) */
+  deleteAppSession(id: string): Promise<void>
+  /** Reminders, soonest first */
+  timersList(): Promise<Timer[]>
+  /** In `minutes`, or at a time of day (`at`, epoch ms) */
+  timersAdd(req: { label: string; minutes?: number; at?: number }): Promise<Timer>
+  timersCancel(id: string): Promise<void>
+  /** Ring again in `minutes` */
+  timersSnooze(id: string, minutes: number): Promise<void>
+  onTimers(cb: (list: Timer[]) => void): () => void
+  /** Pick a .pdf / .md to study */
+  pickDocument(): Promise<string | null>
+
+  /** Study: open a page's document (with its annotations) */
+  studyOpen(page: string): Promise<StudyDoc>
+  /** Study: store the text of every page (the tutor greps it instead of reading the PDF) */
+  studyIndex(page: string, pages: string[]): Promise<void>
+  studySaveAnnotations(doc: string, a: StudyAnnotations): Promise<void>
+  /** Study: translate a passage into Traditional Chinese (Haiku) */
+  studyTranslate(text: string): Promise<string>
+  /**
+   * Study: read passages aloud in order, without the usual length limit. `full`: reading the
+   * document (pages from–to) — she says a line before and after, then a summary goes to memory.
+   * Resolves with how many chunks were read; progress arrives as avatar 'reading' events.
+   */
+  studyRead(page: string, chunks: string[], full?: { from: number; to: number }): Promise<number>
+  studyStopReading(): Promise<void>
+  /** Study: a screenshot of part of the window (CSS pixels), as base64 PNG */
+  studyCapture(rect: { x: number; y: number; width: number; height: number }): Promise<string>
+  /** Study: write bookmarks, highlights and notes (and optionally a chat digest) as Markdown */
+  studyExportNotes(page: string, withChat: boolean): Promise<string | null>
+  /** Files in a chat / study page's own folder (default: the active page), newest first */
+  listSessionFiles(page?: string): Promise<SessionFile[]>
+  /** Open a file from a chat / study folder with its default app */
+  openSessionFile(path: string): Promise<void>
+  /** Copy a file from a chat / study folder somewhere the user picks; the chosen path or null */
+  saveSessionFileAs(path: string): Promise<string | null>
 
   tabsList(): Promise<TabsState>
-  /** The transcript replay a tab sent when it resumed (for windows that missed the event) */
+  /** The transcript replay a page sent when it resumed (for windows that missed the event) */
   tabsHistory(id: string): Promise<Extract<ClaudeEvent, { t: 'history' }> | null>
-  /** New tab in `cwd` (default: the active tab's folder); returns its id */
-  tabsNew(cwd?: string): Promise<string>
   tabsClose(id: string): Promise<void>
   tabsActivate(id: string): Promise<void>
   onTabsChanged(cb: (s: TabsState) => void): () => void
   /** Ctrl+W, caught before the window menu could close the window */
   onCloseTabKey(cb: () => void): () => void
-  renameSession(id: string, title: string, cwd: string): Promise<void>
-  deleteSession(id: string, cwd: string): Promise<void>
 
   listMcp(): Promise<McpServerInfo[]>
   toggleMcp(name: string, enabled: boolean): Promise<void>

@@ -1,14 +1,64 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import { formatDuration } from '../../../shared/format'
 import { parseChatReply } from '../../../shared/chatReply'
-import { useStore, type LogItem } from '../store/store'
+import { activePage, useStore, type LogItem } from '../store/store'
 import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
-import { toolSummary } from './toolSummary'
+import { toolLabel, toolSummary } from './toolSummary'
+import { errText } from './tabs'
 
 type ToolItem = Extract<LogItem, { kind: 'tool' }>
+
+const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+/** The file a finished write landed in, when it is inside the page's own folder */
+function madeFile(item: ToolItem, folder: string | null): string | null {
+  if (!folder || !WRITE_TOOLS.has(item.name) || item.result === undefined || item.isError)
+    return null
+  const p = item.input.file_path ?? item.input.notebook_path
+  return typeof p === 'string' && p.startsWith(folder.replace(/\/?$/, '/')) ? p : null
+}
+
+/** A file Chloe (or the tutor) made: open it, or save a copy somewhere else. */
+function FileCard({ path, folder }: { path: string; folder: string }): React.JSX.Element {
+  const [saved, setSaved] = useState<string | null>(null)
+  const name = path.slice(folder.replace(/\/?$/, '/').length)
+  const fail = (err: unknown): void =>
+    useStore.getState().pushToast({ label: 'FILE', detail: errText(err), tone: 'warn' })
+  return (
+    <div className="entry file-card">
+      <span className="file-card-icon" aria-hidden="true">
+        {name.split('.').pop()?.slice(0, 4).toUpperCase() || 'FILE'}
+      </span>
+      <span className="file-card-name" title={path}>
+        {name}
+        {saved && <span className="file-card-saved">Saved to {saved}</span>}
+      </span>
+      <button
+        className="btn-quiet"
+        onClick={() => void window.api.openSessionFile(path).catch(fail)}
+      >
+        Open
+      </button>
+      <button
+        className="btn"
+        onClick={() =>
+          void window.api
+            .saveSessionFileAs(path)
+            .then((to) => to && setSaved(to))
+            .catch(fail)
+        }
+      >
+        Save as…
+      </button>
+    </div>
+  )
+}
 
 const ToolCard = memo(function ToolCard({ item }: { item: ToolItem }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -17,10 +67,13 @@ const ToolCard = memo(function ToolCard({ item }: { item: ToolItem }): React.JSX
     <div className="entry tool" data-state={state} data-nested={item.parentId ? '1' : '0'}>
       <button className="tool-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="tool-dot" />
-        <span className="tool-name">{item.name}</span>
+        <span className="tool-name">{toolLabel(item.name)}</span>
         <span className="tool-summary">{toolSummary(item.name, item.input)}</span>
         <span className="tool-toggle">{open ? 'Hide' : 'Show'}</span>
       </button>
+      {item.images?.map((src, i) => (
+        <img key={i} className="tool-image" src={src} alt="What Claude looked at" />
+      ))}
       {open && (
         <div className="tool-body">
           <ToolInput name={item.name} input={item.input} />
@@ -64,7 +117,9 @@ const TextBlock = memo(function TextBlock({
 }) {
   return (
     <div className={`entry entry-text${streaming ? ' caret' : ''}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+        {text}
+      </ReactMarkdown>
     </div>
   )
 })
@@ -97,12 +152,15 @@ const ChatReply = memo(function ChatReply({
 function Entry({
   item,
   chat,
-  idle
+  idle,
+  folder
 }: {
   item: LogItem
   chat: boolean
   /** No turn is running (rewinding is possible) */
   idle: boolean
+  /** Chat / study pages: their own folder (files made there get a card) */
+  folder: string | null
 }): React.JSX.Element {
   switch (item.kind) {
     case 'user':
@@ -142,8 +200,17 @@ function Entry({
       ) : (
         <TextBlock text={item.text} streaming={item.streaming} />
       )
-    case 'tool':
-      return <ToolCard item={item} />
+    case 'tool': {
+      const file = madeFile(item, folder)
+      return file && folder ? (
+        <>
+          <ToolCard item={item} />
+          <FileCard path={file} folder={folder} />
+        </>
+      ) : (
+        <ToolCard item={item} />
+      )
+    }
     case 'result':
       return (
         <div className="entry entry-result">
@@ -158,8 +225,14 @@ function Entry({
 
 export function LogPanel(): React.JSX.Element {
   const items = useStore((s) => s.items)
-  const chat = useStore((s) => s.view === 'chat')
+  const chat = useStore((s) => activePage(s)?.mode === 'chat')
+  // Only work pages rewind (file checkpoints and forks belong to project work).
+  const work = useStore((s) => (activePage(s)?.mode ?? 'work') === 'work')
   const busy = useStore((s) => s.busy)
+  const folder = useStore((s) => {
+    const p = activePage(s)
+    return p && p.mode !== 'work' ? p.cwd : null
+  })
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
@@ -182,12 +255,14 @@ export function LogPanel(): React.JSX.Element {
           <span className="label">{chat ? 'Conversation' : 'No active task'}</span>
           <span>
             {chat
-              ? 'Say hello to Chloe. She can use tools too; files go to a scratch folder.'
+              ? 'Say hello to Chloe. She looks things up and can make files; they go to this chat’s folder.'
               : 'Type an instruction below to start.'}
           </span>
         </div>
       ) : (
-        items.map((it) => <Entry key={it.id} item={it} chat={chat} idle={!busy} />)
+        items.map((it) => (
+          <Entry key={it.id} item={it} chat={chat} idle={!busy && work} folder={folder} />
+        ))
       )}
     </div>
   )

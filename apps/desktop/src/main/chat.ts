@@ -1,24 +1,11 @@
-import { mkdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
 import type { AppSettings, Lang } from '../shared/types'
 import type { Character } from './character'
 import { wantsSubtitle } from './narrator/summarizer'
-
-/** Scratch folder for chat mode; emptied whenever a new chat starts. */
-export const CHAT_DIR = join(tmpdir(), 'ai-avatar-chat')
 
 const LANG_NAMES: Record<Lang, string> = {
   en: 'English',
   zh: 'Traditional Chinese (Taiwan)',
   ja: 'Japanese'
-}
-
-/** Empty the chat scratch folder (only ever this fixed folder under the temp dir). */
-export function resetChatWorkspace(): void {
-  if (!CHAT_DIR.startsWith(tmpdir() + sep)) throw new Error(`refusing to wipe ${CHAT_DIR}`)
-  rmSync(CHAT_DIR, { recursive: true, force: true })
-  mkdirSync(CHAT_DIR, { recursive: true })
 }
 
 /**
@@ -27,6 +14,11 @@ export function resetChatWorkspace(): void {
  */
 /** What the light chat session answers when a message needs tools (the app then upgrades it). */
 export const NEEDS_TOOLS = '[tools]'
+/** Whether a light-session reply asks for the upgrade (the marker anywhere in it counts). */
+export const asksForTools = (text: string): boolean => text.includes(NEEDS_TOOLS)
+
+/** The light chat session can look things up on its own; anything else needs the upgrade. */
+export const CHAT_LIGHT_TOOLS = ['WebSearch', 'WebFetch']
 
 export function chatSystemPrompt(
   ch: Character,
@@ -52,13 +44,16 @@ export function chatSystemPrompt(
       ? `- After each tagged part, put a line starting with "Subtitle:" with a natural ${sub} translation of that part. Example:\n  [happy] Hello again.\n  Subtitle: (translation)\n  [pensive] I was wondering how your day went.\n  Subtitle: (translation)`
       : '- Do not add translation lines.',
     `- Reply in ${speech} even when the user writes in another language.`,
+    '- You can look at the user\'s screen with see_screen when you need to see something to help them (they say "look at this", ask about an error or a window, or mention something on screen). Only then, never out of curiosity; they are asked each time. Talk about what you see naturally, as if glancing over at their screen.',
     ...(light
       ? [
-          `- Right now you have no tools. If answering needs files, writing or running code, commands, or the web (looking something up, news, prices, the weather), reply with exactly ${NEEDS_TOOLS} and nothing else: the app gives you your tools and repeats the message. Everything else, just answer.`
+          '- You can search the web (WebSearch) and read pages (WebFetch). For factual or everyday questions (facts, figures, news, prices, the weather, places, products, opening hours, how to do something) look it up first instead of answering from memory, then answer in your own spoken words.',
+          `- You have no other tools right now. When the user asks for anything that needs files (making, saving, reading or editing one), writing or running code, or commands: do not explain and do not apologize; your whole reply must be exactly ${NEEDS_TOOLS} (no emotion tag, no subtitle, nothing else). The app then gives you all your tools and repeats the message. Everything else, just answer.`
         ]
       : [
           '- You have every Claude Code tool. When the user asks for something long (code, documents, lists, research), do the work with your tools, save results as files in the current folder, and just say briefly what you made.',
-          '- The current folder is a scratch workspace that is emptied when a new chat starts. Do not touch files outside it unless the user explicitly asks.',
+          "- The current folder is this chat's own folder: files you make go here (the user can open or save them from the chat), and it is deleted with the chat. Do not touch files outside it unless the user explicitly asks.",
+          '- For factual or everyday questions, look things up on the web before answering.',
           '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
         ]),
     ...(memory ? ['', '## What you remember', memory] : [])

@@ -1,7 +1,7 @@
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 
 /** What a small-model call was for (shown separately in the Usage panel) */
-export type HelperKind = 'narrator' | 'memory' | 'dictation' | 'git'
+export type HelperKind = 'narrator' | 'memory' | 'dictation' | 'git' | 'study'
 
 export interface HelperUsage {
   kind: HelperKind

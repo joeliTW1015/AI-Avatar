@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Attachment, CommandInfo } from '../../../shared/types'
-import { useStore } from '../store/store'
+import { activePage, useStore } from '../store/store'
+import { readingPrefix } from '../study/ask'
 import { CommandPalette } from './CommandPalette'
 import { filterCommands, LOCAL_COMMANDS, runLocalCommand } from './commands'
 import { MicButton } from './MicButton'
@@ -35,7 +36,7 @@ export function InputBar(): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const busy = useStore((s) => s.busy)
-  const view = useStore((s) => s.view)
+  const view = useStore((s) => activePage(s)?.mode ?? 'work')
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
   const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
@@ -93,7 +94,12 @@ export function InputBar(): React.JSX.Element {
     setAttachments([])
     setActive(0)
     if (!files.length && runLocalCommand(t)) return
-    void window.api.send(t, files.length ? files : undefined, useStore.getState().view)
+    // Study questions say where the reader is (slash commands go as typed).
+    const st = useStore.getState()
+    const page = activePage(st)
+    const text =
+      page?.mode === 'study' && !t.startsWith('/') ? readingPrefix(page, st.studyPos) + t : t
+    void window.api.send(text, files.length ? files : undefined)
   }
 
   // Commands whose arguments are all optional run immediately; required ones wait for input.
@@ -261,7 +267,7 @@ export function InputBar(): React.JSX.Element {
               }
             }}
           />
-          <TalkButton target={() => useStore.getState().view} />
+          <TalkButton />
         </div>
         <textarea
           ref={ref}
@@ -273,9 +279,13 @@ export function InputBar(): React.JSX.Element {
               ? busy
                 ? 'Chloe is replying…'
                 : 'Talk to Chloe'
-              : busy
-                ? 'Working — you can type the next instruction'
-                : 'What should Claude do? Type / for commands'
+              : view === 'study'
+                ? busy
+                  ? 'Explaining…'
+                  : 'Ask about the document · / for commands'
+                : busy
+                  ? 'Working — you can type the next instruction'
+                  : 'What should Claude do? Type / for commands'
           }
           onChange={(e) => {
             setText(e.target.value)
@@ -291,7 +301,7 @@ export function InputBar(): React.JSX.Element {
           }}
         />
         {busy && !canSend ? (
-          <button className="send" data-kind="stop" onClick={() => window.api.interrupt(view)}>
+          <button className="send" data-kind="stop" onClick={() => window.api.interrupt()}>
             Stop
           </button>
         ) : (

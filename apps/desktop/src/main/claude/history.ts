@@ -1,7 +1,25 @@
+import { nativeImage } from 'electron'
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AttachmentSummary, ClaudeEvent, TodoItem } from '../../shared/types'
 
 export const MAX_TOOL_RESULT_CHARS = 20_000
+
+/** Thumbnails (data URLs) of the images in a tool result, e.g. a screenshot Claude looked at. */
+export function imagesOf(content: unknown): { images?: string[] } {
+  if (!Array.isArray(content)) return {}
+  const images: string[] = []
+  for (const c of content as { type?: string; source?: { data?: string }; data?: string }[]) {
+    if (c?.type !== 'image' || images.length >= 2) continue
+    const data = c.source?.data ?? c.data
+    if (!data) continue
+    const img = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
+    if (img.isEmpty()) continue
+    const { width } = img.getSize()
+    const thumb = width > 360 ? img.resize({ width: 360, quality: 'good' }) : img
+    images.push(`data:image/jpeg;base64,${thumb.toJPEG(70).toString('base64')}`)
+  }
+  return images.length ? { images } : {}
+}
 
 export function stringifyToolResult(content: unknown): string {
   if (content == null) return ''
@@ -55,6 +73,7 @@ export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
             t: 'tool-result',
             toolUseId: String(b.tool_use_id),
             content: stringifyToolResult(b.content).slice(0, MAX_TOOL_RESULT_CHARS),
+            ...imagesOf(b.content),
             isError: !!b.is_error
           })
         } else if (b.type === 'text' && typeof b.text === 'string' && !isMetaText(b.text)) {

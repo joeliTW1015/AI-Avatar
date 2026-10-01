@@ -1,5 +1,8 @@
-import type { PermissionMode, SessionMode } from '../../../shared/types'
-import { switchView, useStore } from '../store/store'
+import type { PermissionMode } from '../../../shared/types'
+import { activePage, useStore } from '../store/store'
+import { MODE_NAME, fileName } from './sessionText'
+import { FilesMenu } from './FilesMenu'
+import { StudyViewSwitch } from '../study/StudyViewSwitch'
 import { ModelSwitch } from './ModelSwitch'
 
 const MODES: { mode: PermissionMode; label: string; title: string }[] = [
@@ -17,26 +20,16 @@ const MODES: { mode: PermissionMode; label: string; title: string }[] = [
   }
 ]
 
-const VIEWS: { view: SessionMode; label: string; title: string }[] = [
-  {
-    view: 'work',
-    label: 'Work',
-    title: 'Work in the project; Chloe reports in short summaries (Ctrl+J)'
-  },
-  {
-    view: 'chat',
-    label: 'Chat',
-    title: 'Talk with Chloe directly; she works in a scratch folder (Ctrl+J)'
-  }
-]
-
-/** Top of the log panel: how Claude runs (mode, model, effort) and what this session has cost. */
+/**
+ * Top of the log panel: which session this page is (mode, name, folder or document), how
+ * Claude runs in it (permission mode for work, model, effort) and what it has cost.
+ */
 export function SessionBar(): React.JSX.Element {
   const mode = useStore((s) => s.mode)
-  const view = useStore((s) => s.view)
+  const page = useStore(activePage)
   const sessionId = useStore((s) => s.sessionId)
   const cost = useStore((s) => s.costUsd)
-  const busy = useStore((s) => s.busy)
+  const kind = page?.mode ?? 'work'
 
   const changeMode = async (m: PermissionMode): Promise<void> => {
     const st = useStore.getState()
@@ -61,22 +54,35 @@ export function SessionBar(): React.JSX.Element {
 
   return (
     <div className="session-bar">
-      <div className="session-row">
-        <span className="label">View</span>
-        <div className="modes view-switch" role="group" aria-label="Work or chat">
-          {VIEWS.map((v) => (
-            <button
-              key={v.view}
-              aria-pressed={view === v.view}
-              title={v.title}
-              onClick={() => switchView(v.view)}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
+      <div className="session-row session-head">
+        <span className="session-kind label" data-mode={kind}>
+          {MODE_NAME[kind]}
+        </span>
+        <span className="session-name" title={page?.name}>
+          {page?.name ?? '—'}
+        </span>
+        <button
+          className="btn-quiet session-where"
+          title={`${page?.doc ?? page?.cwd ?? ''}\nOpen ${page?.doc ? 'the document' : 'the folder'}`}
+          onClick={() => {
+            const p = page?.doc ?? page?.cwd
+            if (p) void window.api.openPath(p)
+          }}
+        >
+          {page?.doc ? fileName(page.doc) : (page?.cwd ?? '')}
+        </button>
+        {kind !== 'work' && page && <FilesMenu page={page.id} />}
+        {kind !== 'work' && page && (
+          <button
+            className="btn-quiet"
+            title={`Open this session's folder\n${page.cwd}`}
+            onClick={() => void window.api.openPath(page.cwd)}
+          >
+            Folder
+          </button>
+        )}
       </div>
-      {view === 'work' ? (
+      {kind === 'work' ? (
         <div className="session-row">
           <span className="label">Mode</span>
           <div className="modes" role="group" aria-label="Permission mode">
@@ -94,32 +100,14 @@ export function SessionBar(): React.JSX.Element {
         </div>
       ) : (
         <div className="session-row">
-          <span className="label">Chat</span>
-          <div className="chat-actions">
-            <button
-              className="btn"
-              disabled={busy}
-              title="Clear the conversation and scratch folder and start over (she still remembers you)"
-              onClick={() => {
-                useStore.getState().reset()
-                void window.api.chatNew()
-              }}
-            >
-              New chat
-            </button>
-            <button
-              className="btn-quiet"
-              onClick={async () => void window.api.openPath(await window.api.chatFolder())}
-            >
-              Open folder
-            </button>
-            <span
-              className="chat-mode-note"
-              title="Chat mode accepts file edits in its scratch folder automatically"
-            >
-              Accept Edits
-            </span>
-          </div>
+          <span className="label">Mode</span>
+          {kind === 'study' && <StudyViewSwitch />}
+          <span
+            className="chat-mode-note"
+            title={`${MODE_NAME[kind]} pages accept file edits in their own folder automatically`}
+          >
+            Accept Edits
+          </span>
         </div>
       )}
       <ModelSwitch />

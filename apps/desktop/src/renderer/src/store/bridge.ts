@@ -14,7 +14,8 @@ export function useBridge(): void {
       window.api.onSettingsChanged(s.setSettings),
       window.api.onCharacterChanged(s.bumpCharacter),
       window.api.onServices(s.setServices),
-      window.api.onTabsChanged(s.setTabs)
+      window.api.onTabsChanged(s.setTabs),
+      window.api.onTimers(s.setTimers)
     ]
     // Tabs restored at launch may have replayed their transcripts before this window listened.
     window.api.tabsList().then(async (t) => {
@@ -22,10 +23,11 @@ export function useBridge(): void {
       for (const tab of t.tabs) {
         if (!tab.started || logOf(useStore.getState(), tab.id).items.length) continue
         const history = await window.api.tabsHistory(tab.id)
-        if (history) useStore.getState().applyClaude(history, 'work', tab.id)
+        if (history) useStore.getState().applyClaude(history, tab.id)
       }
     })
     window.api.servicesStatus().then(s.setServices)
+    window.api.timersList().then(s.setTimers)
     window.api.getDefaultCwd().then(s.setCwd)
     // The CLI starts with the app, so capabilities may have arrived before we subscribed.
     window.api.getCapabilities().then((c) => c && s.applyClaude({ t: 'capabilities', ...c }))

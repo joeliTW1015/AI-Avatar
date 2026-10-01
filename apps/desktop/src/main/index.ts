@@ -9,22 +9,31 @@ import {
   net,
   Menu,
   Tray,
+  nativeTheme,
   session as electronSession
 } from 'electron'
-import { join, normalize, relative, isAbsolute } from 'node:path'
+import { basename, join, normalize, relative, isAbsolute } from 'node:path'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
-import { WorkTabs, projectName } from './claude/workTabs'
+import { TimerService } from './timers'
+import { Pages, type Page } from './claude/pages'
+import { SessionRegistry, ownedFolder } from './sessions/registry'
+import { copyOut, inside, listFiles } from './sessions/files'
+import { STUDY_TOOLS, studySystemPrompt } from './study/prompt'
+import * as study from './study/service'
 import type {
   AppSettings,
   Attachment,
   AvatarEvent,
   CharacterConfig,
+  AppSession,
   ClaudeEvent,
   EffortLevel,
+  NewSessionRequest,
   HookEntry,
   McpAddRequest,
   PermissionDecision,
@@ -32,10 +41,11 @@ import type {
   PermissionMode,
   MemoryState,
   RewindRequest,
+  StudyAnnotations,
+  Timer,
   TabsState,
   ServiceName,
   ServiceState,
-  SessionMode,
   SettingsPatch,
   SpokenLine
 } from '../shared/types'
@@ -44,7 +54,7 @@ import * as ext from './extensions'
 import * as cfg from './claudeConfig'
 import * as git from './git'
 import { Dictation } from './voice/dictation'
-import { ClaudeSession } from './claude/session'
+import { listClaudeSessions, type SessionProfile } from './claude/session'
 import {
   characterInfo,
   charactersRoot,
@@ -56,7 +66,7 @@ import {
   useVoiceCandidate,
   type Character
 } from './character'
-import { Narrator } from './narrator/narrator'
+import { Narrator, type WorkTabRef } from './narrator/narrator'
 import { DEFAULT_PROMPT_TEMPLATE, SettingsStore } from './settings'
 import { GptSovitsTts } from './tts/gptSovits'
 import { ServiceManager } from './services'
@@ -65,7 +75,7 @@ import { setHelperUsageSink } from './claude/helperUsage'
 import { ChloeMemory } from './memory'
 import { formatDuration } from '../shared/format'
 import { LimitsTracker } from './claude/limits'
-import { CHAT_DIR, NEEDS_TOOLS, chatSystemPrompt, resetChatWorkspace } from './chat'
+import { CHAT_LIGHT_TOOLS, chatSystemPrompt } from './chat'
 
 // Serves character assets (VRM, VRMA) to the renderer from the characters directory.
 protocol.registerSchemesAsPrivileged([
@@ -78,6 +88,15 @@ protocol.registerSchemesAsPrivileged([
       corsEnabled: true,
       stream: true
     }
+  },
+  // pdf.js data (cmaps, fonts, wasm) and files next to a studied Markdown document.
+  {
+    scheme: 'pdfjs',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  },
+  {
+    scheme: 'studydoc',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
   }
 ])
 
@@ -103,16 +122,22 @@ function loadRenderer(win: BrowserWindow, hash = ''): void {
 function send(
   channel: string,
   payload?:
-    ClaudeEvent | AvatarEvent | AppSettings | ServiceState[] | MemoryState | TabsState | boolean,
-  src?: SessionMode,
-  /** The work tab a Claude event came from */
-  tab?: string
+    | ClaudeEvent
+    | AvatarEvent
+    | AppSettings
+    | ServiceState[]
+    | MemoryState
+    | TabsState
+    | Timer[]
+    | boolean,
+  /** The page a Claude event came from */
+  page?: string
 ): void {
   if (channel === 'avatar:event') {
-    ;(pet?.window ?? mainWindow)?.webContents.send(channel, payload, src)
+    ;(pet?.window ?? mainWindow)?.webContents.send(channel, payload)
     return
   }
-  for (const win of [mainWindow, pet?.window]) win?.webContents.send(channel, payload, src, tab)
+  for (const win of [mainWindow, pet?.window]) win?.webContents.send(channel, payload, page)
 }
 
 /** Back to the full window (leaves pet mode). */
@@ -152,7 +177,7 @@ function notify(title: string, body: string): void {
 function requestSummary(ev: Extract<ClaudeEvent, { t: 'permission-request' }>): string {
   if (ev.toolName === 'ExitPlanMode') return 'Plan ready for review'
   const i = ev.input
-  const first = [i.command, i.file_path, i.notebook_path, i.url, i.query, ev.title].find(
+  const first = [i.command, i.file_path, i.notebook_path, i.url, i.query, i.reason, ev.title].find(
     (v) => typeof v === 'string' && v
   )
   return String(first ?? '').slice(0, 120)
@@ -180,8 +205,9 @@ class Runtime {
       this.tts,
       settings,
       (ev) => send('avatar:event', ev),
-      // The pet is there to keep the user company, so she may talk while it is open.
-      () => !!mainWindow?.isFocused() || !!pet?.open,
+      // Idle remarks only while the main window is in front: the pet stays quiet so the user can
+      // rest (it still reports turns, reads approvals and rings reminders).
+      () => !!mainWindow?.isFocused() && !pet?.open,
       this.memory
     )
     this.warmup()
@@ -235,6 +261,9 @@ app.commandLine.appendSwitch('disable-accelerated-video-encode')
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('dev.ai-avatar')
+  // The UI is light only: keep Chromium's own controls (text fields, dropdowns, scrollbars) off
+  // a dark desktop theme, which would give them light text on the app's white fields.
+  nativeTheme.themeSource = 'light'
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -276,6 +305,7 @@ app.whenReady().then(() => {
   const reloadCharacter = (): void => {
     rt.dispose()
     rt = new Runtime(settings().character, settings)
+    rt.narrator.petOpen = !!pet?.open
     send('app:character-changed')
   }
 
@@ -300,73 +330,94 @@ app.whenReady().then(() => {
 
   const usage = new UsageLog()
   setHelperUsageSink((u) => usage.recordHelper(u))
-  // Plan usage meters: one tracker fed by every session (work tabs and chat).
+  // Plan usage meters: one tracker fed by every page's session.
   const limits = new LimitsTracker(
-    () => [...tabs.all().map((t) => t.session), chat],
+    () => pages.all().map((p) => p.session),
     (l) => {
-      send('claude:event', { t: 'limits', ...l }, 'work')
+      send('claude:event', { t: 'limits', ...l })
       usage.recordLimits(l.fiveHour, l.week)
     }
   )
-  // Chat mode: Claude Code speaking as the avatar, in a scratch folder. It starts light (its own
-  // prompt, no tools) and becomes a full Claude Code session the first time a message needs tools;
-  // the transcript is kept so the upgrade can resume it (chat sessions are hidden from Sessions).
-  let chatFull = false
-  let chatEscalate = false
-  let lastChatText = ''
-  const chat = new ClaudeSession(settings, {
-    appendSystemPrompt: () => chatSystemPrompt(rt.character, settings(), rt.memory.promptBlock()),
-    light: () =>
-      chatFull ? null : chatSystemPrompt(rt.character, settings(), rt.memory.promptBlock(), true),
-    permissionMode: 'acceptEdits',
-    persistSession: true,
-    model: () => settings().chat.model,
-    effort: () => settings().chat.effort
-  })
-  const ensureChat = async (): Promise<void> => {
-    if (chat.running) return
-    resetChatWorkspace()
-    await chat.start({ cwd: CHAT_DIR })
-  }
-  chat.on((ev) => {
-    if (limits.observe(ev)) return
-    send('claude:event', ev, 'chat')
-    rt.narrator.handleChat(ev)
-    if (ev.t === 'user') lastChatText = ev.text
-    if (ev.t === 'text' && !chatFull && ev.text.trim() === NEEDS_TOOLS) chatEscalate = true
-    if (ev.t === 'result') {
-      usage.recordTurn(ev, CHAT_DIR, chat.sessionId)
-      if (chatEscalate) {
-        // Upgrade to a full session (same conversation) and ask again.
-        chatEscalate = false
-        chatFull = true
-        const resume = chat.sessionId ?? undefined
-        void chat
-          .start({ cwd: CHAT_DIR, resume })
-          .then(() => chat.send(`(Your tools are available now.) ${lastChatText}`, [], false))
-          .catch((err) => console.error('[chat] upgrade failed:', err))
-      }
-    }
-    if (ev.t === 'permission-request' && settings().ui.notifications.permission)
-      notify(`${rt.character.config.name} · Approval needed: ${ev.toolName}`, requestSummary(ev))
-  })
 
-  // Project work: one Claude Code session per tab; events carry the tab they came from.
-  const tabs: WorkTabs = new WorkTabs(
+  /**
+   * How a session of each mode runs. Work: Claude Code as configured. Chat: the avatar herself,
+   * light (her own prompt, web tools) until a message needs files or commands, then full Claude
+   * Code on the same transcript. Study: a tutor with its own prompt and reading / note tools.
+   */
+  const profileFor = (sess: () => AppSession): SessionProfile => {
+    const mode = sess().mode
+    const model = (): string => sess().model || (mode === 'chat' ? settings().chat.model : '')
+    const effort = (): EffortLevel | '' =>
+      sess().effort || (mode === 'chat' ? settings().chat.effort : '')
+    if (mode === 'work') return { model, effort }
+    if (mode === 'chat')
+      return {
+        model,
+        effort,
+        permissionMode: 'acceptEdits',
+        autoAllow: CHAT_LIGHT_TOOLS,
+        appendSystemPrompt: () =>
+          chatSystemPrompt(rt.character, settings(), rt.memory.promptBlock()),
+        custom: () =>
+          sess().full
+            ? null
+            : {
+                systemPrompt: chatSystemPrompt(
+                  rt.character,
+                  settings(),
+                  rt.memory.promptBlock(),
+                  true
+                ),
+                tools: CHAT_LIGHT_TOOLS,
+                noThinking: true
+              }
+      }
+    return {
+      model,
+      effort,
+      permissionMode: 'acceptEdits',
+      // Reading and looking things up never needs a click; writes stay in its folder (acceptEdits).
+      autoAllow: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
+      custom: () => ({ systemPrompt: studySystemPrompt(sess(), sess().pages), tools: STUDY_TOOLS })
+    }
+  }
+
+  /** The narrator's view of a page */
+  const pageRef = (page: Page): WorkTabRef => {
+    const s = pages.sessionOf(page)
+    return {
+      id: page.id,
+      name: s.name,
+      mode: s.mode,
+      active: page === pages.active(),
+      many: pages.all().length > 1
+    }
+  }
+
+  // One Claude Code session per page; events carry the page they came from.
+  const registry = new SessionRegistry()
+  const pages: Pages = new Pages(
     settings,
-    defaultCwd,
-    (tab, ev) => {
+    registry,
+    profileFor,
+    (page, ev) => {
       if (limits.observe(ev)) return
-      send('claude:event', ev, 'work', tab.id)
-      const many = tabs.all().length > 1
-      const name = projectName(tab.cwd)
-      rt.narrator.handle(ev, { id: tab.id, name, active: tab === tabs.active(), many })
-      if (ev.t === 'result') usage.recordTurn(ev, tab.cwd, tab.session.sessionId)
+      send('claude:event', ev, page.id)
+      const ref = pageRef(page)
+      rt.narrator.handle(ev, ref)
+      const s = pages.sessionOf(page)
+      if (ev.t === 'result') usage.recordTurn(ev, s.cwd, page.session.sessionId)
       const n = settings().ui.notifications
-      const who = many ? `${rt.character.config.name} · ${name}` : rt.character.config.name
+      const who = ref.many ? `${rt.character.config.name} · ${s.name}` : rt.character.config.name
       if (ev.t === 'permission-request' && n.permission) {
         notify(`${who} · Approval needed: ${ev.toolName}`, requestSummary(ev))
-      } else if (ev.t === 'result' && n.done && !ev.interrupted && ev.durationMs > 10_000) {
+      } else if (
+        ev.t === 'result' &&
+        n.done &&
+        s.mode !== 'chat' &&
+        !ev.interrupted &&
+        ev.durationMs > 10_000
+      ) {
         const secs = formatDuration(ev.durationMs)
         notify(
           `${who} · ${ev.isError ? 'Task failed' : 'Task complete'}`,
@@ -376,17 +427,144 @@ app.whenReady().then(() => {
         )
       }
     },
-    () => send('tabs:changed', tabs.list())
+    () => send('tabs:changed', pages.list())
   )
+  /** The active page's folder (git, extensions, attachments) */
+  const cwd = (): string => {
+    const page = pages.active()
+    return page ? pages.sessionOf(page).cwd : defaultCwd
+  }
+
+  protocol.handle('pdfjs', (req) => study.servePdfjs(req))
+  protocol.handle('studydoc', (req) => study.serveDocFile(req, (id) => registry.get(id)))
+
+  // Study pages: the document, its text index and annotations, translation, reading aloud.
+  const studySession = (pageId: string): AppSession => {
+    const s = pages.sessionOf(pages.pick(pageId))
+    if (s.mode !== 'study') throw new Error('Not a study page')
+    return s
+  }
+  ipcMain.handle('study:open', (_e, pageId: string) => study.openDoc(studySession(pageId)))
+  ipcMain.handle('study:index', (_e, pageId: string, texts: string[]) => {
+    const s = studySession(pageId)
+    study.writeIndex(s, texts)
+    registry.update(s.id, { pages: texts.length })
+  })
+  ipcMain.handle('study:annotations', (_e, doc: string, a: StudyAnnotations) =>
+    study.saveAnnotations(doc, a)
+  )
+  ipcMain.handle('study:translate', (_e, text: string) => study.translate(text))
+  let reading = 0
+  ipcMain.handle(
+    'study:read',
+    async (_e, pageId: string, chunks: string[], full?: { from: number; to: number }) => {
+      const s = studySession(pageId)
+      const run = ++reading
+      const doc = basename(s.doc ?? '')
+      const range =
+        full && full.to > full.from ? `pages ${full.from}–${full.to}` : `page ${full?.from}`
+      if (full)
+        await rt.narrator.studyRemark(
+          `[Study] The user asked you to read "${doc}" aloud to them, starting at page ${full.from}. Before you start, say one short line in character (you're about to read it to them). Output one line of JSON only.`,
+          'happy'
+        )
+      if (run !== reading) return 0
+      const read = await rt.narrator.readAloud(chunks, (index) =>
+        send('avatar:event', { t: 'reading', page: pageId, index })
+      )
+      if (!full || !read || run !== reading) return read
+      const text = chunks.slice(0, read).join('\n')
+      void rt.narrator.studyRemark(
+        `[Study] You just finished reading part of "${doc}" aloud to the user (${read === chunks.length ? `up to page ${full.to}` : 'they stopped you partway'}). Say one short line in character: a thought about what you read, or a gentle check-in. Excerpt of the end:\n${text.slice(-1200)}\nOutput one line of JSON only.`,
+        'pensive'
+      )
+      // The summary takes a while; it lands in the session folder and her memory afterwards.
+      void study
+        .summarize(text)
+        .then(({ summary, memo }) => {
+          if (summary)
+            appendFileSync(
+              join(s.cwd, 'summary.md'),
+              `\n## ${doc} · ${range} · ${new Date().toLocaleString()}\n\n${summary}\n`
+            )
+          if (memo) rt.memory.add('chloe', 'study', `I read "${doc}" (${range}) aloud: ${memo}`)
+        })
+        .catch((err) => console.error('[study] summary failed:', err))
+      return read
+    }
+  )
+  ipcMain.handle(
+    'study:capture',
+    async (_e, r: { x: number; y: number; width: number; height: number }) => {
+      const rect = {
+        x: Math.max(0, Math.round(r.x)),
+        y: Math.max(0, Math.round(r.y)),
+        width: Math.max(1, Math.round(r.width)),
+        height: Math.max(1, Math.round(r.height))
+      }
+      const img = await mainWindow!.webContents.capturePage(rect)
+      return img.toPNG().toString('base64')
+    }
+  )
+  ipcMain.handle('study:stop', () => {
+    reading++
+    rt.narrator.hush()
+  })
+  ipcMain.handle('study:export', async (_e, pageId: string, withChat: boolean) => {
+    const s = studySession(pageId)
+    const md = await study.exportNotes(s, withChat)
+    const stem = basename(s.doc ?? 'notes').replace(/\.[^.]+$/, '')
+    const res = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Export notes',
+      defaultPath: join(s.cwd, `notes-${stem}.md`),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, md)
+    return res.filePath
+  })
 
   ipcMain.handle('app:pick-directory', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, {
       properties: ['openDirectory'],
-      defaultPath: tabs.active().cwd
+      defaultPath: cwd()
     })
     return res.canceled ? null : res.filePaths[0]
   })
-  ipcMain.handle('app:default-cwd', () => tabs.active().cwd)
+  ipcMain.handle('app:pick-document', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Open a document to study',
+      properties: ['openFile'],
+      filters: [{ name: 'PDF or Markdown', extensions: ['pdf', 'md', 'markdown'] }]
+    })
+    return res.canceled ? null : res.filePaths[0]
+  })
+  ipcMain.handle('app:default-cwd', () => cwd())
+
+  // Files made in chat / study folders: listed, opened or saved elsewhere — only inside those.
+  const sessionFile = (p: string): string => {
+    const ok = registry.list().some((s) => ownedFolder(s.mode, s.cwd) && inside(s.cwd, p))
+    if (!ok) throw new Error('Not a file of a chat or study session')
+    return p
+  }
+  ipcMain.handle('files:list', (_e, pageId?: string) => {
+    const s = pages.sessionOf(pages.pick(pageId))
+    return ownedFolder(s.mode, s.cwd) ? listFiles(s.cwd) : []
+  })
+  ipcMain.handle('files:open', async (_e, p: string) => {
+    const err = await shell.openPath(sessionFile(p))
+    if (err) throw new Error(err)
+  })
+  ipcMain.handle('files:save-as', async (_e, p: string) => {
+    const from = sessionFile(p)
+    const res = await dialog.showSaveDialog(mainWindow!, {
+      title: 'Save a copy',
+      defaultPath: join(app.getPath('downloads'), basename(from))
+    })
+    if (res.canceled || !res.filePath) return null
+    copyOut(from, res.filePath)
+    return res.filePath
+  })
   ipcMain.handle('app:character', () => characterInfo(rt.character))
 
   ipcMain.handle('settings:get', () => settings())
@@ -413,65 +591,25 @@ app.whenReady().then(() => {
     )
   )
 
-  ipcMain.handle('claude:start', (_e, opts: { cwd: string; resume?: string }) => {
-    // Switching the project folder only affects the active tab.
-    const tab = tabs.active()
-    tab.cwd = opts.cwd
-    tab.started = true
-    tab.session.cwd = opts.cwd
-    send('tabs:changed', tabs.list())
-    return tab.session.start(opts)
-  })
   ipcMain.handle(
     'claude:send',
-    async (_e, text: string, attachments?: Attachment[], mode?: SessionMode) => {
-      if (mode !== 'chat') {
-        const tab = tabs.active()
-        await tabs.ensure(tab)
-        return tab.session.send(text, attachments)
-      }
-      await ensureChat()
-      return chat.send(text, attachments)
+    async (_e, text: string, attachments?: Attachment[], pageId?: string) => {
+      const page = pages.pick(pageId)
+      await pages.ensure(page)
+      return page.session.send(text, attachments)
     }
   )
-  ipcMain.handle('chat:ensure', () => ensureChat())
-  ipcMain.handle('chat:new', async () => {
-    const old = chat.sessionId
-    await chat.stop()
-    chatFull = false
-    chatEscalate = false
-    if (old) void chat.deleteSession(old, CHAT_DIR).catch(() => {})
-    resetChatWorkspace()
-    await chat.start({ cwd: CHAT_DIR })
-  })
-  ipcMain.handle('chat:folder', () => CHAT_DIR)
-  // Chat follows the Claude Code model and effort settings.
-  // Chat has its own model and effort; empty ones follow the Claude Code settings.
-  ipcMain.handle('claude:set-model', async (_e, model: string, mode?: SessionMode) => {
-    if (mode === 'chat') {
-      store.update({ chat: { model } })
-      if (chat.running) await chat.setModel(model || settings().claude.model)
-      return
-    }
-    store.update({ claude: { model } })
-    await tabs.activeSession.setModel(model)
-    if (chat.running && !settings().chat.model) await chat.setModel(model)
-  })
-  ipcMain.handle('claude:set-effort', async (_e, effort: EffortLevel | '', mode?: SessionMode) => {
-    if (mode === 'chat') {
-      store.update({ chat: { effort } })
-      if (chat.running) await chat.setEffort(effort || settings().claude.effort)
-      return
-    }
-    store.update({ claude: { effort } })
-    await tabs.activeSession.setEffort(effort)
-    if (chat.running && !settings().chat.effort) await chat.setEffort(effort)
-  })
-  ipcMain.handle('claude:capabilities', () => tabs.activeSession.getCapabilities())
+  ipcMain.handle('claude:set-model', (_e, model: string, pageId?: string) =>
+    pages.setModel(pageId, model)
+  )
+  ipcMain.handle('claude:set-effort', (_e, effort: EffortLevel | '', pageId?: string) =>
+    pages.setEffort(pageId, effort)
+  )
+  ipcMain.handle('claude:capabilities', () => pages.active()?.session.getCapabilities() ?? null)
   ipcMain.handle('attachments:pick', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, {
       properties: ['openFile', 'multiSelections'],
-      defaultPath: tabs.active().cwd
+      defaultPath: cwd()
     })
     return res.canceled ? [] : res.filePaths.map(readAttachment)
   })
@@ -511,71 +649,67 @@ app.whenReady().then(() => {
     rt.narrator.cue(key)
   )
 
-  ipcMain.handle('ext:mcp-list', () => tabs.activeSession.listMcp())
+  ipcMain.handle('ext:mcp-list', () => pages.active()?.session.listMcp() ?? [])
   ipcMain.handle('ext:mcp-toggle', (_e, name: string, enabled: boolean) =>
-    tabs.activeSession.toggleMcp(name, enabled)
+    pages.activeSession.toggleMcp(name, enabled)
   )
-  ipcMain.handle('ext:mcp-reconnect', (_e, name: string) => tabs.activeSession.reconnectMcp(name))
+  ipcMain.handle('ext:mcp-reconnect', (_e, name: string) => pages.activeSession.reconnectMcp(name))
   ipcMain.handle('ext:mcp-add', async (_e, req: McpAddRequest) => {
-    await ext.addMcp(tabs.active().cwd, req)
-    await tabs.activeSession.restartInPlace()
+    await ext.addMcp(cwd(), req)
+    await pages.activeSession.restartInPlace()
   })
   ipcMain.handle('ext:mcp-remove', async (_e, name: string, scope?: string) => {
-    await ext.removeMcp(tabs.active().cwd, name, scope)
-    await tabs.activeSession.restartInPlace()
+    await ext.removeMcp(cwd(), name, scope)
+    await pages.activeSession.restartInPlace()
   })
-  ipcMain.handle('ext:skills', () =>
-    ext.listSkills(tabs.active().cwd, settings().extensions.disabledSkills)
-  )
+  ipcMain.handle('ext:skills', () => ext.listSkills(cwd(), settings().extensions.disabledSkills))
   ipcMain.handle('ext:skill-create', (_e, name: string, description: string) =>
     ext.createSkill(name, description)
   )
   ipcMain.handle('ext:plugins', () => ext.listPlugins())
   ipcMain.handle('ext:plugin-enable', (_e, id: string, enabled: boolean) =>
-    tabs.activeSession.setPluginEnabled(
+    pages.activeSession.setPluginEnabled(
       id,
       enabled,
       Object.fromEntries(ext.listPlugins().map((p) => [p.id, p.enabled]))
     )
   )
-  ipcMain.handle('ext:apply', () => tabs.activeSession.restartInPlace())
-  ipcMain.handle('ext:memory-list', () => cfg.listMemory(tabs.active().cwd))
-  ipcMain.handle('ext:memory-read', (_e, p: string) => cfg.readMemory(tabs.active().cwd, p))
+  ipcMain.handle('ext:apply', () => pages.activeSession.restartInPlace())
+  ipcMain.handle('ext:memory-list', () => cfg.listMemory(cwd()))
+  ipcMain.handle('ext:memory-read', (_e, p: string) => cfg.readMemory(cwd(), p))
   ipcMain.handle('ext:memory-write', (_e, p: string, text: string) =>
-    cfg.writeMemory(tabs.active().cwd, p, text)
+    cfg.writeMemory(cwd(), p, text)
   )
-  ipcMain.handle('ext:memory-delete', (_e, p: string) => cfg.deleteMemory(tabs.active().cwd, p))
+  ipcMain.handle('ext:memory-delete', (_e, p: string) => cfg.deleteMemory(cwd(), p))
   ipcMain.handle('ext:hooks-list', async () => ({
-    hooks: await cfg.listHooks(tabs.active().cwd),
-    files: cfg.settingsFiles(tabs.active().cwd)
+    hooks: await cfg.listHooks(cwd()),
+    files: cfg.settingsFiles(cwd())
   }))
   ipcMain.handle('ext:hooks-save', (_e, entry: Omit<HookEntry, 'id'>, replaceId?: string) =>
-    cfg.saveHook(tabs.active().cwd, entry, replaceId)
+    cfg.saveHook(cwd(), entry, replaceId)
   )
-  ipcMain.handle('ext:hooks-delete', (_e, id: string) => cfg.deleteHook(tabs.active().cwd, id))
+  ipcMain.handle('ext:hooks-delete', (_e, id: string) => cfg.deleteHook(cwd(), id))
   ipcMain.handle('app:open-path', (_e, p: string) => shell.openPath(p).then(() => undefined))
 
-  ipcMain.handle('git:status', () => git.status(tabs.active().cwd))
-  ipcMain.handle('git:stage', (_e, paths: string[]) => git.stage(tabs.active().cwd, paths))
-  ipcMain.handle('git:unstage', (_e, paths: string[]) => git.unstage(tabs.active().cwd, paths))
-  ipcMain.handle('git:checkout', (_e, branch: string) => git.checkout(tabs.active().cwd, branch))
-  ipcMain.handle('git:fetch', () => git.fetch(tabs.active().cwd))
-  ipcMain.handle('git:pull', () => git.pull(tabs.active().cwd))
-  ipcMain.handle('git:init', () => git.init(tabs.active().cwd))
-  ipcMain.handle('git:message', () =>
-    git.generateMessage(tabs.active().cwd, settings().narrator.model)
-  )
+  ipcMain.handle('git:status', () => git.status(cwd()))
+  ipcMain.handle('git:stage', (_e, paths: string[]) => git.stage(cwd(), paths))
+  ipcMain.handle('git:unstage', (_e, paths: string[]) => git.unstage(cwd(), paths))
+  ipcMain.handle('git:checkout', (_e, branch: string) => git.checkout(cwd(), branch))
+  ipcMain.handle('git:fetch', () => git.fetch(cwd()))
+  ipcMain.handle('git:pull', () => git.pull(cwd()))
+  ipcMain.handle('git:init', () => git.init(cwd()))
+  ipcMain.handle('git:message', () => git.generateMessage(cwd(), settings().narrator.model))
   ipcMain.handle('git:commit', (_e, message: string, push: boolean) =>
-    git.commitAndPush(tabs.active().cwd, message, push)
+    git.commitAndPush(cwd(), message, push)
   )
   ipcMain.handle('claude:limits', () => limits.get())
 
   ipcMain.handle('usage:history', (_e, days: number) => usage.history(days))
   ipcMain.handle('claude:rewind', async (_e, req: RewindRequest) => {
-    const res = await tabs.activeSession.rewind(req)
+    const res = await pages.activeSession.rewind(req)
     if (!req.dryRun && req.what !== 'code') {
       // She shouldn't remember (or comment on) the exchange that was taken back.
-      if (req.text) rt.memory.forgetFrom('work', req.text)
+      if (req.text) rt.memory.forgetFrom(pages.sessionOf(pages.pick()).mode, req.text)
       rt.narrator.resetSummarizer()
     }
     return res
@@ -592,6 +726,7 @@ app.whenReady().then(() => {
         mainWindow.show()
         mainWindow.focus()
       }
+      rt.narrator.petOpen = open
       send('pet:changed', open)
       updateTray()
     }
@@ -602,6 +737,27 @@ app.whenReady().then(() => {
     return pet!.open
   })
   ipcMain.handle('pet:open', () => !!pet?.open)
+
+  // Reminders: ring in the window showing her, and she says what it's for.
+  const timers = new TimerService(
+    (list) => send('timers:changed', list),
+    (t) => {
+      send('avatar:event', { t: 'alarm', id: t.id, label: t.label })
+      void rt.narrator.remind(t.label)
+      const visible = [mainWindow, pet?.window].some((w) => w?.isVisible() && !w.isMinimized())
+      if (!visible && Notification.isSupported())
+        new Notification({
+          title: `${rt.character.config.name} · ${t.label}`,
+          body: "It's time."
+        }).show()
+    }
+  )
+  ipcMain.handle('timers:list', () => timers.list())
+  ipcMain.handle('timers:add', (_e, req: { label: string; minutes?: number; at?: number }) =>
+    timers.add(req)
+  )
+  ipcMain.handle('timers:cancel', (_e, id: string) => timers.cancel(id))
+  ipcMain.handle('timers:snooze', (_e, id: string, minutes: number) => timers.snooze(id, minutes))
 
   ipcMain.handle('memory:get', () => rt.memory.get())
   ipcMain.handle('memory:save-facts', (_e, facts: string[]) => {
@@ -627,56 +783,45 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('services:logs', (_e, name: ServiceName) => services.logs(name))
 
-  // Chat mode's scratch sessions are not project work; keep them out of the list.
-  ipcMain.handle('sessions:list', async () =>
-    (await tabs.activeSession.listSessions()).filter((s) => !s.cwd.startsWith(CHAT_DIR))
-  )
-  ipcMain.handle('sessions:open', async (_e, id: string, cwd: string, newTab?: boolean) => {
-    if (newTab) {
-      await tabs.create(cwd || tabs.active().cwd, id)
-      return
-    }
-    const tab = tabs.active()
-    tab.started = true
-    await tab.session.open(id, cwd)
+  // Claude Code sessions not in the app yet (e.g. started in a terminal): importable into Work.
+  ipcMain.handle('sessions:importable', async () => {
+    const known = new Set(registry.list().map((s) => s.claudeSessionId))
+    const owned = (dir: string): boolean =>
+      registry.list().some((s) => s.mode !== 'work' && s.cwd === dir)
+    return (await listClaudeSessions()).filter((s) => !known.has(s.id) && !owned(s.cwd))
   })
-  ipcMain.handle('tabs:list', () => tabs.list())
-  ipcMain.handle('tabs:history', (_e, id: string) => tabs.replay(id))
-  ipcMain.handle('tabs:new', (_e, cwd?: string) => tabs.create(cwd || undefined))
-  ipcMain.handle('tabs:close', (_e, id: string) => tabs.close(id))
-  ipcMain.handle('tabs:activate', (_e, id: string) => tabs.activate(id))
-  ipcMain.handle('sessions:rename', (_e, id: string, title: string, cwd: string) =>
-    tabs.activeSession.renameSession(id, title, cwd)
-  )
-  ipcMain.handle('sessions:delete', (_e, id: string, cwd: string) =>
-    tabs.activeSession.deleteSession(id, cwd)
-  )
-  ipcMain.handle('claude:interrupt', async (_e, mode?: SessionMode) => {
-    if (mode === 'chat') return chat.interrupt()
-    rt.narrator.onInterrupt(tabs.active().id)
-    await tabs.activeSession.interrupt()
+  ipcMain.handle('sessions:list', () => registry.list())
+  ipcMain.handle('sessions:create', (_e, req: NewSessionRequest) => pages.create(req))
+  ipcMain.handle('sessions:open', (_e, id: string) => pages.open(id))
+  ipcMain.handle('sessions:rename', (_e, id: string, name: string) => pages.rename(id, name))
+  ipcMain.handle('sessions:delete', (_e, id: string) => pages.remove(id))
+  ipcMain.handle('tabs:list', () => pages.list())
+  ipcMain.handle('tabs:history', (_e, id: string) => pages.replay(id))
+  ipcMain.handle('tabs:close', (_e, id: string) => pages.close(id))
+  ipcMain.handle('tabs:activate', (_e, id: string) => pages.activate(id))
+  ipcMain.handle('claude:interrupt', async (_e, pageId?: string) => {
+    const page = pages.pick(pageId)
+    rt.narrator.onInterrupt(page.id)
+    await page.session.interrupt()
   })
   ipcMain.handle('claude:set-mode', (_e, mode: PermissionMode) =>
-    tabs.activeSession.setPermissionMode(mode)
+    pages.activeSession.setPermissionMode(mode)
   )
   ipcMain.handle(
     'claude:permission',
     (_e, reqId: string, decision: PermissionDecision, extra?: PermissionExtra) => {
       rt.narrator.touch()
-      ;(chat.hasPending(reqId)
-        ? chat
-        : (tabs.findPending(reqId) ?? tabs.activeSession)
-      ).respondPermission(reqId, decision, extra)
+      pages.findPending(reqId)?.respondPermission(reqId, decision, extra)
     }
   )
 
   app.on('before-quit', () => {
     services.dispose()
     limits.dispose()
+    timers.dispose()
     dictation.dispose()
     rt.dispose()
-    void tabs.stopAll()
-    void chat.stop()
+    void pages.stopAll()
   })
 
   createWindow()
@@ -698,8 +843,10 @@ app.whenReady().then(() => {
       .then(() => new Promise((r) => setTimeout(r, 1500)))
       .then(async () => rt.narrator.welcome(await usage.lastTurnAt()))
   })
+  // Reminders that came due while the app was closed ring once the window is up.
+  mainWindow!.webContents.once('did-finish-load', () => timers.start())
   // Start the CLI right away so models and slash commands are known before the first prompt.
-  void tabs.init()
+  void pages.init()
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

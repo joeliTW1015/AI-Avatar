@@ -1,0 +1,249 @@
+import { useEffect, useRef, useState } from 'react'
+// The legacy builds: pdf.js 6 relies on JS features (Map#getOrInsertComputed) newer than
+// Electron's V8, which the legacy builds polyfill.
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import {
+  EventBus,
+  PDFFindController,
+  PDFLinkService,
+  PDFViewer
+} from 'pdfjs-dist/legacy/web/pdf_viewer.mjs'
+import 'pdfjs-dist/legacy/web/pdf_viewer.css'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import type { StudyHighlight } from '../../../shared/types'
+import type { OutlineItem, ReaderHandle } from './reader'
+import { chunk, findRange, paint, type ReadChunk } from './text'
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+
+type Dest = string | unknown[] | null
+interface RawOutline {
+  title: string
+  dest: Dest
+  items: RawOutline[]
+}
+
+/**
+ * The PDF viewer (Mozilla PDF.js): continuous pages with a text layer, so text can be selected,
+ * found, highlighted and read along. Highlights are drawn as boxes over the page (stored as
+ * fractions of its size, so they survive zooming).
+ */
+export function PdfReader({
+  data,
+  startPage,
+  highlights,
+  onReady,
+  onPos,
+  onText,
+  onHighlightClick
+}: {
+  data: ArrayBuffer
+  startPage?: number
+  highlights: StudyHighlight[]
+  onReady: (h: ReaderHandle) => void
+  onPos: (page: number, pages: number) => void
+  /** The text of every page, once (for the tutor's index) */
+  onText?: (pages: string[]) => void
+  onHighlightClick: (id: string, at: { x: number; y: number }) => void
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  const viewerEl = useRef<HTMLDivElement>(null)
+  const viewer = useRef<PDFViewer | null>(null)
+  const pdfDoc = useRef<PDFDocumentProxy | null>(null)
+  const hl = useRef(highlights)
+  const [error, setError] = useState<string | null>(null)
+  const cb = useRef({ onReady, onPos, onText, onHighlightClick })
+  useEffect(() => {
+    cb.current = { onReady, onPos, onText, onHighlightClick }
+  })
+
+  /** Boxes for the stored highlights on every rendered page */
+  const drawHighlights = (): void => {
+    for (const pageEl of box.current?.querySelectorAll<HTMLElement>('.page') ?? []) {
+      const n = Number(pageEl.dataset.pageNumber)
+      let layer = pageEl.querySelector<HTMLDivElement>(':scope > .hl-layer')
+      if (!layer) {
+        layer = document.createElement('div')
+        layer.className = 'hl-layer'
+        pageEl.appendChild(layer)
+      }
+      layer.replaceChildren()
+      for (const h of hl.current.filter((x) => x.page === n)) {
+        for (const [x, y, w, ht] of h.rects) {
+          const r = document.createElement('div')
+          r.className = 'hl-rect'
+          r.dataset.note = h.note ? '1' : '0'
+          r.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${ht * 100}%`
+          r.title = h.note ? h.note : 'Highlight · click to add a note'
+          r.addEventListener('click', (e) =>
+            cb.current.onHighlightClick(h.id, { x: e.clientX, y: e.clientY })
+          )
+          layer.appendChild(r)
+        }
+      }
+    }
+  }
+
+  useEffect(() => {
+    hl.current = highlights
+    drawHighlights()
+  }, [highlights])
+
+  useEffect(() => {
+    const container = box.current!
+    const eventBus = new EventBus()
+    const linkService = new PDFLinkService({ eventBus })
+    const findController = new PDFFindController({ eventBus, linkService })
+    const v = new PDFViewer({
+      container,
+      viewer: viewerEl.current!,
+      eventBus,
+      linkService,
+      findController,
+      removePageBorders: false
+    })
+    linkService.setViewer(v)
+    viewer.current = v
+    let cancelled = false
+    let reading: { page: number; range: Range } | null = null
+    let lastQuery = ''
+
+    eventBus.on('pagesinit', () => {
+      v.currentScaleValue = 'page-width'
+      if (startPage && startPage > 1) v.currentPageNumber = startPage
+    })
+    eventBus.on('pagechanging', (e: { pageNumber: number }) =>
+      cb.current.onPos(e.pageNumber, v.pagesCount)
+    )
+    eventBus.on('pagerendered', drawHighlights)
+    eventBus.on('textlayerrendered', (e: { pageNumber: number }) => {
+      drawHighlights()
+      // The page being read aloud was just (re)drawn: mark its sentence again.
+      if (reading && reading.page === e.pageNumber) markReading(reading.page, readingText)
+    })
+
+    let readingText = ''
+    const markReading = (page: number, text: string): void => {
+      const layer = container.querySelector(`.page[data-page-number="${page}"] .textLayer`)
+      const found = layer ? findRange(layer, text) : null
+      reading = found ? { page, range: found.range } : null
+      paint('study-reading', found ? [found.range] : [])
+    }
+
+    const pageText = async (n: number): Promise<string> => {
+      const page = await pdfDoc.current!.getPage(n)
+      const tc = await page.getTextContent()
+      return tc.items.map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : '')).join('')
+    }
+
+    const handle: ReaderHandle = {
+      page: () => v.currentPageNumber,
+      pages: () => v.pagesCount,
+      goTo: (n) => {
+        v.currentPageNumber = Math.max(1, Math.min(v.pagesCount, n))
+      },
+      zoom: (steps) => {
+        if (steps > 0) v.increaseScale({ steps })
+        else v.decreaseScale({ steps: -steps })
+      },
+      find: (query, again) => {
+        const q = query.trim()
+        eventBus.dispatch('find', {
+          source: null,
+          type: again && q === lastQuery ? 'again' : '',
+          query: q,
+          caseSensitive: false,
+          entireWord: false,
+          highlightAll: true,
+          findPrevious: false,
+          matchDiacritics: false
+        })
+        lastQuery = q
+      },
+      readFrom: async () => {
+        const out: ReadChunk[] = []
+        for (let n = v.currentPageNumber; n <= v.pagesCount; n++)
+          out.push(...chunk(await pageText(n), n))
+        return out
+      },
+      showReading: (c) => {
+        if (!c) {
+          reading = null
+          readingText = ''
+          paint('study-reading', [])
+          return
+        }
+        readingText = c.text
+        if (v.currentPageNumber !== c.page) v.scrollPageIntoView({ pageNumber: c.page })
+        markReading(c.page, c.text)
+        // Keep the sentence in view as the reading moves down the page.
+        const r = reading?.range.getBoundingClientRect()
+        const cr = container.getBoundingClientRect()
+        if (r && (r.top < cr.top + 40 || r.bottom > cr.bottom - 60))
+          container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
+      },
+      outline: async () => {
+        const raw = ((await pdfDoc.current?.getOutline()) ?? []) as RawOutline[]
+        const out: OutlineItem[] = []
+        const walk = (items: RawOutline[], depth: number): void => {
+          for (const it of items) {
+            out.push({
+              title: it.title,
+              depth,
+              go: () => void linkService.goToDestination(it.dest as string)
+            })
+            if (it.items?.length && depth < 3) walk(it.items, depth + 1)
+          }
+        }
+        walk(raw, 0)
+        return out
+      },
+      scrollFraction: () => 0,
+      scrollTo: () => {}
+    }
+
+    const task = pdfjs.getDocument({
+      data: new Uint8Array(data.slice(0)),
+      cMapUrl: 'pdfjs://cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: 'pdfjs://standard_fonts/',
+      wasmUrl: 'pdfjs://wasm/',
+      iccUrl: 'pdfjs://iccs/'
+    })
+    task.promise
+      .then(async (doc) => {
+        if (cancelled) return
+        pdfDoc.current = doc
+        v.setDocument(doc)
+        linkService.setDocument(doc)
+        cb.current.onReady(handle)
+        cb.current.onPos(startPage ?? 1, doc.numPages)
+        // The tutor's text index: every page's text, extracted once in the background.
+        if (cb.current.onText) {
+          const texts: string[] = []
+          for (let n = 1; n <= doc.numPages && !cancelled; n++) texts.push(await pageText(n))
+          if (!cancelled) cb.current.onText(texts)
+        }
+      })
+      .catch((err) => !cancelled && setError(String(err?.message ?? err)))
+
+    return () => {
+      cancelled = true
+      paint('study-reading', [])
+      v.cleanup()
+      void task.destroy()
+      viewer.current = null
+      pdfDoc.current = null
+    }
+    // The document is fixed for this component (remounted per page).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <div className="pdf-box" ref={box}>
+      <div className="pdfViewer" ref={viewerEl} />
+      {error && <div className="reader-error">Could not open this PDF: {error}</div>}
+    </div>
+  )
+}

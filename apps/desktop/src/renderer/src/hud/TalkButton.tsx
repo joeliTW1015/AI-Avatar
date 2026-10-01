@@ -1,4 +1,3 @@
-import type { SessionMode } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { toggleTalk } from '../voice/talk'
 
@@ -9,8 +8,8 @@ const TITLES = {
   transcribing: 'Transcribing…'
 }
 
-/** Toggle for talk mode (hands-free conversation). `target`: where speech goes. */
-export function TalkButton({ target }: { target: () => SessionMode }): React.JSX.Element | null {
+/** Toggle for talk mode (hands-free conversation); speech goes to the active page. */
+export function TalkButton(): React.JSX.Element | null {
   const enabled = useStore((s) => s.settings?.dictation.enabled ?? false)
   const talk = useStore((s) => s.talk)
   if (!enabled) return null
@@ -21,7 +20,7 @@ export function TalkButton({ target }: { target: () => SessionMode }): React.JSX
       aria-pressed={talk !== 'off'}
       title={TITLES[talk]}
       aria-label="Talk mode"
-      onClick={() => toggleTalk(target)}
+      onClick={() => toggleTalk()}
     >
       Talk
     </button>
