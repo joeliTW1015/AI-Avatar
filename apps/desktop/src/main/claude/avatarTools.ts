@@ -1,4 +1,4 @@
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
 import type { MusicState } from '../../shared/types'
@@ -15,13 +15,16 @@ export const AVATAR_AUTO_TOOLS = [
   'music_search',
   'music_play',
   'music_control',
-  'set_scene'
+  'set_scene',
+  'remember'
 ].map(name)
 
 interface Deps {
   music: MusicService
   setScene: (id: SceneId) => void
   scene: () => SceneId
+  /** Keep a fact long-term; the stored fact, or null when it was already known (or memory off) */
+  remember: (fact: string) => string | null
 }
 
 let deps: Deps | null = null
@@ -57,11 +60,15 @@ const SCENE_LIST = SCENES.map((s) => `${s.id} (${s.name}; ${s.zh})`).join(', ')
  * the stage background, which the user lets her run without asking. A fresh server per session
  * start (an MCP server instance serves one connection).
  */
-export function avatarMcpServer(): ReturnType<typeof createSdkMcpServer> {
+export function avatarMcpServer(opts: {
+  /** Her long-term memory (chat, where she is the one talking) */
+  remember: boolean
+}): ReturnType<typeof createSdkMcpServer> {
   return createSdkMcpServer({
     name: AVATAR_MCP,
     version: '1.0.0',
     tools: [
+      ...(opts.remember ? [rememberTool()] : []),
       seeScreenTool(),
       tool(
         'music_library',
@@ -176,4 +183,22 @@ export function avatarMcpServer(): ReturnType<typeof createSdkMcpServer> {
       )
     ]
   })
+}
+
+/** Her own long-term memory: she decides what is worth keeping (the app shows an unlock). */
+function rememberTool(): SdkMcpToolDefinition<{ fact: z.ZodString }> {
+  return tool(
+    'remember',
+    'Keep one important, lasting thing about the user in your long-term memory: their name or how to address them, a preference, a habit, a goal or project, someone or something they care about, an important date or event. One fact per call (call it again for another), one short English sentence under 120 characters (e.g. "The user\'s cat is called Mochi."). Only for things worth remembering for weeks, never small talk, the task at hand or what you already remember.',
+    { fact: z.string().min(6).max(160) },
+    async ({ fact }) => {
+      try {
+        const kept = need().remember(fact)
+        return text(kept ? 'Remembered.' : 'You already remember that (or memory is off).')
+      } catch (err) {
+        return fail(err)
+      }
+    },
+    { alwaysLoad: true }
+  )
 }

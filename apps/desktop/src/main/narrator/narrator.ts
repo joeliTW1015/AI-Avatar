@@ -121,6 +121,13 @@ interface TurnStats {
 }
 
 /**
+ * Appended to events that carry the user's own words: she decides herself whether anything is
+ * worth keeping (Narrator.ask → memory.remember → the unlock animation).
+ */
+const LEARN_RULE =
+  'If the user\'s own words here reveal something important and lasting about them (their name or how to address them, a preference, a habit, a goal or project, someone they care about, an important date), add "remember" to the JSON: one short English sentence about the user. Not the task itself, not small talk, not what you already remember. Usually leave it out.'
+
+/**
  * Decides when the avatar speaks and what it says. Cheap canned lines cover in-turn events;
  * the end of a turn gets a model-written summary line.
  */
@@ -241,14 +248,19 @@ export class Narrator {
     await this.say({ speech: q.q, subtitle: q.zh }, 'pensive', 'none', false, true, 'chat')
   }
 
-  /** The user answered her question: one line in reply. */
+  /** The user answered her question: one line in reply, and their answer kept long-term. */
   async questionAnswered(q: Question, answer: string): Promise<void> {
     this.touch()
     const event = [
       `[Questionnaire] You asked the user: "${q.q}" They answered: "${answer.slice(0, 400)}"`,
-      'React in one short, sincere line, in character; you may share your own view briefly. Output one line of JSON only.'
+      'React in one short, sincere line, in character; you may share your own view briefly.',
+      'Their answer is worth remembering: always add "remember" with one short English sentence of what it tells you about them. Output one line of JSON only.'
     ].join('\n')
-    await this.remark(event, 'ack', 'happy', false, 'chat', 1)
+    const top = this.memory?.get().facts[0]
+    await this.remark(event, 'ack', 'happy', false, 'chat', 1, true)
+    // The model left it out (or failed): keep the answer itself.
+    if (this.memory?.get().facts[0] === top)
+      this.memory?.remember(`Asked "${q.q}", the user said: ${answer}`)
   }
 
   /** A spending or usage threshold was crossed: one line, with a suggestion. */
@@ -338,9 +350,11 @@ export class Narrator {
     forceEmotion = false,
     mode: SessionMode = 'work',
     /** Speak at most this many of the model's sentences */
-    maxSegments = Infinity
+    maxSegments = Infinity,
+    /** The event carries the user's own words: she may keep something (see ask) */
+    learn = false
   ): Promise<string | null> {
-    const line = await this.ask(event)
+    const line = await this.ask(event, learn)
     if (!line) {
       this.sayCanned(fallbackKey, emotion)
       return null
@@ -353,11 +367,20 @@ export class Narrator {
     return segs.map((sg) => sg.speech).join(' ')
   }
 
-  /** Ask the summarizer, with the latest exchanges attached so every line knows the context. */
-  private ask(event: string): ReturnType<Summarizer['summarize']> {
+  /**
+   * Ask the summarizer, with the latest exchanges attached so every line knows the context.
+   * `learn`: the event carries the user's own words, so she may keep something long-term.
+   */
+  private async ask(event: string, learn = false): ReturnType<Summarizer['summarize']> {
     const recent = this.memory?.recentBlock() ?? ''
     const bond = this.bond?.promptBlock() ?? ''
-    return this.summarizer.summarize([event, recent, bond].filter(Boolean).join('\n\n'))
+    const line = await this.summarizer.summarize(
+      [event, learn && this.memory?.enabled ? LEARN_RULE : '', recent, bond]
+        .filter(Boolean)
+        .join('\n\n')
+    )
+    if (learn && line?.remember) this.memory?.remember(line.remember)
+    return line
   }
 
   /** Prompt, model or language changed: the next summary starts a fresh helper session. */
@@ -495,7 +518,7 @@ export class Narrator {
     ].join('\n')
 
     this.emit({ t: 'emotion', emotion: 'thinking' })
-    const line = await this.ask(event)
+    const line = await this.ask(event, true)
     if (line) {
       await this.saySegments(line.segments, line.motion)
     } else {

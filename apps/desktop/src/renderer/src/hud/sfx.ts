@@ -17,6 +17,9 @@ export type Sfx =
   | 'alert'
   | 'listen'
   | 'unlisten'
+  | 'unlock'
+  | 'mission'
+  | 'glitch'
 
 let ctx: AudioContext | null = null
 let out: GainNode | null = null
@@ -213,7 +216,62 @@ const SOUNDS: Record<Sfx, () => void> = {
     }
   },
   listen: () => tone({ freq: 1175, to: 1760, dur: 0.16, gain: 0.08, detune: 5 }),
-  unlisten: () => tone({ freq: 1760, to: 1175, dur: 0.16, gain: 0.06, detune: 5 })
+  unlisten: () => tone({ freq: 1760, to: 1175, dur: 0.16, gain: 0.06, detune: 5 }),
+  // Fallbacks for the game clips (characters/_shared/sfx) when they aren't fetched.
+  unlock: () => {
+    tone({ freq: 1320, dur: 0.06, gain: 0.08, type: 'triangle' })
+    tone({ freq: 1760, to: 2637, dur: 0.4, gain: 0.08, detune: 6, at: 0.08, wet: 0.7 })
+  },
+  mission: () => {
+    whoosh(true, 0.1)
+    for (const [f, at] of [
+      [523, 0.05],
+      [784, 0.12],
+      [1175, 0.2]
+    ])
+      tone({ freq: f, dur: 0.9, gain: 0.07, detune: 8, at, attack: 0.03, wet: 0.8 })
+  },
+  glitch: () => {
+    whoosh(false, 0.08)
+    for (const at of [0, 0.07, 0.11])
+      tone({ freq: 220 + Math.random() * 600, dur: 0.05, gain: 0.07, type: 'square', at, wet: 0.2 })
+  }
+}
+
+/**
+ * The game's own menu sounds for the interface (ui-* clips), with how loud each sits on the
+ * interface bus. The clips are peak-normalized, so these keep a hover a whisper and an alert
+ * clear. Sounds without a clip, or before it has loaded, use the synthesized ones.
+ */
+const UI_CLIPS: Partial<Record<Sfx, { clip: Clip; gain: number }>> = {
+  hover: { clip: 'ui-hover', gain: 0.12 },
+  click: { clip: 'ui-click', gain: 0.25 },
+  tab: { clip: 'ui-tab', gain: 0.22 },
+  open: { clip: 'ui-open', gain: 0.3 },
+  close: { clip: 'ui-close', gain: 0.3 },
+  listen: { clip: 'ui-listen', gain: 0.25 },
+  unlisten: { clip: 'ui-unlisten', gain: 0.25 },
+  info: { clip: 'ui-info', gain: 0.2 },
+  objective: { clip: 'ui-objective', gain: 0.35 },
+  complete: { clip: 'ui-complete', gain: 0.35 },
+  warn: { clip: 'ui-warn', gain: 0.3 },
+  alert: { clip: 'ui-alert', gain: 0.35 }
+}
+
+/** A decoded menu clip on the interface bus; false when it isn't ready (no waiting: hovers are instant). */
+function playUiClip(name: Sfx): boolean {
+  const ui = UI_CLIPS[name]
+  const buf = ui && decoded.get(ui.clip)
+  const a = buf ? audio() : null
+  if (!ui || !buf || !a) return false
+  const g = a.c.createGain()
+  g.gain.value = ui.gain
+  g.connect(a.dry)
+  const src = a.c.createBufferSource()
+  src.buffer = buf
+  src.connect(g)
+  src.start()
+  return true
 }
 
 /** Play an interface sound (only in the window the user can see). */
@@ -223,7 +281,108 @@ export function play(name: Sfx): void {
   if (now - (lastAt.get(name) ?? 0) < (MIN_GAP[name] ?? 0)) return
   lastAt.set(name, now)
   try {
-    SOUNDS[name]()
+    if (!playUiClip(name)) SOUNDS[name]()
+  } catch {
+    // audio unavailable
+  }
+}
+
+/* ---------- game clips ---------- */
+
+/** Interface sounds cut from the game (services/sfx/fetch-dbh-sfx.sh; gitignored) */
+export type Clip =
+  | 'rel-up-big'
+  | 'rel-down-big'
+  | 'rel-up-small'
+  | 'rel-down-small'
+  | 'rel-state'
+  | 'path-good'
+  | 'path-bad'
+  | 'instability'
+  | 'mission-success'
+  | 'mission-failed'
+  | 'unlock'
+  // the menu sounds (UI_CLIPS)
+  | 'ui-hover'
+  | 'ui-click'
+  | 'ui-tab'
+  | 'ui-open'
+  | 'ui-close'
+  | 'ui-listen'
+  | 'ui-unlisten'
+  | 'ui-info'
+  | 'ui-objective'
+  | 'ui-complete'
+  | 'ui-warn'
+  | 'ui-alert'
+
+const clips = new Map<Clip, Promise<AudioBuffer | null>>()
+/** Clips already decoded, for sounds that can't wait (play) */
+const decoded = new Map<Clip, AudioBuffer>()
+let clipGain: GainNode | null = null
+
+function loadClip(c: AudioContext, name: Clip): Promise<AudioBuffer | null> {
+  let p = clips.get(name)
+  if (!p) {
+    p = fetch(`avatar://assets/_shared/sfx/${name}.ogg`)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => (b ? c.decodeAudioData(b) : null))
+      .then((buf) => {
+        if (buf) decoded.set(name, buf)
+        return buf
+      })
+      .catch(() => null)
+    clips.set(name, p)
+  }
+  return p
+}
+
+/**
+ * A sound from the game, or the synthesized `fallback` when its clip isn't there. Same rules
+ * as play(): interface sounds on, the window visible.
+ */
+export function playClip(name: Clip, fallback: Sfx): void {
+  if (!enabled || volume <= 0 || document.visibilityState !== 'visible') return
+  let c: AudioContext
+  try {
+    c = context()
+  } catch {
+    return
+  }
+  void loadClip(c, name).then((buf) => {
+    if (!buf) return play(fallback)
+    if (!clipGain) {
+      clipGain = c.createGain()
+      clipGain.connect(c.destination)
+    }
+    clipGain.gain.value = volume * 0.8
+    const src = c.createBufferSource()
+    src.buffer = buf
+    src.connect(clipGain)
+    src.start()
+  })
+}
+
+/** Decode the game clips ahead of time so the first notice (or hover) isn't late or synthesized. */
+export function preloadClips(): void {
+  if (!enabled) return
+  try {
+    const c = context()
+    for (const n of [
+      'rel-up-big',
+      'rel-down-big',
+      'rel-up-small',
+      'rel-down-small',
+      'rel-state',
+      'path-good',
+      'path-bad',
+      'instability',
+      'mission-success',
+      'mission-failed',
+      'unlock',
+      ...Object.values(UI_CLIPS).map((u) => u.clip)
+    ] as Clip[])
+      void loadClip(c, n)
   } catch {
     // audio unavailable
   }

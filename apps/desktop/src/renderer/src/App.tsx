@@ -25,6 +25,7 @@ import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
 import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
 import { DbhNotices } from './hud/DbhNotices'
+import { DbhFx } from './hud/DbhFx'
 import { BriefingCard, ChapterCard, QuestionCard } from './hud/DbhCards'
 import { isDarkScene } from '../../shared/scenes'
 import { MusicPlayer } from './hud/MusicPlayer'
@@ -130,6 +131,7 @@ function App(): React.JSX.Element {
         <NavBar />
         <MusicBar />
         <ChapterCard />
+        <DbhFx />
         <BriefingCard />
         <QuestionCard />
         <div className="stage-right">

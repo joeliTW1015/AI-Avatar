@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import type { BondState } from '../shared/types'
+import type { BondState, NoticeKind } from '../shared/types'
 
 /** Instability drifts back down this fast (points per ms: one every 30 minutes) */
 const DECAY_PER_MS = 1 / (30 * 60_000)
@@ -67,8 +67,8 @@ export class BondService {
     character: string,
     /** State changed (for the memory page) */
     private onChange: (b: BondState) => void,
-    /** A ▲/▼ notice to show (already merged / throttled) */
-    private onNotice: (kind: 'relationship' | 'instability', delta: number, label: string) => void
+    /** A ▲/▼ notice to show (already merged / throttled; status changes come at once) */
+    private onNotice: (kind: NoticeKind, delta: number, label: string) => void
   ) {
     const dir = join(app.getPath('userData'), 'state')
     mkdirSync(dir, { recursive: true })
@@ -145,7 +145,11 @@ export class BondService {
       -MAX_CHANGES
     )
     this.save()
-    if (notice) this.notice('relationship', real, statusOf(this.s.relationship))
+    if (!notice) return
+    this.notice('relationship', real, statusOf(this.s.relationship))
+    const was = statusOf(before)
+    const now = statusOf(this.s.relationship)
+    if (now !== was) this.onNotice('status', real, now)
   }
 
   nudgeInstability(delta: number): void {

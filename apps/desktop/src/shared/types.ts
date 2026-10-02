@@ -438,6 +438,8 @@ export interface AppSession {
 }
 
 /** Chloe's standing with the user and her own state of mind (DBH-style, shown in the HUD) */
+export type NoticeKind = 'relationship' | 'instability' | 'status'
+
 export interface BondState {
   /** -100…100 */
   relationship: number
@@ -651,14 +653,19 @@ export type AvatarEvent =
   | { t: 'alarm'; id: string; label: string }
   /** Reading a document aloud: chunk `index` of the passage on `page` is being spoken (-1: done) */
   | { t: 'reading'; page: string; index: number }
-  /** DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ */
+  /**
+   * DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲, or her relationship status changing
+   * (kind 'status', label = the new status: the game's path unlock)
+   */
   | {
       t: 'notice'
-      kind: 'relationship' | 'instability'
+      kind: NoticeKind
       dir: 'up' | 'down'
       label: string
       delta?: number
     }
+  /** Something new she learned (a questionnaire answer): the game's unlock animation */
+  | { t: 'unlock'; label: string; detail?: string }
   /** Today's questionnaire question (null: closed) */
   | { t: 'question'; question: Question | null }
   /** The morning briefing card */

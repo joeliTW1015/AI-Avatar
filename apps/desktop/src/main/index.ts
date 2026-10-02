@@ -13,7 +13,7 @@ import {
   session as electronSession
 } from 'electron'
 import { basename, join, normalize, relative, resolve, isAbsolute } from 'node:path'
-import { appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -261,11 +261,20 @@ class Runtime {
         })
       }
     )
-    this.memory = new ChloeMemory(this.character.id, settings, (state, contextChanged) => {
-      send('memory:changed', state)
-      // The narrator's system prompt embeds the long-term memory; rebuild it.
-      if (contextChanged) this.narrator.resetSummarizer()
-    })
+    this.memory = new ChloeMemory(
+      this.character.id,
+      settings,
+      (state, contextChanged) => {
+        send('memory:changed', state)
+        // The narrator's system prompt embeds the long-term memory; rebuild it.
+        if (contextChanged) this.narrator.resetSummarizer()
+      },
+      // Something she chose to remember: the game's unlock.
+      (fact) => {
+        if (settings().ui.dbh.notices)
+          send('avatar:event', { t: 'unlock', label: 'Memory unlocked', detail: fact })
+      }
+    )
     this.tts = new GptSovitsTts(this.character, settings, (ok, detail) =>
       send('avatar:event', { t: 'tts-status', ok, detail })
     )
@@ -370,6 +379,8 @@ app.whenReady().then(() => {
     const file = join(root, normalize(decodeURIComponent(url.pathname)))
     const r = relative(root, file)
     if (r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
+    // Optional assets (the game's sound clips, the logo) may not be fetched: a plain 404.
+    if (!existsSync(file)) return new Response('Not found', { status: 404 })
     const res = await net.fetch(pathToFileURL(file).toString())
     const headers = new Headers(res.headers)
     headers.set('access-control-allow-origin', '*')
@@ -464,6 +475,7 @@ app.whenReady().then(() => {
         effort,
         permissionMode: 'acceptEdits',
         autoAllow: CHAT_LIGHT_TOOLS,
+        memoryTool: true,
         appendSystemPrompt: () =>
           chatSystemPrompt(
             rt.character,
@@ -902,7 +914,12 @@ app.whenReady().then(() => {
     if (!isSceneId(id)) throw new Error(`Unknown scene: ${id}`)
     store.update({ ui: { scene: id } })
   }
-  provideAvatarTools({ music, setScene, scene: () => settings().ui.scene })
+  provideAvatarTools({
+    music,
+    setScene,
+    scene: () => settings().ui.scene,
+    remember: (fact) => rt.memory.remember(fact)
+  })
   ipcMain.handle('music:library', () => music.library())
   ipcMain.handle('music:search', (_e, q: string) => music.search(q, 20))
   ipcMain.handle(

@@ -16,3 +16,5 @@ characters/*/reference/
 assets/scenes/
 # CyberLife logo (game IP, personal use; services/brand/fetch-cyberlife-logo.sh)
 characters/_shared/brand/
+# Game interface sounds (personal use; services/sfx/fetch-dbh-sfx.sh)
+characters/_shared/sfx/

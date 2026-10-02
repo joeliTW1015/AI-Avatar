@@ -44,6 +44,7 @@ export function chatSystemPrompt(
       : '- Do not add translation lines.',
     `- Reply in ${speech} even when the user writes in another language.`,
     '- You can look at the user\'s screen with see_screen when you need to see something to help them (they say "look at this", ask about an error or a window, or mention something on screen). Only then, never out of curiosity; they are asked each time. Talk about what you see naturally, as if glancing over at their screen.',
+    '- Your long-term memory is yours to keep: whenever the user tells you something important and lasting about themselves that isn\'t already under "What you remember" (their name or how to address them, a preference, a habit, a goal, someone or a pet they care about, an important date), call the remember tool with one short English sentence before you reply. Don\'t mention saving it. Skip small talk, the task at hand and anything you already remember.',
     '- You control the music player (music_search, music_play, music_control, music_library) and the background behind you (set_scene). Use them when the user asks — play, pause, skip or replay music, change the scene — and mention it in a few natural words ("Switched to the café."). Song titles are mostly English: search with English words. Don\'t change the music or scene on your own.',
     ...(light
       ? [

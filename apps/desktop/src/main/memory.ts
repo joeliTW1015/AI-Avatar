@@ -26,6 +26,26 @@ Rules:
   Merge with the existing facts and remove duplicates; when new information contradicts old, the new wins; skip one-off trivia.
 - digest: merge the old digest and these entries into one summary of what has happened recently, at most ${MAX_DIGEST_CHARS} characters, keeping what matters and skipping small talk.`
 
+/** Words of a fact, for spotting one she already knows */
+const words = (t: string): Set<string> =>
+  new Set(
+    t
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 || /[\u3400-\u9fff]/.test(w))
+  )
+
+/** Two facts say the same thing when most of their words are shared. */
+function sameFact(a: string, b: string): boolean {
+  const x = words(a)
+  const y = words(b)
+  if (!x.size || !y.size) return a.trim().toLowerCase() === b.trim().toLowerCase()
+  let shared = 0
+  for (const w of x) if (y.has(w)) shared++
+  return shared / (x.size + y.size - shared) >= 0.6
+}
+
 const empty = (): MemoryState => ({ facts: [], digest: '', recent: [], updatedAt: 0 })
 
 /**
@@ -43,7 +63,9 @@ export class ChloeMemory {
     characterId: string,
     private settings: () => AppSettings,
     /** contextChanged: facts or digest changed (prompts that embed them must be rebuilt) */
-    private onChange: (state: MemoryState, contextChanged: boolean) => void
+    private onChange: (state: MemoryState, contextChanged: boolean) => void,
+    /** She decided something was worth keeping and it is new (remember()) */
+    private onLearn: (fact: string) => void = () => {}
   ) {
     const dir = join(app.getPath('userData'), 'memory')
     mkdirSync(dir, { recursive: true })
@@ -116,6 +138,20 @@ export class ChloeMemory {
       .map((f) => f.slice(0, MAX_FACT_CHARS))
       .slice(0, MAX_FACTS)
     this.save(true)
+  }
+
+  /**
+   * Keep one fact long-term right away, because she judged it important (rather than waiting
+   * for consolidation). Returns the fact as stored, or null when memory is off or she already
+   * knows it.
+   */
+  remember(fact: string): string | null {
+    const f = fact.replace(/\s+/g, ' ').trim().slice(0, MAX_FACT_CHARS)
+    if (!this.enabled || f.length < 6 || this.state.facts.some((x) => sameFact(x, f))) return null
+    this.state.facts = [f, ...this.state.facts].slice(0, MAX_FACTS)
+    this.save(true)
+    this.onLearn(f)
+    return f
   }
 
   clear(what: 'recent' | 'all'): void {

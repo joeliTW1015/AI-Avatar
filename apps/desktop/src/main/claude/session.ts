@@ -122,6 +122,8 @@ export interface SessionProfile {
    * full Claude Code session.
    */
   custom?: () => CustomSession | null
+  /** She is the one talking (chat): give her the `remember` tool for her long-term memory */
+  memoryTool?: boolean
 }
 
 /** Every stored Claude Code session (any project), newest first */
@@ -292,7 +294,7 @@ export class ClaudeSession {
         permissionMode: this.permissionMode,
         canUseTool: this.canUseTool,
         // The app's own tools: see_screen (asked every call), music and the stage background.
-        mcpServers: { [AVATAR_MCP]: avatarMcpServer() },
+        mcpServers: { [AVATAR_MCP]: avatarMcpServer({ remember: !!this.profile.memoryTool }) },
         settingSources: custom !== null ? [] : ['user', 'project', 'local'],
         model: this.profile.model?.() || claude.model || undefined,
         effort: this.profile.effort?.() || claude.effort || undefined,

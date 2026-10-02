@@ -8,6 +8,7 @@ import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
 import { ShutdownOverlay } from './hud/BootScreen'
 import { DbhNotices } from './hud/DbhNotices'
+import { DbhFx } from './hud/DbhFx'
 import { PetNotices } from './hud/PetNotices'
 import { TimerPanel } from './hud/TimerPanel'
 import { MODE_NAME } from './hud/sessionText'
@@ -112,6 +113,7 @@ function PetApp(): React.JSX.Element {
       <TalkIndicator />
       <PetNotices />
       <DbhNotices />
+      <DbhFx />
       <ShutdownOverlay />
       <TimerPanel compact />
       <AlarmCard />

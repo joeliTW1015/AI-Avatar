@@ -15,6 +15,8 @@ export interface Segment {
 export interface Line {
   segments: Segment[]
   motion: AvatarMotion
+  /** Something about the user she decided to keep long-term (only when the event asked) */
+  remember?: string
 }
 
 const EMOTIONS: Emotion[] = [
@@ -218,7 +220,7 @@ type RawSegment = { speech?: unknown; subtitle?: unknown; emotion?: unknown }
 export function parseLine(text: string, s: AppSettings): Line | null {
   const match = text.match(/\{[\s\S]*\}/)
   if (!match) return null
-  let obj: RawSegment & { lines?: unknown; motion?: unknown }
+  let obj: RawSegment & { lines?: unknown; motion?: unknown; remember?: unknown }
   try {
     obj = JSON.parse(match[0])
   } catch {
@@ -251,7 +253,9 @@ export function parseLine(text: string, s: AppSettings): Line | null {
   const motion = MOTIONS.includes(obj.motion as AvatarMotion)
     ? (obj.motion as AvatarMotion)
     : 'none'
-  return { segments, motion }
+  const remember =
+    typeof obj.remember === 'string' && obj.remember.trim() ? obj.remember.trim() : undefined
+  return { segments, motion, remember }
 }
 
 /**

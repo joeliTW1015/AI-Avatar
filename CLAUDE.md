@@ -15,6 +15,7 @@ services/stt/          faster-whisper dictation server
 services/avatar/       XPS → GLB (Blender) → VRM conversion
 services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored)
 services/music/        fetch-placeholder.sh: placeholder music → ~/AI_Avatar/Music/<Category>/
+services/sfx/          fetch-dbh-sfx.sh: the game's notice + menu sounds → characters/_shared/sfx/ (gitignored)
 services/desktop/      install.sh: build the AppImage, install launcher + icons (re-run after code changes)
 docs/BACKLOG.md        ideas discussed but not built yet — check it before proposing new work
 .claude/skills/        project skills — use them (below) instead of re-deriving workflows

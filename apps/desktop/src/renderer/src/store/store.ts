@@ -23,6 +23,7 @@ import type {
   BondState,
   Briefing,
   Question,
+  NoticeKind,
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
@@ -75,14 +76,21 @@ export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }> & 
   tab?: string
 }
 
-/** A DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ */
+/** A DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ / a new relationship status */
 export interface Notice {
   id: number
-  kind: 'relationship' | 'instability'
+  kind: NoticeKind
   dir: 'up' | 'down'
   label: string
   delta?: number
 }
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+
+/** A centre-stage DBH moment: MISSION SUCCESSFUL / FAILED, or an unlock */
+export type DbhMoment =
+  | { id: number; kind: 'mission'; ok: boolean }
+  | { id: number; kind: 'unlock'; label: string; detail?: string }
 
 export interface Toast {
   id: number
@@ -162,6 +170,8 @@ interface State extends LogState {
   bond: BondState | null
   /** DBH ▲▼ notices on screen */
   notices: Notice[]
+  /** Centre-stage DBH moments waiting / showing (the first one is on screen) */
+  moments: DbhMoment[]
   /** Today's question, while it is open */
   question: Question | null
   /** The morning briefing card (until dismissed) */
@@ -223,6 +233,9 @@ interface State extends LogState {
   setMusic(music: MusicState): void
   setBond(bond: BondState): void
   dropNotice(id: number): void
+  /** Queue a centre-stage moment (shown one at a time) */
+  pushMoment(m: DistributiveOmit<DbhMoment, 'id'>): void
+  dropMoment(id: number): void
   setBriefing(b: Briefing | null): void
   setQuestion(q: Question | null): void
   setChapter(c: State['chapter']): void
@@ -292,6 +305,8 @@ export function logOf(s: State, key: string): LogState {
 
 interface Effects {
   toast: (t: Omit<Toast, 'id'>) => void
+  /** MISSION SUCCESSFUL / FAILED */
+  mission: (ok: boolean) => void
   gesture: (m: AvatarMotion) => void
   flash: () => void
   /** Chat log: no task toasts (the reply itself is the feedback) */
@@ -394,6 +409,10 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
     case 'todos': {
       const active = ev.todos.find((t) => t.status === 'in_progress')
       const done = ev.todos.filter((t) => t.status === 'completed').length
+      // The whole objective just got done (a real plan, not a single step).
+      const allDone = (t: typeof ev.todos): boolean =>
+        t.length > 0 && t.every((x) => x.status === 'completed')
+      if (ev.todos.length >= 2 && allDone(ev.todos) && !allDone(log.todos)) fx.mission(true)
       fx.toast({
         label: 'OBJECTIVE UPDATED',
         detail: `${done} / ${ev.todos.length} done`,
@@ -410,6 +429,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         fx.flash()
         fx.gesture('lookDown')
       }
+      if (ev.isError && !ev.interrupted && log.todos.some((t) => t.status !== 'completed'))
+        fx.mission(false)
       if (ev.interrupted) fx.toast({ label: 'TASK INTERRUPTED', tone: 'warn' })
       else if (ev.isError) fx.toast({ label: 'TASK FAILED', detail: ev.subtype, tone: 'alert' })
       else if (!fx.chat)
@@ -480,6 +501,7 @@ export const useStore = create<State>((set, get) => ({
   music: null,
   bond: null,
   notices: [],
+  moments: [],
   question: null,
   briefing: null,
   chapter: null,
@@ -523,6 +545,11 @@ export const useStore = create<State>((set, get) => ({
   setMusic: (music) => set({ music }),
   setBond: (bond) => set({ bond }),
   dropNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
+  pushMoment: (m) => {
+    if (get().settings?.ui.dbh.notices === false) return
+    set((s) => ({ moments: [...s.moments.slice(-3), { ...m, id: ++toastSeq } as DbhMoment] }))
+  },
+  dropMoment: (id) => set((s) => ({ moments: s.moments.filter((m) => m.id !== id) })),
   setBriefing: (briefing) => set({ briefing }),
   setQuestion: (question) => set({ question }),
   setChapter: (chapter) => set({ chapter }),
@@ -601,6 +628,7 @@ export const useStore = create<State>((set, get) => ({
         !visible && name
           ? (t) => s.pushToast({ ...t, detail: `${name}${t.detail ? ` · ${t.detail}` : ''}` })
           : s.pushToast,
+      mission: (ok) => s.pushMoment({ kind: 'mission', ok }),
       gesture: s.playGesture,
       flash: () => set({ errorFlashUntil: Date.now() + 4000 }),
       chat
@@ -655,9 +683,12 @@ export const useStore = create<State>((set, get) => ({
             { id, kind: ev.kind, dir: ev.dir, label: ev.label, delta: ev.delta }
           ]
         }))
-        setTimeout(() => get().dropNotice(id), 4500)
+        setTimeout(() => get().dropNotice(id), ev.kind === 'status' ? 5200 : 4500)
         break
       }
+      case 'unlock':
+        get().pushMoment({ kind: 'unlock', label: ev.label, detail: ev.detail })
+        break
       case 'question':
         set({ question: ev.question })
         break

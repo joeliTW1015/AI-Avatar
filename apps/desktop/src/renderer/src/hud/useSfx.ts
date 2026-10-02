@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '../store/store'
-import { configureAlarm, configureSfx, play, type Sfx } from './sfx'
+import { configureAlarm, configureSfx, play, preloadClips, type Sfx } from './sfx'
 
 const OVERLAYS = ['settingsOpen', 'sessionsOpen', 'gitOpen', 'extensionsOpen', 'usageOpen'] as const
 /** Things that tick when the pointer passes over them, like the game's menu items */
@@ -20,7 +20,9 @@ export function useSfx(): void {
   const cfg = useStore((s) => s.settings?.ui.sfx)
   const alarm = useStore((s) => s.settings?.ui.alarm)
   useEffect(() => {
-    if (cfg) configureSfx(cfg)
+    if (!cfg) return
+    configureSfx(cfg)
+    preloadClips()
   }, [cfg])
   useEffect(() => {
     if (alarm) configureAlarm(alarm)
