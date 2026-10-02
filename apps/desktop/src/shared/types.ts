@@ -605,9 +605,14 @@ export interface ServiceState {
   owned: boolean
 }
 
+/** What the usage history is bucketed by */
+export type UsageUnit = 'day' | 'hour'
+
 export interface UsageDay {
-  /** YYYY-MM-DD, local time */
+  /** YYYY-MM-DD (or "YYYY-MM-DD HH" per hour), local time */
   date: string
+  /** Start of the bucket */
+  ts: number
   costUsd: number
   turns: number
   inputTokens: number
@@ -992,7 +997,7 @@ export interface AppApi {
   serviceLogs(name: ServiceName): Promise<string>
   onServices(cb: (s: ServiceState[]) => void): () => void
 
-  usageHistory(days: number): Promise<UsageHistory>
+  usageHistory(count: number, unit?: UsageUnit): Promise<UsageHistory>
 
   listMemory(): Promise<MemoryFile[]>
   readMemory(path: string): Promise<string>

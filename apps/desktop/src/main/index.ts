@@ -55,6 +55,7 @@ import type {
   StudyAnnotations,
   Timer,
   TodoEntry,
+  UsageUnit,
   MusicAction,
   MusicMode,
   BondState,
@@ -928,7 +929,9 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('claude:limits', () => limits.get())
 
-  ipcMain.handle('usage:history', (_e, days: number) => usage.history(days))
+  ipcMain.handle('usage:history', (_e, count: number, unit?: UsageUnit) =>
+    usage.history(count, unit === 'hour' ? 'hour' : 'day')
+  )
   ipcMain.handle('claude:rewind', async (_e, req: RewindRequest) => {
     const res = await pages.activeSession.rewind(req)
     if (!req.dryRun && req.what !== 'code') {

@@ -6,6 +6,7 @@ import type {
   HelperUsageTotal,
   LimitWindow,
   UsageDay,
+  UsageUnit,
   UsageHistory
 } from '../shared/types'
 import type { HelperUsage } from './claude/helperUsage'
@@ -40,6 +41,9 @@ const dayKey = (ts: number): string => {
   const d = new Date(ts)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+/** Bucket key: the local day, or the local hour ("YYYY-MM-DD HH") */
+const bucketKey = (ts: number, unit: UsageUnit): string =>
+  unit === 'hour' ? `${dayKey(ts)} ${String(new Date(ts).getHours()).padStart(2, '0')}` : dayKey(ts)
 
 /** Append-only usage history in <userData>/usage.jsonl: one line per turn, hourly limit samples. */
 export class UsageLog {
@@ -189,8 +193,11 @@ export class UsageLog {
     return null
   }
 
-  /** Per-day totals for the last `days` days (empty days included), per-project totals, limit samples. */
-  async history(days: number): Promise<UsageHistory> {
+  /**
+   * Totals for the last `count` days or hours (empty buckets included), per-project totals,
+   * limit samples.
+   */
+  async history(count: number, unit: UsageUnit = 'day'): Promise<UsageHistory> {
     await this.writing
     let text = ''
     try {
@@ -199,17 +206,21 @@ export class UsageLog {
       // no history yet
     }
     const start = new Date()
-    start.setHours(0, 0, 0, 0)
-    start.setDate(start.getDate() - (days - 1))
+    start.setMinutes(0, 0, 0)
+    if (unit === 'day') start.setHours(0)
+    if (unit === 'day') start.setDate(start.getDate() - (count - 1))
+    else start.setHours(start.getHours() - (count - 1))
     const since = start.getTime()
 
     const byDay = new Map<string, UsageDay>()
-    for (let i = 0; i < days; i++) {
+    for (let i = 0; i < count; i++) {
       const d = new Date(since)
-      d.setDate(d.getDate() + i)
-      const date = dayKey(d.getTime())
+      if (unit === 'day') d.setDate(d.getDate() + i)
+      else d.setHours(d.getHours() + i)
+      const date = bucketKey(d.getTime(), unit)
       byDay.set(date, {
         date,
+        ts: d.getTime(),
         costUsd: 0,
         turns: 0,
         inputTokens: 0,
@@ -237,7 +248,7 @@ export class UsageLog {
         continue
       }
       if (rec.k === 'helper') {
-        const day = byDay.get(dayKey(rec.ts))
+        const day = byDay.get(bucketKey(rec.ts, unit))
         if (day) {
           day.costUsd += rec.costUsd
           day.helperCostUsd += rec.costUsd
@@ -263,7 +274,7 @@ export class UsageLog {
         continue
       }
       if (rec.k !== 'turn') continue
-      const day = byDay.get(dayKey(rec.ts))
+      const day = byDay.get(bucketKey(rec.ts, unit))
       if (day) {
         day.costUsd += rec.costUsd
         day.turns++

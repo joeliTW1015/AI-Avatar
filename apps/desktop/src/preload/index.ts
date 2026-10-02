@@ -132,7 +132,7 @@ const api: AppApi = {
   serviceLogs: (name) => ipcRenderer.invoke('services:logs', name),
   onServices: (cb) => subscribe<ServiceState[]>('services:event', cb),
 
-  usageHistory: (days) => ipcRenderer.invoke('usage:history', days),
+  usageHistory: (count, unit) => ipcRenderer.invoke('usage:history', count, unit),
 
   listMemory: () => ipcRenderer.invoke('ext:memory-list'),
   readMemory: (path) => ipcRenderer.invoke('ext:memory-read', path),

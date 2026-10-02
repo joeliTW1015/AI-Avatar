@@ -1924,6 +1924,12 @@ body[data-resizing='1'] canvas {
   padding: 22px 24px 14px;
   border-bottom: 1px solid var(--hairline);
 }
+.usage-ranges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
 .drawer-tools {
   display: flex;
   gap: 10px;
