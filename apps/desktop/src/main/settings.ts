@@ -59,6 +59,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     model: 'haiku',
     effort: ''
   },
+  study: {
+    model: '',
+    effort: ''
+  },
   ui: {
     pinnedCommands: ['compact', 'clear', 'review'],
     followCursor: true,

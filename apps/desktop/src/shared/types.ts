@@ -223,6 +223,12 @@ export interface AppSettings {
     /** Empty = same as claude.effort */
     effort: EffortLevel | ''
   }
+  study: {
+    /** Model for study pages; empty = same as claude.model */
+    model: string
+    /** Empty = same as claude.effort */
+    effort: EffortLevel | ''
+  }
   ui: {
     /** Slash command names (without "/") shown as one-click chips */
     pinnedCommands: string[]

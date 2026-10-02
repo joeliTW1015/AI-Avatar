@@ -342,15 +342,22 @@ export class Pages {
     this.onChange()
   }
 
+  /** Chat's and study's own default (empty: the Claude Code one) */
+  private modeDefault(page: Page, key: 'model' | 'effort'): string {
+    const s = this.settings()
+    const mode = this.sessionOf(page).mode
+    return mode === 'chat' ? s.chat[key] : mode === 'study' ? s.study[key] : ''
+  }
+
   /** The model a session uses when it has none of its own */
   defaultModel(page: Page): string {
     const s = this.settings()
-    return (this.sessionOf(page).mode === 'chat' && s.chat.model) || s.claude.model
+    return this.modeDefault(page, 'model') || s.claude.model
   }
 
   defaultEffort(page: Page): EffortLevel | '' {
     const s = this.settings()
-    return (this.sessionOf(page).mode === 'chat' && s.chat.effort) || s.claude.effort
+    return (this.modeDefault(page, 'effort') as EffortLevel | '') || s.claude.effort
   }
 
   /** Start the active page (at launch). */

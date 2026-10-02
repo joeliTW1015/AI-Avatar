@@ -496,9 +496,9 @@ app.whenReady().then(() => {
    */
   const profileFor = (sess: () => AppSession): SessionProfile => {
     const mode = sess().mode
-    const model = (): string => sess().model || (mode === 'chat' ? settings().chat.model : '')
-    const effort = (): EffortLevel | '' =>
-      sess().effort || (mode === 'chat' ? settings().chat.effort : '')
+    const own = mode === 'chat' ? 'chat' : mode === 'study' ? 'study' : null
+    const model = (): string => sess().model || (own ? settings()[own].model : '')
+    const effort = (): EffortLevel | '' => sess().effort || (own ? settings()[own].effort : '')
     if (mode === 'work') return { model, effort }
     if (mode === 'chat')
       return {

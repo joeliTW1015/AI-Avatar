@@ -17,11 +17,11 @@ export function ModelSwitch(): React.JSX.Element {
   const page = useStore(activePage)
   const models = useStore((s) => s.models)
   const live = useStore((s) => s.model)
-  const appModel = useStore((s) =>
-    page?.mode === 'chat'
-      ? s.settings?.chat.model || s.settings?.claude.model || ''
-      : (s.settings?.claude.model ?? '')
-  )
+  const appModel = useStore((s) => {
+    const own =
+      page?.mode === 'chat' ? s.settings?.chat : page?.mode === 'study' ? s.settings?.study : null
+    return own?.model || s.settings?.claude.model || ''
+  })
   const chosen = page?.model ?? ''
   const effort = page?.effort ?? ''
 

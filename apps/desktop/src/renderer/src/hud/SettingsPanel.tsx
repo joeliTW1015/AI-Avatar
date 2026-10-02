@@ -36,6 +36,7 @@ const LANGS: { value: Lang; label: string }[] = [
   { value: 'zh', label: '中文' }
 ]
 
+/** Used when the CLI hasn't reported its models yet (no page has started) */
 const MODELS = [
   'haiku',
   'sonnet',
@@ -115,6 +116,34 @@ const PET_SIZES = [
   { value: 'm', label: '中', width: 320, height: 460 },
   { value: 'l', label: '大', width: 400, height: 580 }
 ] as const
+
+/**
+ * A real dropdown of the models the CLI offers (live list, so new models appear on their own),
+ * with the current value kept even if it isn't listed. `empty` is the label for "no choice".
+ */
+function ModelSelect(props: {
+  value: string
+  /** Label for "no choice" (leave out when a model is required) */
+  empty?: string
+  onChange: (v: string) => void
+}): React.JSX.Element {
+  const live = useStore((s) => s.models).filter((m) => m.value !== 'default')
+  const options = live.length
+    ? live.map((m) => ({ value: m.value, label: m.displayName }))
+    : MODELS.map((m) => ({ value: m, label: m }))
+  const known = options.some((o) => o.value === props.value)
+  return (
+    <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+      {props.empty !== undefined && <option value="">{props.empty}</option>}
+      {props.value && !known && <option value={props.value}>{props.value}（自訂）</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  )
+}
 
 function Segmented<T extends string>(props: {
   value: T
@@ -956,16 +985,7 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
       />
       <div className="settings-grid">
         <Field label="旁白模型" hint="每輪結束時寫摘要的模型">
-          <input
-            list="narrator-models"
-            value={n.model}
-            onChange={(e) => set('narrator', { model: e.target.value })}
-          />
-          <datalist id="narrator-models">
-            {MODELS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+          <ModelSelect value={n.model} onChange={(model) => set('narrator', { model })} />
         </Field>
         <Field label={`語音長度上限（${unit}）`}>
           <input
@@ -1064,17 +1084,11 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
       <p className="notice">這一頁的變更在「開始新對話」後生效。</p>
       <div className="settings-grid">
         <Field label="模型" hint="留空使用 Claude Code 預設">
-          <input
-            list="claude-models"
+          <ModelSelect
             value={c.model}
-            placeholder="預設"
-            onChange={(e) => set('claude', { model: e.target.value.trim() })}
+            empty="Claude Code 預設"
+            onChange={(model) => set('claude', { model })}
           />
-          <datalist id="claude-models">
-            {MODELS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
         </Field>
         <Field label="預設權限模式">
           <select
@@ -1125,11 +1139,10 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
           label="對話模式的模型 Chat model"
           hint="留空＝和上面的 Claude Code 模型相同；對話建議用快的模型"
         >
-          <input
-            list="claude-models"
+          <ModelSelect
             value={settings.chat.model}
-            placeholder="Same as Claude Code"
-            onChange={(e) => set('chat', { model: e.target.value.trim() })}
+            empty="同 Claude Code"
+            onChange={(model) => set('chat', { model })}
           />
         </Field>
         <Field label="對話模式的 effort Chat effort">
@@ -1144,6 +1157,32 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
             ]}
             onChange={(v) =>
               set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
+            }
+          />
+        </Field>
+      </div>
+
+      <h2 className="settings-h2">Study mode</h2>
+      <div className="settings-grid">
+        <Field label="研讀模式的模型 Study model" hint="留空＝和上面的 Claude Code 模型相同">
+          <ModelSelect
+            value={settings.study.model}
+            empty="同 Claude Code"
+            onChange={(model) => set('study', { model })}
+          />
+        </Field>
+        <Field label="研讀模式的 effort Study effort">
+          <Segmented
+            label="Study effort"
+            value={settings.study.effort || 'same'}
+            options={[
+              { value: 'same', label: 'Same' },
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Med' },
+              { value: 'high', label: 'High' }
+            ]}
+            onChange={(v) =>
+              set('study', { effort: v === 'same' ? '' : (v as AppSettings['study']['effort']) })
             }
           />
         </Field>
