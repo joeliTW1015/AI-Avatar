@@ -33,7 +33,7 @@ import type {
   TodoItem
 } from '../../shared/types'
 import { listSkills } from '../extensions'
-import { AVATAR_MCP, SCREEN_TOOL, avatarMcpServer } from './screenTool'
+import { AVATAR_AUTO_TOOLS, AVATAR_MCP, SCREEN_TOOL, avatarMcpServer } from './avatarTools'
 import { buildContent, summarize } from './attachments'
 import { MAX_TOOL_RESULT_CHARS, imagesOf, stringifyToolResult, transcriptToEvents } from './history'
 
@@ -213,7 +213,7 @@ export class ClaudeSession {
         includePartialMessages: true,
         permissionMode: this.permissionMode,
         canUseTool: this.canUseTool,
-        // The app's own tools (see_screen); permission is asked for every call.
+        // The app's own tools: see_screen (asked every call), music and the stage background.
         mcpServers: { [AVATAR_MCP]: avatarMcpServer() },
         settingSources: custom !== null ? [] : ['user', 'project', 'local'],
         model: this.profile.model?.() || claude.model || undefined,
@@ -529,7 +529,7 @@ export class ClaudeSession {
   }
 
   private canUseTool: CanUseTool = async (toolName, input, opts) => {
-    if (this.profile.autoAllow?.includes(toolName))
+    if (this.profile.autoAllow?.includes(toolName) || AVATAR_AUTO_TOOLS.includes(toolName))
       return { behavior: 'allow', updatedInput: input }
     const before = await this.writeBefore(toolName, input)
     return new Promise<PermissionResult>((resolve) => {

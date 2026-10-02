@@ -22,6 +22,9 @@ import { NewPageDialog, NoPage } from './hud/NewPageDialog'
 import { StudyReader } from './study/StudyReader'
 import { TimerPanel } from './hud/TimerPanel'
 import { AlarmCard } from './hud/AlarmCard'
+import { MusicBar } from './hud/MusicBar'
+import { isDarkScene } from '../../shared/scenes'
+import { MusicPlayer } from './hud/MusicPlayer'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
@@ -96,6 +99,9 @@ function App(): React.JSX.Element {
         void window.api.talkWanted().then((on) => {
           if (on) void startTalk()
         })
+      // A ringing reminder follows the window that is showing.
+      const st = useStore.getState()
+      st.setAlarmHere(!open && st.timers.some((t) => t.ringing))
     })
     return () => {
       window.removeEventListener('keydown', onKey)
@@ -110,14 +116,16 @@ function App(): React.JSX.Element {
   const mode = useStore((s) => activePage(s)?.mode ?? 'work')
   const studyView = useStore((s) => s.studyView)
   const hasPage = useStore((s) => s.tabs.length > 0)
+  const darkStage = useStore((s) => isDarkScene(s.settings?.ui.scene ?? 'window-light'))
   const pip = useStore((s) => s.studyPip)
 
   return (
     <div className="app" data-mode={mode} data-study-view={studyView} data-pip={pip ? '1' : '0'}>
-      <section className="stage" aria-label="Avatar">
+      <section className="stage" aria-label="Avatar" data-tone={darkStage ? 'dark' : undefined}>
         <Stage key={characterRev} />
         <StudyReader />
         <NavBar />
+        <MusicBar />
         <div className="stage-right">
           <Objective />
           <Toasts />
@@ -153,6 +161,7 @@ function App(): React.JSX.Element {
       <NewPageDialog />
       <TimerPanel />
       <AlarmCard />
+      <MusicPlayer />
     </div>
   )
 }

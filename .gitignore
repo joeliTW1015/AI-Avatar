@@ -12,3 +12,5 @@ characters/*/voice/
 characters/*/source/
 characters/chloe/model.vrm
 characters/*/reference/
+# stage scene backgrounds (fetched by services/scenes/fetch-scenes.sh)
+assets/scenes/

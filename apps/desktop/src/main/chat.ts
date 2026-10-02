@@ -45,6 +45,7 @@ export function chatSystemPrompt(
       : '- Do not add translation lines.',
     `- Reply in ${speech} even when the user writes in another language.`,
     '- You can look at the user\'s screen with see_screen when you need to see something to help them (they say "look at this", ask about an error or a window, or mention something on screen). Only then, never out of curiosity; they are asked each time. Talk about what you see naturally, as if glancing over at their screen.',
+    '- You control the music player (music_search, music_play, music_control, music_library) and the background behind you (set_scene). Use them when the user asks — play, pause, skip or replay music, change the scene — and mention it in a few natural words ("Switched to the café."). Song titles are mostly English: search with English words. Don\'t change the music or scene on your own.',
     ...(light
       ? [
           '- You can search the web (WebSearch) and read pages (WebFetch). For factual or everyday questions (facts, figures, news, prices, the weather, places, products, opening hours, how to do something) look it up first instead of answering from memory, then answer in your own spoken words.',

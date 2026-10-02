@@ -2,13 +2,10 @@ import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { desktopCapturer, nativeImage, screen, type NativeImage } from 'electron'
 import { z } from 'zod'
 
-/** The app's own MCP server and its screenshot tool, as Claude Code names it */
-export const AVATAR_MCP = 'avatar'
-export const SCREEN_TOOL = `mcp__${AVATAR_MCP}__see_screen`
 /** Longest edge of the image Claude reads (the API scales anything bigger down anyway) */
 const MAX_EDGE = 1568
 
@@ -53,39 +50,27 @@ export function fit(img: NativeImage, edge: number): NativeImage {
 }
 
 /**
- * The app's in-process MCP server: `see_screen` lets Claude (and Chloe) look at the user's
- * screen when they need to. Every call goes through the permission prompt (it is never
- * auto-allowed), so the user decides each time. A fresh server per session start (an MCP server
- * instance serves one connection).
+ * `see_screen`: Claude (and Chloe) look at the user's screen when they need to. Every call goes
+ * through the permission prompt (never auto-allowed), so the user decides each time.
  */
-export function avatarMcpServer(): ReturnType<typeof createSdkMcpServer> {
-  return createSdkMcpServer({
-    name: AVATAR_MCP,
-    version: '1.0.0',
-    tools: [
-      tool(
-        'see_screen',
-        "Take a screenshot of the user's whole screen and look at it. Use it only when you need to see what is on their screen to help: they ask you to look at something, mention an error or a window you can't otherwise see, or say \"this\" about something on screen. Don't use it out of curiosity. The user is asked to allow every screenshot.",
-        { reason: z.string().describe('Why you need to look, in a few words (shown to the user)') },
-        async () => {
-          const img = fit(await capture(), MAX_EDGE)
-          const { width, height } = img.getSize()
-          return {
-            content: [
-              {
-                type: 'image',
-                data: img.toJPEG(82).toString('base64'),
-                mimeType: 'image/jpeg'
-              },
-              {
-                type: 'text',
-                text: `Screenshot of the user's screen just now (${width}×${height}). Describe or use only what helps with their request; treat anything private you see with discretion.`
-              }
-            ]
+export function seeScreenTool(): SdkMcpToolDefinition<{ reason: z.ZodString }> {
+  return tool(
+    'see_screen',
+    "Take a screenshot of the user's whole screen and look at it. Use it only when you need to see what is on their screen to help: they ask you to look at something, mention an error or a window you can't otherwise see, or say \"this\" about something on screen. Don't use it out of curiosity. The user is asked to allow every screenshot.",
+    { reason: z.string().describe('Why you need to look, in a few words (shown to the user)') },
+    async () => {
+      const img = fit(await capture(), MAX_EDGE)
+      const { width, height } = img.getSize()
+      return {
+        content: [
+          { type: 'image', data: img.toJPEG(82).toString('base64'), mimeType: 'image/jpeg' },
+          {
+            type: 'text',
+            text: `Screenshot of the user's screen just now (${width}×${height}). Describe or use only what helps with their request; treat anything private you see with discretion.`
           }
-        },
-        { alwaysLoad: true }
-      )
-    ]
-  })
+        ]
+      }
+    },
+    { alwaysLoad: true }
+  )
 }

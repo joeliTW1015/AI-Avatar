@@ -15,6 +15,8 @@ import { LedAnimator, ringFrame, type LedMode } from './led'
 import { FaceRig } from './faceRig'
 import { LipSync, VISEMES, type MouthFrame } from './lipSync'
 import { MENU, MenuLook } from './menuLook'
+import { Backdrop } from './backdrop'
+import type { SceneId } from '../../../shared/scenes'
 import { refineMaterials } from './materials'
 import { speechStreams } from './speechStreams'
 import { SpeechMotion } from './speechMotion'
@@ -116,6 +118,9 @@ export class Viewer {
   private menu: MenuLook
   private studioLights = new THREE.Group()
   private studioEnv: THREE.Texture
+  /** Scene backgrounds (not in the pet, which stays see-through) */
+  private backdrop: Backdrop | null = null
+  private sceneId: SceneId = 'window-light'
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -132,6 +137,21 @@ export class Viewer {
     this.scene.environmentIntensity = 0.7
     pmrem.dispose()
     this.menu = new MenuLook(this.renderer, this.scene, this.camera)
+    if (!pet)
+      this.backdrop = new Backdrop(
+        this.renderer,
+        this.scene,
+        this.menu.background,
+        this.menu.environment,
+        this.studioEnv,
+        (light, env) => {
+          if (this.look !== 'menu') return
+          this.menu.applyLighting(light)
+          this.scene.environment = env
+          this.scene.environmentIntensity = light.env
+          this.renderer.toneMappingExposure = light.exposure
+        }
+      )
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -140,9 +160,11 @@ export class Viewer {
     this.controls.maxDistance = 4
     this.controls.maxPolarAngle = Math.PI * 0.62
     this.controls.zoomSpeed = 0.8
+    // Once the user turns or zooms the camera, resizes keep their view instead of reframing.
+    this.controls.addEventListener('start', () => (this.userCamera = true))
     // The pet window is dragged by its body, so the camera must not turn with the mouse.
     this.controls.enabled = !pet
-    if (!pet) canvas.addEventListener('dblclick', this.frame)
+    if (!pet) canvas.addEventListener('dblclick', this.reframe)
 
     const key = new THREE.DirectionalLight(0xffffff, 2.2)
     key.position.set(0.6, 1.6, 1.4)
@@ -164,8 +186,9 @@ export class Viewer {
     cancelAnimationFrame(this.raf)
     this.resizeObs.disconnect()
     window.removeEventListener('pointermove', this.onPointer)
-    this.canvas.removeEventListener('dblclick', this.frame)
+    this.canvas.removeEventListener('dblclick', this.reframe)
     this.controls.dispose()
+    this.backdrop?.dispose()
     this.menu.dispose()
     this.studioEnv.dispose()
     this.lip.stop()
@@ -265,19 +288,31 @@ export class Viewer {
     this.gaze = g
   }
 
-  /** "menu": the game's bright main-menu shot (portrait framing, window light, bloom); "studio": plain. */
+  /** "menu": the game's bright main-menu shot (portrait framing, scene, bloom); "studio": plain (pet). */
   setLook(look: StageLook): void {
     if (look === this.look) return
     this.look = look
     const menu = look === 'menu'
     this.menu.setEnabled(menu)
     this.studioLights.visible = !menu
-    this.scene.background = menu ? this.menu.background : null
-    this.scene.environment = menu ? this.menu.environment : this.studioEnv
-    this.scene.environmentIntensity = menu ? MENU.environmentIntensity : 0.7
+    this.scene.background = null
+    this.backdrop?.setVisible(menu)
+    this.scene.environment = this.studioEnv
+    this.scene.environmentIntensity = 0.7
     this.renderer.toneMapping = menu ? THREE.NeutralToneMapping : THREE.NoToneMapping
-    this.renderer.toneMappingExposure = menu ? MENU.exposure : 1
+    this.renderer.toneMappingExposure = 1
+    if (menu) {
+      // The scene's own lights come back with it.
+      if (this.backdrop) void this.backdrop.show(this.sceneId).then(() => this.backdrop?.reapply())
+      else this.scene.background = this.menu.background
+    }
     this.frame()
+  }
+
+  /** The background behind her (a 3D place or a colour), changed with a scan-line transition. */
+  setScene(id: SceneId): void {
+    this.sceneId = id
+    if (this.look === 'menu') void this.backdrop?.show(id)
   }
 
   setBusy(b: boolean): void {
@@ -442,6 +477,15 @@ export class Viewer {
    * Frame head to waist. Distance is chosen so a FRAME_H × FRAME_W window around the upper body
    * fits whatever the stage aspect is (tall tiled windows included).
    */
+  /** The user turned or zoomed the camera (double-click resets) */
+  private userCamera = false
+
+  /** Double-click: back to the automatic framing. */
+  private reframe = (): void => {
+    this.userCamera = false
+    this.frame()
+  }
+
   private frame = (): void => {
     const close = this.pet || this.pip
     const menu = this.look === 'menu' || close
@@ -485,8 +529,10 @@ export class Viewer {
     this.menu.setSize(w, h)
     this.camera.aspect = w / Math.max(1, h)
     this.camera.updateProjectionMatrix()
-    // Keep the user's orbit; only frame automatically until a model is loaded.
-    if (!this.vrm) this.frame()
+    // Reframe for the new size unless the user has moved the camera. (Framing only at load
+    // went wrong when the window manager resized the window after the model loaded: she then
+    // stayed small, framed for the window's first size.)
+    if (!this.userCamera) this.frame()
   }
 
   /**
@@ -681,6 +727,7 @@ export class Viewer {
       flare: this.speechMotion.flare
     })
     this.vrm?.update(dt)
+    if (this.look === 'menu') this.backdrop?.update(dt, this.camera)
     if (this.look === 'menu') {
       this.menu.setFocusDistance(this.camera.position.distanceTo(this.head))
       this.menu.render()

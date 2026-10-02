@@ -7,7 +7,8 @@ import type {
   MemoryState,
   ServiceState,
   TabsState,
-  Timer
+  Timer,
+  MusicState
 } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
@@ -62,6 +63,18 @@ const api: AppApi = {
   timersCancel: (id) => ipcRenderer.invoke('timers:cancel', id),
   timersSnooze: (id, minutes) => ipcRenderer.invoke('timers:snooze', id, minutes),
   onTimers: (cb) => subscribe<Timer[]>('timers:changed', cb),
+  musicLibrary: () => ipcRenderer.invoke('music:library'),
+  musicSearch: (q) => ipcRenderer.invoke('music:search', q),
+  musicPlay: (req) => ipcRenderer.invoke('music:play', req),
+  musicControl: (action) => ipcRenderer.invoke('music:control', action),
+  musicSetMode: (mode) => ipcRenderer.invoke('music:set-mode', mode),
+  musicState: () => ipcRenderer.invoke('music:state'),
+  musicEnded: (failed) => ipcRenderer.invoke('music:ended', failed),
+  musicPickFolder: () => ipcRenderer.invoke('music:pick-folder'),
+  musicOpenFolder: () => ipcRenderer.invoke('music:open-folder'),
+  onMusic: (cb) => subscribe<MusicState>('music:state', cb),
+  onMusicDuck: (cb) => subscribe<boolean>('music:duck', cb),
+  setScene: (id) => ipcRenderer.invoke('scene:set', id),
   studyOpen: (page) => ipcRenderer.invoke('study:open', page),
   studyIndex: (page, pages) => ipcRenderer.invoke('study:index', page, pages),
   studySaveAnnotations: (doc, a) => ipcRenderer.invoke('study:annotations', doc, a),

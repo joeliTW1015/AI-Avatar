@@ -1,4 +1,5 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
+import type { SceneId } from './scenes'
 
 /** 'auto': a model classifier approves or denies each request (asks when unsure) */
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
@@ -225,8 +226,8 @@ export interface AppSettings {
     pinnedCommands: string[]
     /** Eyes and head follow the mouse while idle */
     followCursor: boolean
-    /** menu: the game's bright main-menu portrait; studio: plain head-to-waist view */
-    stageLook: 'menu' | 'studio'
+    /** The stage background (a 3D place or a colour); the pet is always transparent */
+    scene: SceneId
     /** Desktop notifications while the window is in the background */
     notifications: { permission: boolean; done: boolean }
     /** Pet-mode window size (Wayland gives apps no say over position) */
@@ -235,6 +236,16 @@ export interface AppSettings {
     sfx: { enabled: boolean; volume: number }
     /** Reminder alarm (its own loudness, independent of the interface sounds) */
     alarm: { volume: number }
+  }
+  music: {
+    /** Library root: one sub-folder per category */
+    folder: string
+    mode: MusicMode
+    volume: number
+    /** Lower the music while she speaks */
+    duck: boolean
+    /** Library path of the last track played (shown, never auto-played) */
+    last: string
   }
   memory: {
     /** Remember things about the user and use them in everything the avatar says */
@@ -649,6 +660,37 @@ export interface RewindResult {
   error?: string
 }
 
+export type MusicMode = 'order' | 'shuffle'
+
+export interface MusicTrack {
+  /** Path inside the library (also its id) */
+  id: string
+  title: string
+  /** First-level folder; '' for files at the library root */
+  category: string
+}
+
+export type MusicAction = 'pause' | 'resume' | 'toggle' | 'replay' | 'next' | 'previous' | 'stop'
+
+export interface MusicState {
+  track: MusicTrack | null
+  playing: boolean
+  mode: MusicMode
+  /** What the queue holds: the whole library, a category, or search results */
+  scope: string
+  /** Position in the queue and its length */
+  index: number
+  length: number
+  /** Changes when the current track must start over (replay, or the same track again) */
+  nonce: number
+}
+
+export interface MusicLibrary {
+  folder: string
+  categories: { name: string; count: number }[]
+  tracks: MusicTrack[]
+}
+
 export interface AppApi {
   pickDirectory(): Promise<string | null>
   /** Send to a page (default: the active one) */
@@ -710,6 +752,27 @@ export interface AppApi {
   /** Ring again in `minutes` */
   timersSnooze(id: string, minutes: number): Promise<void>
   onTimers(cb: (list: Timer[]) => void): () => void
+  /** Music: the library (rescanned), playing something, the transport buttons */
+  musicLibrary(): Promise<MusicLibrary>
+  musicSearch(query: string): Promise<MusicTrack[]>
+  musicPlay(req: {
+    track?: string
+    query?: string
+    category?: string
+    mode?: MusicMode
+  }): Promise<MusicState>
+  musicControl(action: MusicAction): Promise<MusicState>
+  musicSetMode(mode: MusicMode): Promise<MusicState>
+  musicState(): Promise<MusicState>
+  /** The player (main window) finished the track, or could not play it */
+  musicEnded(failed?: boolean): Promise<void>
+  musicPickFolder(): Promise<string | null>
+  musicOpenFolder(): Promise<void>
+  onMusic(cb: (s: MusicState) => void): () => void
+  /** She is speaking somewhere (main window or pet): the music ducks */
+  onMusicDuck(cb: (on: boolean) => void): () => void
+  /** Change the stage background (also saved in settings) */
+  setScene(id: SceneId): Promise<void>
   /** Pick a .pdf / .md to study */
   pickDocument(): Promise<string | null>
 

@@ -33,9 +33,20 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
   }
 }
 
+/** The app's own tools (avatar MCP server) */
+const AVATAR_LABELS: Record<string, string> = {
+  see_screen: 'See screen',
+  music_library: 'Music library',
+  music_search: 'Music search',
+  music_play: 'Play music',
+  music_control: 'Music',
+  set_scene: 'Scene'
+}
+
 /** A tool's name as the UI shows it: MCP tools without the mcp__server__ prefix. */
 export function toolLabel(name: string): string {
-  if (name === 'mcp__avatar__see_screen') return 'See screen'
+  const own = AVATAR_LABELS[name.replace(/^mcp__avatar__/, '')]
+  if (name.startsWith('mcp__avatar__') && own) return own
   const m = /^mcp__(.+?)__(.+)$/.exec(name)
   return m ? `${m[1]} · ${m[2]}` : name
 }

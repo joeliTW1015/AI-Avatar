@@ -13,6 +13,8 @@ characters/<name>/     character.json, persona.md, model.vrm, animations, voice_
 services/tts/          GPT-SoVITS install/start, extract-voice.sh, train-voice.sh
 services/stt/          faster-whisper dictation server
 services/avatar/       XPS → GLB (Blender) → VRM conversion
+services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored)
+services/music/        fetch-placeholder.sh: placeholder music → ~/AI_Avatar/Music/<Category>/
 docs/BACKLOG.md        ideas discussed but not built yet — check it before proposing new work
 .claude/skills/        project skills — use them (below) instead of re-deriving workflows
 ```

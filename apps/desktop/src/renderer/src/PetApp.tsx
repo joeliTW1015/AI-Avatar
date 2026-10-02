@@ -5,6 +5,7 @@ import { TalkIndicator } from './hud/TalkIndicator'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { Subtitle } from './hud/StageHud'
 import { AlarmCard } from './hud/AlarmCard'
+import { MusicBar } from './hud/MusicBar'
 import { PetNotices } from './hud/PetNotices'
 import { TimerPanel } from './hud/TimerPanel'
 import { MODE_NAME } from './hud/sessionText'
@@ -82,9 +83,13 @@ function PetApp(): React.JSX.Element {
       <div className="pet-stage">
         <Stage key={characterRev} variant="pet" />
       </div>
-      <header className="pet-bar">
+      <header
+        className="pet-bar"
+        title="Right-click here → Sticky window: keep the pet on top (set it each time the pet opens)"
+      >
         <span className="label">{name}</span>
         <span className="pet-spacer" />
+        <MusicBar compact />
         <button
           className="btn-quiet pet-timer"
           aria-pressed={timersOpen}

@@ -1,0 +1,179 @@
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import { z } from 'zod'
+import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
+import type { MusicState } from '../../shared/types'
+import type { MusicService } from '../music'
+import { seeScreenTool } from './screenTool'
+
+/** The app's own MCP server and its tools, as Claude Code names them */
+export const AVATAR_MCP = 'avatar'
+const name = (t: string): string => `mcp__${AVATAR_MCP}__${t}`
+export const SCREEN_TOOL = name('see_screen')
+/** Music and the stage background: the user gave her these, so they never ask */
+export const AVATAR_AUTO_TOOLS = [
+  'music_library',
+  'music_search',
+  'music_play',
+  'music_control',
+  'set_scene'
+].map(name)
+
+interface Deps {
+  music: MusicService
+  setScene: (id: SceneId) => void
+  scene: () => SceneId
+}
+
+let deps: Deps | null = null
+
+/** Give the tools what they act on (main, once at startup). */
+export function provideAvatarTools(d: Deps): void {
+  deps = d
+}
+
+const need = (): Deps => {
+  if (!deps) throw new Error('The app is still starting')
+  return deps
+}
+
+const text = (t: string): { content: { type: 'text'; text: string }[] } => ({
+  content: [{ type: 'text', text: t }]
+})
+
+const fail = (err: unknown): { content: { type: 'text'; text: string }[]; isError: true } => ({
+  content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+  isError: true
+})
+
+const describe = (s: MusicState): string =>
+  s.track
+    ? `${s.playing ? 'Playing' : 'Paused'}: "${s.track.title}"${s.track.category ? ` (${s.track.category})` : ''} — ${s.mode}, track ${s.index + 1} of ${s.length} in ${s.scope}.`
+    : 'Nothing is playing.'
+
+const SCENE_LIST = SCENES.map((s) => `${s.id} (${s.name}; ${s.zh})`).join(', ')
+
+/**
+ * The app's in-process MCP server, on every session: `see_screen`, plus the music player and
+ * the stage background, which the user lets her run without asking. A fresh server per session
+ * start (an MCP server instance serves one connection).
+ */
+export function avatarMcpServer(): ReturnType<typeof createSdkMcpServer> {
+  return createSdkMcpServer({
+    name: AVATAR_MCP,
+    version: '1.0.0',
+    tools: [
+      seeScreenTool(),
+      tool(
+        'music_library',
+        "List the user's music library (categories and track titles) and what is playing now.",
+        {},
+        async () => {
+          try {
+            const { music } = need()
+            const lib = music.library()
+            const byCat = lib.categories
+              .map(
+                (c) =>
+                  `${c.name || '(no category)'} (${c.count}): ${lib.tracks
+                    .filter((t) => t.category === c.name)
+                    .slice(0, 30)
+                    .map((t) => t.title)
+                    .join(' | ')}`
+              )
+              .join('\n')
+            return text(
+              `${describe(music.state())}\nLibrary ${lib.folder}: ${lib.tracks.length} tracks.\n${byCat || 'The library is empty.'}`
+            )
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { alwaysLoad: true }
+      ),
+      tool(
+        'music_search',
+        'Fuzzy-search the music library by title or category. Titles and categories are usually English: turn what the user asked for into likely English words first (e.g. 鋼琴 → piano, 輕鬆 → chill, 有活力 → upbeat). Typos and partial words are fine.',
+        {
+          query: z.string().describe('Words from the title or category'),
+          limit: z.number().int().min(1).max(20).optional()
+        },
+        async ({ query, limit }) => {
+          try {
+            const hits = need().music.search(query, limit ?? 5)
+            if (!hits.length)
+              return text(`Nothing matches "${query}". Try music_library to see what there is.`)
+            return text(
+              hits
+                .map(
+                  (h) =>
+                    `${h.title} — ${h.category || 'no category'} — id: ${h.id} (match ${h.score.toFixed(2)})`
+                )
+                .join('\n')
+            )
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { alwaysLoad: true }
+      ),
+      tool(
+        'music_play',
+        'Play music: a track by id (from music_search), the best match for a query, or a whole category; then it carries on through that category. With no arguments it resumes, or plays the whole library. mode: order (in sequence) or shuffle.',
+        {
+          track: z.string().optional().describe('Track id from music_search'),
+          query: z.string().optional().describe('Title or category words (English)'),
+          category: z.string().optional(),
+          mode: z.enum(['order', 'shuffle']).optional()
+        },
+        async (args) => {
+          try {
+            return text(describe(need().music.play(args)))
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { alwaysLoad: true }
+      ),
+      tool(
+        'music_control',
+        'Control the music player: pause, resume, replay (the current track from the start), next, previous, stop; or change the mode to order / shuffle.',
+        {
+          action: z.enum(['pause', 'resume', 'replay', 'next', 'previous', 'stop', 'status']),
+          mode: z.enum(['order', 'shuffle']).optional()
+        },
+        async ({ action, mode }) => {
+          try {
+            const { music } = need()
+            let s = mode ? music.setMode(mode) : music.state()
+            if (action !== 'status') s = music.control(action)
+            return text(describe(s))
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { alwaysLoad: true }
+      ),
+      tool(
+        'set_scene',
+        `Change the background behind you (the stage) when the user asks; it changes with a short transition. Scenes: ${SCENE_LIST}.`,
+        { scene: z.enum(SCENE_IDS) },
+        async ({ scene }) => {
+          try {
+            const d = need()
+            const before = d.scene()
+            d.setScene(scene)
+            const info = SCENES.find((s) => s.id === scene)!
+            return text(
+              before === scene
+                ? `The scene is already ${info.name}.`
+                : `The scene is now ${info.name}.`
+            )
+          } catch (err) {
+            return fail(err)
+          }
+        },
+        { alwaysLoad: true }
+      )
+    ]
+  })
+}

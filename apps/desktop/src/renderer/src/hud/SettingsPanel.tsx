@@ -3,6 +3,7 @@ import type {
   AppSettings,
   CharacterBundle,
   Lang,
+  MusicLibrary,
   PermissionMode,
   SettingsPatch,
   SpokenLine,
@@ -12,13 +13,17 @@ import { useStore } from '../store/store'
 import { play, previewAlarm } from './sfx'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
+import { errText } from './tabs'
+import { SCENES, type SceneId } from '../../../shared/scenes'
+import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
 
-type Tab = 'character' | 'voice' | 'sound' | 'narrator' | 'claude'
+type Tab = 'character' | 'voice' | 'sound' | 'scene' | 'narrator' | 'claude'
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'character', label: 'Character', hint: '角色、個性、聲線' },
   { id: 'voice', label: 'Voice', hint: '語音與字幕' },
-  { id: 'sound', label: 'Sound', hint: '語音、音效、提醒鈴聲的音量' },
+  { id: 'sound', label: 'Sound', hint: '語音、音樂、音效、提醒鈴聲的音量' },
+  { id: 'scene', label: 'Scene', hint: '背景場景與音樂庫' },
   { id: 'narrator', label: 'Narrator', hint: '旁白與 prompt' },
   { id: 'claude', label: 'Claude Code', hint: '模型與附加 prompt' }
 ]
@@ -212,6 +217,7 @@ function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Elemen
           {tab === 'character' && <CharacterTab settings={draft} set={set} />}
           {tab === 'voice' && <VoiceTab settings={draft} set={set} />}
           {tab === 'sound' && <SoundTab settings={draft} set={set} />}
+          {tab === 'scene' && <SceneTab settings={draft} set={set} />}
           {tab === 'narrator' && <NarratorTab settings={draft} set={set} />}
           {tab === 'claude' && <ClaudeTab settings={draft} set={set} />}
         </div>
@@ -435,6 +441,7 @@ function LinesEditor(props: {
 
 /** Every volume in one place: her voice, the interface sounds and the reminder alarm. */
 function SoundTab({ settings, set }: TabProps): React.JSX.Element {
+  const music = useStore((s) => s.music)
   const v = settings.voice
   const sfx = settings.ui.sfx
   const alarm = settings.ui.alarm
@@ -457,6 +464,31 @@ function SoundTab({ settings, set }: TabProps): React.JSX.Element {
           試聽
         </button>
       </div>
+
+      <h2 className="settings-h2">Music</h2>
+      <div className="settings-grid sound-row">
+        <Field
+          label={`音樂音量 ${pct(settings.music.volume)}`}
+          hint="背景音樂（播放器在 Scene 分頁和舞台左上角）"
+        >
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={settings.music.volume}
+            onChange={(e) => set('music', { volume: +e.target.value })}
+          />
+        </Field>
+        <button className="btn sound-test" onClick={() => void window.api.musicControl('toggle')}>
+          {music?.playing ? '暫停' : '播放'}
+        </button>
+      </div>
+      <Toggle
+        checked={settings.music.duck}
+        onChange={(duck) => set('music', { duck })}
+        label="Chloe 說話時降低音樂音量"
+      />
 
       <h2 className="settings-h2">Interface sounds</h2>
       <div className="settings-grid sound-row">
@@ -501,6 +533,162 @@ function SoundTab({ settings, set }: TabProps): React.JSX.Element {
         </Field>
         <button className="btn sound-test" onClick={previewAlarm}>
           試聽
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Thumbnail of a scene: its photo, or the colours it paints */
+function sceneThumb(id: SceneId): React.CSSProperties {
+  const look = SCENE_LOOKS[id]
+  if (look.colors)
+    return {
+      background: `radial-gradient(circle at 50% 42%, ${look.colors[0]}, ${look.colors[1]} 78%)`
+    }
+  if (id === 'window-light')
+    return {
+      background:
+        'linear-gradient(90deg, #fff 0%, #b9cedd 14%, #fff 26%, #dfeaf2 46%, #eef4f8 60%, #fff 72%, #b6cad8 82%, #f8fbff 94%)'
+    }
+  if (id === 'space-station')
+    return {
+      background: `radial-gradient(circle at 70% 160%, #6aa0d8 0 45%, #1a3a6a 46%, #02040a 60%)`
+    }
+  return { backgroundImage: `url(${sceneUrl(id, 'thumb.jpg')})` }
+}
+
+function SceneTab({ settings, set }: TabProps): React.JSX.Element {
+  const music = useStore((s) => s.music)
+  const [lib, setLib] = useState<MusicLibrary | null>(null)
+  const [cat, setCat] = useState<string>('')
+  const folder = settings.music.folder
+  const rescan = (): void => void window.api.musicLibrary().then(setLib)
+  useEffect(rescan, [folder])
+  const tracks = (lib?.tracks ?? []).filter((t) => !cat || t.category === cat)
+  const playTrack = (track: string): void =>
+    void window.api
+      .musicPlay({ track })
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'MUSIC', detail: errText(err), tone: 'alert' })
+      )
+  const group = (g: 'place' | 'color'): React.JSX.Element => (
+    <div className="scene-grid">
+      {SCENES.filter((x) => x.group === g).map((x) => (
+        <button
+          key={x.id}
+          type="button"
+          className="scene-card"
+          aria-pressed={settings.ui.scene === x.id}
+          onClick={() => set('ui', { scene: x.id })}
+          title={x.zh}
+        >
+          <span className="scene-thumb" style={sceneThumb(x.id)} />
+          <span className="label">{x.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+  return (
+    <div className="settings-section">
+      <h2 className="settings-h2">Places</h2>
+      <p className="field-hint">
+        Chloe 身後的場景，切換時有掃描轉場；也可以直接跟她說「換到咖啡廳」。
+      </p>
+      {group('place')}
+      <h2 className="settings-h2">Colours</h2>
+      {group('color')}
+
+      <h2 className="settings-h2">Music library</h2>
+      <div className="music-folder">
+        <span className="path-value">{folder}</span>
+        <button
+          className="btn"
+          onClick={() => void window.api.musicPickFolder().then((d) => d && rescan())}
+        >
+          Choose…
+        </button>
+        <button className="btn" onClick={() => void window.api.musicOpenFolder()}>
+          Open folder
+        </button>
+        <button className="btn" onClick={rescan}>
+          Rescan
+        </button>
+      </div>
+      <p className="field-hint">
+        每個子資料夾是一個分類（例如 Piano、Chill）；支援
+        mp3、ogg、m4a、flac、wav、opus。她會模糊搜尋曲名和分類。
+      </p>
+      <div className="settings-grid">
+        <Field label="播放順序">
+          <Segmented
+            label="播放順序"
+            value={settings.music.mode}
+            options={[
+              { value: 'order', label: '照順序' },
+              { value: 'shuffle', label: '隨機' }
+            ]}
+            onChange={(mode) => void window.api.musicSetMode(mode)}
+          />
+        </Field>
+        <Field label="分類">
+          <Segmented
+            label="分類"
+            value={cat}
+            options={[
+              { value: '', label: `全部 ${lib?.tracks.length ?? 0}` },
+              ...(lib?.categories ?? [])
+                .filter((c) => c.name)
+                .map((c) => ({ value: c.name, label: `${c.name} ${c.count}` }))
+            ]}
+            onChange={setCat}
+          />
+        </Field>
+      </div>
+      {lib && !lib.tracks.length ? (
+        <p className="drawer-empty">資料夾裡還沒有音樂。</p>
+      ) : (
+        <ul className="track-list">
+          {tracks.map((t) => (
+            <li key={t.id}>
+              <button
+                className="track-row"
+                aria-current={music?.track?.id === t.id}
+                onClick={() => playTrack(t.id)}
+                title={t.id}
+              >
+                <span aria-hidden="true">
+                  {music?.track?.id === t.id && music.playing ? '▶' : '♪'}
+                </span>
+                <span className="track-title">{t.title}</span>
+                <span className="label">{t.category}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="plan-actions">
+        <button
+          className="btn btn-primary"
+          disabled={!tracks.length}
+          onClick={() =>
+            void window.api
+              .musicPlay(cat ? { category: cat } : {})
+              .catch((err) =>
+                useStore
+                  .getState()
+                  .pushToast({ label: 'MUSIC', detail: errText(err), tone: 'alert' })
+              )
+          }
+        >
+          Play {cat || 'all'}
+        </button>
+        <button
+          className="btn"
+          disabled={!music?.track}
+          onClick={() => void window.api.musicControl('stop')}
+        >
+          Stop
         </button>
       </div>
     </div>
@@ -574,17 +762,6 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
 
       <h2 className="settings-h2">Avatar</h2>
       <div className="settings-grid">
-        <Field label="畫面風格" hint="主選單：仿遊戲主選單的明亮窗光近景">
-          <Segmented
-            label="畫面風格"
-            value={settings.ui.stageLook}
-            options={[
-              { value: 'menu', label: '主選單' },
-              { value: 'studio', label: '簡潔' }
-            ]}
-            onChange={(stageLook) => set('ui', { stageLook })}
-          />
-        </Field>
         <Field
           label="嘴型"
           hint="音素：依辨識出的音素對嘴（含閉唇、咬唇、舌頭），需要 STT 服務、英文語音，服務沒開時自動改用頻譜；頻譜：從聲音推估母音；音量：只開合"

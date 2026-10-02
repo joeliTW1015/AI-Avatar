@@ -68,6 +68,12 @@ export function charactersRoot(): string {
   return resolve(app.getAppPath(), '../../characters')
 }
 
+/** Stage backgrounds (fetched by services/scenes/fetch-scenes.sh) */
+export function scenesRoot(): string {
+  if (process.env.AVATAR_SCENES_DIR) return resolve(process.env.AVATAR_SCENES_DIR)
+  return resolve(app.getAppPath(), '../../assets/scenes')
+}
+
 function characterDir(id: string): string {
   const dir = resolve(charactersRoot(), id)
   const r = relative(charactersRoot(), dir)

@@ -20,6 +20,9 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
 import { TimerService } from './timers'
+import { MusicService } from './music'
+import { provideAvatarTools } from './claude/avatarTools'
+import { isSceneId, type SceneId } from '../shared/scenes'
 import { Pages, type Page } from './claude/pages'
 import { SessionRegistry, ownedFolder } from './sessions/registry'
 import { copyOut, inside, listFiles } from './sessions/files'
@@ -43,6 +46,9 @@ import type {
   RewindRequest,
   StudyAnnotations,
   Timer,
+  MusicAction,
+  MusicMode,
+  MusicState,
   TabsState,
   ServiceName,
   ServiceState,
@@ -58,6 +64,7 @@ import { listClaudeSessions, type SessionProfile } from './claude/session'
 import {
   characterInfo,
   charactersRoot,
+  scenesRoot,
   getBundle,
   listCharacters,
   listVoiceCandidates,
@@ -97,6 +104,21 @@ protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studydoc',
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  },
+  // Stage backgrounds (assets/scenes) and the music library (played by <audio>, with seeking).
+  {
+    scheme: 'scene',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  },
+  {
+    scheme: 'music',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true
+    }
   }
 ])
 
@@ -129,15 +151,34 @@ function send(
     | MemoryState
     | TabsState
     | Timer[]
+    | MusicState
     | boolean,
   /** The page a Claude event came from */
   page?: string
 ): void {
   if (channel === 'avatar:event') {
     ;(pet?.window ?? mainWindow)?.webContents.send(channel, payload)
+    const ev = payload as AvatarEvent
+    if (ev.t === 'say') speaking(ev.id, true)
     return
   }
   for (const win of [mainWindow, pet?.window]) win?.webContents.send(channel, payload, page)
+}
+
+/** Lines sent to be spoken and not yet reported done (by id, with when they started) */
+const speakingLines = new Map<string, number>()
+
+/**
+ * The music player (main window) lowers the music while she speaks — in whichever window she
+ * is speaking from, so main tracks it rather than the player's own window.
+ */
+function speaking(id: string, on: boolean): void {
+  const now = Date.now()
+  if (on) speakingLines.set(id, now)
+  else speakingLines.delete(id)
+  // A line whose end never got reported stops counting after a minute.
+  for (const [k, t] of speakingLines) if (now - t > 60_000) speakingLines.delete(k)
+  mainWindow?.webContents.send('music:duck', speakingLines.size > 0)
 }
 
 /** Back to the full window (leaves pet mode). */
@@ -275,6 +316,18 @@ app.whenReady().then(() => {
     const file = join(root, normalize(decodeURIComponent(url.pathname)))
     const r = relative(root, file)
     if (r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
+    const res = await net.fetch(pathToFileURL(file).toString())
+    const headers = new Headers(res.headers)
+    headers.set('access-control-allow-origin', '*')
+    return new Response(res.body, { status: res.status, headers })
+  })
+
+  const scenes = scenesRoot()
+  protocol.handle('scene', async (req) => {
+    const url = new URL(req.url)
+    const file = join(scenes, url.host, normalize(decodeURIComponent(url.pathname)))
+    const r = relative(scenes, file)
+    if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
     const res = await net.fetch(pathToFileURL(file).toString())
     const headers = new Headers(res.headers)
     headers.set('access-control-allow-origin', '*')
@@ -630,8 +683,15 @@ app.whenReady().then(() => {
       void fetch(`${settings().dictation.endpoint.replace(/\/$/, '')}/warmup`).catch(() => {})
   })
   ipcMain.handle('voice:talk-wanted', () => talkWanted)
-  ipcMain.handle('voice:hush', () => rt.narrator.hush())
-  ipcMain.handle('voice:speech-done', (_e, id: string) => rt.narrator.speechEnded(id))
+  ipcMain.handle('voice:hush', () => {
+    speakingLines.clear()
+    speaking('', false)
+    rt.narrator.hush()
+  })
+  ipcMain.handle('voice:speech-done', (_e, id: string) => {
+    speaking(id, false)
+    rt.narrator.speechEnded(id)
+  })
   ipcMain.handle('voice:vad', async (_e, pcm: ArrayBuffer): Promise<number[] | null> => {
     try {
       const res = await fetch(`${settings().dictation.endpoint.replace(/\/$/, '')}/vad`, {
@@ -758,6 +818,45 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('timers:cancel', (_e, id: string) => timers.cancel(id))
   ipcMain.handle('timers:snooze', (_e, id: string, minutes: number) => timers.snooze(id, minutes))
+
+  // Music: main keeps the queue, the main window's player plays it (it keeps playing while the
+  // window is hidden for pet mode). Chloe drives the same player through her avatar tools.
+  const music = new MusicService(
+    settings,
+    (patch) => store.update({ music: patch }),
+    (st) => send('music:state', st)
+  )
+  protocol.handle('music', (req) => music.serve(req))
+  const setScene = (id: SceneId): void => {
+    if (!isSceneId(id)) throw new Error(`Unknown scene: ${id}`)
+    store.update({ ui: { scene: id } })
+  }
+  provideAvatarTools({ music, setScene, scene: () => settings().ui.scene })
+  ipcMain.handle('music:library', () => music.library())
+  ipcMain.handle('music:search', (_e, q: string) => music.search(q, 20))
+  ipcMain.handle(
+    'music:play',
+    (_e, req: { track?: string; query?: string; category?: string; mode?: MusicMode }) =>
+      music.play(req)
+  )
+  ipcMain.handle('music:control', (_e, action: MusicAction) => music.control(action))
+  ipcMain.handle('music:set-mode', (_e, mode: MusicMode) => music.setMode(mode))
+  ipcMain.handle('music:state', () => music.state())
+  ipcMain.handle('music:ended', (_e, failed?: boolean) => music.ended(failed))
+  ipcMain.handle('music:pick-folder', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Music library folder',
+      defaultPath: music.folder,
+      properties: ['openDirectory', 'createDirectory']
+    })
+    const dir = res.canceled ? null : res.filePaths[0]
+    if (dir) store.update({ music: { folder: dir } })
+    return dir
+  })
+  ipcMain.handle('music:open-folder', async () => {
+    await shell.openPath(music.ensureFolder())
+  })
+  ipcMain.handle('scene:set', (_e, id: SceneId) => setScene(id))
 
   ipcMain.handle('memory:get', () => rt.memory.get())
   ipcMain.handle('memory:save-facts', (_e, facts: string[]) => {

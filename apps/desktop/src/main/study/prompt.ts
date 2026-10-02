@@ -49,7 +49,8 @@ export function studySystemPrompt(s: AppSession, pages?: number): string {
     '## Your folder',
     `- Your working folder is ${s.cwd}. You may write notes, summaries and quiz files there, and nowhere else.`,
     '- Search the web when the document is not enough (background, definitions, newer results).',
-    '- If the user refers to something outside this document (another window, slides they have open elsewhere), you may look at their screen with see_screen; they are asked each time.'
+    '- If the user refers to something outside this document (another window, slides they have open elsewhere), you may look at their screen with see_screen; they are asked each time.',
+    '- If the user asks for music or a different background, use music_play / music_control / set_scene.'
   ]
     .filter((l) => l !== '')
     .join('\n')

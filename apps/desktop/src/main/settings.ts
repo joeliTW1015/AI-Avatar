@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { AppSettings, SettingsPatch } from '../shared/types'
@@ -61,11 +62,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ui: {
     pinnedCommands: ['compact', 'clear', 'review'],
     followCursor: true,
-    stageLook: 'menu',
+    scene: 'window-light',
     notifications: { permission: true, done: true },
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },
     alarm: { volume: 0.85 }
+  },
+  music: {
+    folder: join(homedir(), 'AI_Avatar', 'Music'),
+    mode: 'shuffle',
+    volume: 0.6,
+    duck: true,
+    last: ''
   },
   memory: {
     enabled: true
@@ -144,6 +152,11 @@ function migrate(saved: Record<string, unknown>): void {
   // 0.8 s cut people off mid-sentence; 1.0 s is the default now.
   if (isObject(saved.voice) && isObject(saved.voice.talk) && saved.voice.talk.silenceMs === 800)
     delete saved.voice.talk.silenceMs
+  // The two stage looks became scenes.
+  if (isObject(saved.ui) && 'stageLook' in saved.ui) {
+    if (saved.ui.stageLook === 'studio' && !('scene' in saved.ui)) saved.ui.scene = 'color-white'
+    delete saved.ui.stageLook
+  }
   const n = saved.narrator
   if (!isObject(n)) return
   if (n.maxSpeech === 18) delete n.maxSpeech

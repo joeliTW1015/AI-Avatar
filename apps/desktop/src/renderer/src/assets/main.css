@@ -4263,3 +4263,243 @@ html.pet body {
 .sound-test {
   margin-bottom: 2px;
 }
+
+/* ---------- music ---------- */
+
+.music-bar {
+  position: absolute;
+  top: 66px;
+  left: 24px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(360px, calc(100% - 320px));
+  padding: 5px 6px 5px 10px;
+  background: var(--panel);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--signal);
+}
+.music-bar[data-idle] {
+  padding: 2px;
+  border-left-width: 1px;
+}
+.music-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.music-meta .label {
+  color: var(--signal);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-title {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.music-ctl {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.music-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  color: var(--graphite);
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.music-btn:hover {
+  color: var(--signal);
+  border-color: var(--hairline);
+}
+.music-btn[aria-pressed='true'],
+.music-main {
+  color: var(--signal);
+}
+.music-start {
+  padding: 0 10px 0 8px;
+}
+.music-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.music-eq i {
+  flex: 1;
+  height: 30%;
+  background: var(--signal);
+  opacity: 0.5;
+}
+.music-bar[data-playing] .music-eq i {
+  opacity: 1;
+  animation: music-eq 0.9s ease-in-out infinite alternate;
+}
+.music-bar[data-playing] .music-eq i:nth-child(2) {
+  animation-duration: 0.7s;
+  animation-delay: -0.3s;
+}
+.music-bar[data-playing] .music-eq i:nth-child(3) {
+  animation-duration: 1.1s;
+  animation-delay: -0.6s;
+}
+@keyframes music-eq {
+  from {
+    height: 20%;
+  }
+  to {
+    height: 100%;
+  }
+}
+.app[data-mode='study']:not([data-study-view='chat']) .music-bar {
+  display: none;
+}
+/* Pet: play/pause and next in the bar */
+.music-bar.music-compact {
+  position: static;
+  max-width: none;
+  padding: 0 2px 0 0;
+  gap: 4px;
+  background: none;
+  backdrop-filter: none;
+  border: 0;
+}
+.music-compact .music-btn {
+  min-width: 22px;
+  height: 22px;
+}
+
+/* ---------- scenes (Settings → Scene) ---------- */
+
+.scene-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+.scene-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 4px 6px;
+  background: var(--panel-solid);
+  border: 1px solid var(--hairline);
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+}
+.scene-card:hover {
+  border-color: var(--signal);
+}
+.scene-card[aria-pressed='true'] {
+  border-color: var(--signal);
+  box-shadow: 0 0 0 1px var(--signal);
+}
+.scene-thumb {
+  aspect-ratio: 2 / 1;
+  background: var(--paper-deep) center / cover no-repeat;
+}
+.scene-card .label {
+  font-size: 11px;
+  padding: 0 2px;
+}
+.scene-card[aria-pressed='true'] .label {
+  color: var(--signal);
+}
+.track-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  background: var(--panel-solid);
+}
+.track-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-soft);
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+}
+.track-row:hover {
+  background: var(--signal-soft);
+}
+.track-row[aria-current='true'] {
+  color: var(--signal);
+}
+.track-row .track-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.track-row .label {
+  color: var(--mist);
+  font-size: 10px;
+}
+.music-folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.music-folder .path-value {
+  flex: 1;
+  min-width: 160px;
+}
+
+/* Dark scenes (city night, fireplace, space, graphite, midnight): light HUD text, dark fades */
+.stage[data-tone='dark'] {
+  --ink: #e9eef4;
+  --graphite: #b6c1cc;
+  --mist: #8d9aa8;
+  --hairline: rgba(220, 230, 240, 0.28);
+  --hairline-soft: rgba(220, 230, 240, 0.14);
+  --panel: rgba(14, 18, 26, 0.6);
+  --panel-solid: #161b24;
+  --signal: #5fb0ee;
+  --signal-soft: rgba(95, 176, 238, 0.16);
+  color: var(--ink);
+}
+.stage[data-tone='dark']::after {
+  background:
+    linear-gradient(180deg, rgba(8, 11, 16, 0.78) 0, rgba(8, 11, 16, 0) 120px),
+    linear-gradient(0deg, rgba(8, 11, 16, 0.85) 0, rgba(8, 11, 16, 0) 170px);
+}
+/* The study reader is paper whatever the scene. */
+.stage[data-tone='dark'] .study-reader {
+  --ink: #1c2430;
+  --graphite: #66717f;
+  --mist: #9aa5b2;
+  --hairline: #c9d1da;
+  --hairline-soft: #e1e6ec;
+  --panel: rgba(255, 255, 255, 0.78);
+  --panel-solid: #ffffff;
+  --signal: #2f8fd8;
+  --signal-soft: rgba(47, 143, 216, 0.1);
+  color: var(--ink);
+}

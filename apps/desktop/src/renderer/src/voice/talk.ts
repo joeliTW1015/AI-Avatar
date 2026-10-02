@@ -1,5 +1,6 @@
 import { stageRef } from '../stage/stageRef'
 import { anyBusy, logOf, useStore } from '../store/store'
+import { musicIntent } from './musicIntent'
 import { isRisky, matchApproval } from './approval'
 import { Mic, toWav } from './mic'
 import { SileroStream } from './silero'
@@ -305,6 +306,13 @@ function handleUtterance(text: string, target: string | undefined): void {
       label = answer.decision
     }
     st.setTalkNote('heard', `${text}  →  ${label}`)
+    return
+  }
+  // Quick music commands run here; she would take a few seconds to do the same with her tools.
+  const music = musicIntent(text)
+  if (music) {
+    st.setTalkNote('heard', `${text}  →  music ${music}`)
+    void window.api.musicControl(music)
     return
   }
   st.setTalkNote('heard', text)

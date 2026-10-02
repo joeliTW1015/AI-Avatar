@@ -61,8 +61,9 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const volume = useStore((s) => s.settings?.voice.volume ?? 1)
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
-  // The menu look paints its own background; the pet window needs to stay see-through.
-  const stageLook = useStore((s) => (pet ? 'studio' : (s.settings?.ui.stageLook ?? 'menu')))
+  // The menu look paints the scene behind her; the pet window needs to stay see-through.
+  const stageLook = pet ? 'studio' : 'menu'
+  const scene = useStore((s) => s.settings?.ui.scene ?? 'window-light')
   const awaiting = useStore((s) => s.permissions.length > 0)
   const gesture = useStore((s) => s.gesture)
   // Don't replay the last gesture when the stage remounts for a new character.
@@ -79,6 +80,11 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     viewerRef.current?.setFollowCursor(followCursor)
   }, [followCursor])
+
+  // Scene first, so the first look shows it without a transition from the default.
+  useEffect(() => {
+    viewerRef.current?.setScene(scene)
+  }, [scene])
 
   useEffect(() => {
     viewerRef.current?.setLook(stageLook)

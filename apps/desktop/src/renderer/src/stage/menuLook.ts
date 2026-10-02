@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js'
+import type { Lighting } from './scenes'
 
 /**
  * The look of Chloe's main menu in Detroit: Become Human — a bright, over-exposed room with
@@ -56,7 +57,8 @@ const GradeShader = {
     saturation: { value: MENU.grade.saturation },
     tint: { value: new THREE.Vector3(...MENU.grade.tint) },
     lift: { value: MENU.grade.lift },
-    haze: { value: MENU.grade.haze }
+    haze: { value: MENU.grade.haze },
+    hazeColor: { value: new THREE.Vector3(0.93, 0.96, 1.0) }
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -64,7 +66,7 @@ const GradeShader = {
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform float saturation, lift, haze;
-    uniform vec3 tint;
+    uniform vec3 tint, hazeColor;
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
@@ -74,7 +76,7 @@ const GradeShader = {
       col += lift * (1.0 - clamp(col, 0.0, 1.0));
       // Milky haze toward the frame edges, like the soft glow around the menu shot.
       float d = distance(vUv, vec2(0.5, 0.45));
-      col = mix(col, vec3(0.93, 0.96, 1.0), smoothstep(0.35, 0.85, d) * haze);
+      col = mix(col, hazeColor, smoothstep(0.35, 0.85, d) * haze);
       gl_FragColor = vec4(col, c.a);
     }`
 }
@@ -133,6 +135,10 @@ export class MenuLook {
   private catchlight: THREE.PointLight
   private key: THREE.DirectionalLight
   private bokeh: BokehPass | null = null
+  private hemi: THREE.HemisphereLight
+  private rims: THREE.DirectionalLight[] = []
+  private bloom: UnrealBloomPass
+  private grade: ShaderPass
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -160,11 +166,13 @@ export class MenuLook {
     this.lights.add(key.target)
     this.setFocus(new THREE.Vector3(0, 1.45, 0))
     const hemi = new THREE.HemisphereLight(MENU.hemi.sky, MENU.hemi.ground, MENU.hemi.intensity)
+    this.hemi = hemi
     this.lights.add(key, hemi)
     for (const r of MENU.rims) {
       const l = new THREE.DirectionalLight(r.color, r.intensity)
       l.position.set(...(r.position as [number, number, number]))
       this.lights.add(l)
+      this.rims.push(l)
     }
     this.catchlight = new THREE.PointLight(0xffffff, MENU.catchlight.intensity, 0, 0)
     this.catchlight.visible = false
@@ -201,11 +209,29 @@ export class MenuLook {
       this.composer.addPass(this.bokeh)
     }
     const b = MENU.bloom
-    this.composer.addPass(
-      new UnrealBloomPass(new THREE.Vector2(256, 256), b.strength, b.radius, b.threshold)
-    )
-    this.composer.addPass(new ShaderPass(GradeShader))
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), b.strength, b.radius, b.threshold)
+    this.composer.addPass(this.bloom)
+    this.grade = new ShaderPass(GradeShader)
+    this.composer.addPass(this.grade)
     this.composer.addPass(new OutputPass())
+  }
+
+  /** A scene's lights and grade (stage/scenes.ts; mixed during a scene change). */
+  applyLighting(l: Lighting): void {
+    this.key.color.setHex(l.key.color)
+    this.key.intensity = l.key.intensity
+    this.hemi.color.setHex(l.hemi.sky)
+    this.hemi.groundColor.setHex(l.hemi.ground)
+    this.hemi.intensity = l.hemi.intensity
+    l.rims.forEach((r, i) => {
+      this.rims[i].color.setHex(r.color)
+      this.rims[i].intensity = r.intensity
+    })
+    const u = this.grade.uniforms
+    u.tint.value.set(...l.tint)
+    u.haze.value = l.haze
+    u.hazeColor.value.set(...l.hazeColor)
+    this.bloom.strength = l.bloom
   }
 
   /** Aim the key light (and its shadow box) at the head once the model is loaded. */

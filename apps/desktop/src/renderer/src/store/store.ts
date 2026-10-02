@@ -19,6 +19,7 @@ import type {
   TabInfo,
   TabsState,
   Timer,
+  MusicState,
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
@@ -139,6 +140,8 @@ interface State extends LogState {
   /** Reminders (soonest first) and whether the timers panel is open */
   timers: Timer[]
   timersOpen: boolean
+  /** What the music player is doing (main owns the queue) */
+  music: MusicState | null
   /** A reminder rang in this window (its alarm sound plays here) */
   alarmHere: boolean
   /** Study pages: Chloe's corner portrait is shown */
@@ -189,6 +192,7 @@ interface State extends LogState {
   setStudyPip(on: boolean): void
   setTimers(list: Timer[]): void
   setTimersOpen(open: boolean): void
+  setMusic(music: MusicState): void
   setAlarmHere(on: boolean): void
   applyAvatar(ev: AvatarEvent): void
   setCwd(cwd: string): void
@@ -434,6 +438,7 @@ export const useStore = create<State>((set, get) => ({
   studyPip: true,
   timers: [],
   timersOpen: false,
+  music: null,
   alarmHere: false,
   mode: 'default',
   permissions: [],
@@ -470,6 +475,7 @@ export const useStore = create<State>((set, get) => ({
   setTimers: (timers) =>
     set((s) => ({ timers, alarmHere: s.alarmHere && timers.some((t) => t.ringing) })),
   setTimersOpen: (timersOpen) => set({ timersOpen }),
+  setMusic: (music) => set({ music }),
   setAlarmHere: (alarmHere) => set({ alarmHere }),
   setStudyPos: (studyPos) =>
     set((s) =>
