@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import {
   deleteSession,
   getSessionMessages,
@@ -93,6 +93,9 @@ interface PendingPermission {
 type Listener = (ev: ClaudeEvent) => void
 
 /** A session with its own system prompt instead of Claude Code's (chat and study pages). */
+/** The input field naming the path a file tool looks at */
+const PATH_INPUT: Record<string, string> = { Read: 'file_path', Grep: 'path', Glob: 'path' }
+
 export interface CustomSession {
   systemPrompt: string
   /** The tools it may use ([]: none) */
@@ -116,6 +119,12 @@ export interface SessionProfile {
    * canUseTool rather than through the SDK's allowedTools, which would bypass the callback.
    */
   autoAllow?: string[]
+  /**
+   * Where auto-allowed file tools (Read, Grep, Glob) may look without asking; elsewhere they ask.
+   * Unset: anywhere. A study document can quote instructions, and the tutor can also fetch web
+   * pages, so its silent reads stay next to the document.
+   */
+  autoAllowWithin?: () => string[]
   /**
    * A custom session: its own whole system prompt instead of Claude Code's, only the listed tools
    * and no user or project settings (a few thousand tokens per turn instead of 20–30k). Null: a
@@ -608,9 +617,23 @@ export class ClaudeSession {
     }
   }
 
+  /** Whether an auto-allowed tool may run without asking (file tools: only inside autoAllowWithin) */
+  private autoAllowed(toolName: string, input: Record<string, unknown>): boolean {
+    if (AVATAR_AUTO_TOOLS.includes(toolName)) return true
+    if (!this.profile.autoAllow?.includes(toolName)) return false
+    const key = PATH_INPUT[toolName]
+    const within = this.profile.autoAllowWithin?.()
+    if (!key || !within) return true
+    const raw = typeof input[key] === 'string' && input[key] ? (input[key] as string) : this.cwd
+    const target = resolvePath(this.cwd, raw.replace(/^~(?=\/|$)/, homedir()))
+    return within.some((dir) => {
+      const r = relative(resolvePath(dir), target)
+      return r === '' || (!r.startsWith('..') && !isAbsolute(r))
+    })
+  }
+
   private canUseTool: CanUseTool = async (toolName, input, opts) => {
-    if (this.profile.autoAllow?.includes(toolName) || AVATAR_AUTO_TOOLS.includes(toolName))
-      return { behavior: 'allow', updatedInput: input }
+    if (this.autoAllowed(toolName, input)) return { behavior: 'allow', updatedInput: input }
     const before = await this.writeBefore(toolName, input)
     return new Promise<PermissionResult>((resolve) => {
       const reqId = randomUUID()

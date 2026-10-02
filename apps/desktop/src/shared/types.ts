@@ -895,6 +895,12 @@ export interface AppApi {
   /** Restart the current session (resuming it) so extension changes take effect */
   applyExtensions(): Promise<void>
   openPath(path: string): Promise<void>
+  /**
+   * Work page: continue its conversation in a terminal (`claude --resume`), e.g. for
+   * /remote-control, which only exists in the interactive CLI. The app lets go of the session
+   * until the next message sent here. Returns the terminal's name.
+   */
+  openInTerminal(pageId?: string): Promise<string>
 
   gitStatus(): Promise<GitStatus>
   gitStage(paths: string[]): Promise<void>

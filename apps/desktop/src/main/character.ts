@@ -113,9 +113,20 @@ function normalizeLines(raw: unknown): Record<string, SpokenLine[]> {
   return out
 }
 
-function readRawConfig(dir: string): Partial<CharacterConfig> {
+/**
+ * character.json as written. A broken file must not stop the app from starting (loading falls
+ * back to the defaults), but saving over it would lose the user's edits: `strict` throws instead.
+ */
+function readRawConfig(dir: string, strict = false): Partial<CharacterConfig> {
   const p = join(dir, 'character.json')
-  return existsSync(p) ? (JSON.parse(readFileSync(p, 'utf8')) as Partial<CharacterConfig>) : {}
+  if (!existsSync(p)) return {}
+  try {
+    return JSON.parse(readFileSync(p, 'utf8')) as Partial<CharacterConfig>
+  } catch (err) {
+    if (strict) throw new Error(`character.json is not valid JSON, fix it first (${p})`)
+    console.error('[character] unreadable character.json, using defaults:', err)
+    return {}
+  }
 }
 
 export function loadCharacter(id: string): Character {
@@ -156,7 +167,7 @@ export function saveCharacter(
 ): void {
   const dir = characterDir(id)
   if (data.config) {
-    const raw = readRawConfig(dir)
+    const raw = readRawConfig(dir, true)
     const next = { ...raw, ...data.config, voice: { ...raw.voice, ...data.config.voice } }
     writeFileSync(join(dir, 'character.json'), JSON.stringify(next, null, 2) + '\n')
   }
@@ -177,7 +188,7 @@ export function useVoiceCandidate(id: string, file: string): void {
   saveCharacter(id, {
     config: {
       voice: {
-        ...readRawConfig(dir).voice,
+        ...readRawConfig(dir, true).voice,
         refAudio: 'voice_ref.wav',
         promptText: cand.text
       } as CharacterConfig['voice']

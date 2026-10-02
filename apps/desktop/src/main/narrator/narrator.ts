@@ -235,7 +235,8 @@ export class Narrator {
       b.timers.length
         ? `Reminders today: ${b.timers.map((t) => `"${t.label}" at ${new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', ')}.`
         : '',
-      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything. Output one line of JSON only."
+      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything.",
+      'Only mention what is written above; never invent work, changes, commits or reminders. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
     ]
       .filter(Boolean)
       .join('\n')

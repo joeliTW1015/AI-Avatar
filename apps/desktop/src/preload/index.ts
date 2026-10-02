@@ -99,6 +99,7 @@ const api: AppApi = {
   setPluginEnabled: (id, enabled) => ipcRenderer.invoke('ext:plugin-enable', id, enabled),
   applyExtensions: () => ipcRenderer.invoke('ext:apply'),
   openPath: (p) => ipcRenderer.invoke('app:open-path', p),
+  openInTerminal: (pageId) => ipcRenderer.invoke('claude:open-terminal', pageId),
 
   gitStatus: () => ipcRenderer.invoke('git:status'),
   gitStage: (paths) => ipcRenderer.invoke('git:stage', paths),

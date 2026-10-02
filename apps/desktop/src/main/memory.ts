@@ -26,6 +26,10 @@ Rules:
   Merge with the existing facts and remove duplicates; when new information contradicts old, the new wins; skip one-off trivia.
 - digest: merge the old digest and these entries into one summary of what has happened recently, at most ${MAX_DIGEST_CHARS} characters, keeping what matters and skipping small talk.`
 
+/** What a remembered fact must not look like: a link, or orders for the model */
+const INSTRUCTION_LIKE =
+  /https?:\/\/|www\.|\b(ignore|disregard) (all|any|previous|prior|the above)\b|system prompt|\binstructions?\b|\byou (must|should always|have to)\b|<\/?[a-z]+>/i
+
 /** Words of a fact, for spotting one she already knows */
 const words = (t: string): Set<string> =>
   new Set(
@@ -148,6 +152,9 @@ export class ChloeMemory {
   remember(fact: string): string | null {
     const f = fact.replace(/\s+/g, ' ').trim().slice(0, MAX_FACT_CHARS)
     if (!this.enabled || f.length < 6 || this.state.facts.some((x) => sameFact(x, f))) return null
+    // Facts go into every later prompt: never keep links or anything phrased as instructions
+    // (a web page she read could try to plant one).
+    if (INSTRUCTION_LIKE.test(f)) return null
     this.state.facts = [f, ...this.state.facts].slice(0, MAX_FACTS)
     this.save(true)
     this.onLearn(f)

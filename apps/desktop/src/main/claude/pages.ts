@@ -173,6 +173,15 @@ export class Pages {
     }
   }
 
+  /**
+   * Stop a page's CLI so something else (a terminal) can carry on its conversation; the next
+   * message here resumes it again, transcript and all.
+   */
+  async release(page: Page): Promise<void> {
+    await page.session.stop()
+    page.started = false
+  }
+
   /** Start a page's CLI (resuming its conversation) if it hasn't run yet. */
   async ensure(page: Page): Promise<void> {
     if (page.started) return

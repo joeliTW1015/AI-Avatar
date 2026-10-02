@@ -100,7 +100,12 @@ function GitDrawer(): React.JSX.Element {
             <div className="label drawer-empty">Loading…</div>
           </div>
         )}
-        {st && !st.isRepo && (
+        {st && !st.isRepo && !st.cwd && (
+          <div className="drawer-body">
+            <p className="drawer-empty">Open a work page to see its project here.</p>
+          </div>
+        )}
+        {st && !st.isRepo && st.cwd && (
           <div className="drawer-body">
             <p className="drawer-empty">{st.cwd} is not a git repository yet.</p>
             <button

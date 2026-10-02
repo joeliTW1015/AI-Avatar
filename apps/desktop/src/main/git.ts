@@ -109,8 +109,13 @@ export const stage = (cwd: string, paths: string[]): Promise<string> =>
 export const unstage = (cwd: string, paths: string[]): Promise<string> =>
   git(cwd, ['restore', '--staged', '--', ...paths])
 export const checkout = (cwd: string, branch: string): Promise<string> =>
-  // Remote branches ("origin/x") get a local tracking branch.
-  branch.includes('/') ? git(cwd, ['switch', '--track', branch]) : git(cwd, ['switch', branch])
+  // A name starting with "-" would be read as an option.
+  branch.startsWith('-')
+    ? Promise.reject(new Error(`Not a branch name: ${branch}`))
+    : // Remote branches ("origin/x") get a local tracking branch.
+      branch.includes('/')
+      ? git(cwd, ['switch', '--track', branch])
+      : git(cwd, ['switch', branch])
 export const fetch = (cwd: string): Promise<string> => git(cwd, ['fetch', '--all', '--prune'])
 export const pull = (cwd: string): Promise<string> => git(cwd, ['pull', '--ff-only'])
 export const init = (cwd: string): Promise<string> => git(cwd, ['init'])

@@ -122,7 +122,7 @@ function SessionsDrawer(): React.JSX.Element {
         </div>
         <div className="drawer-body">
           {sessions === null && <div className="label drawer-empty">Loading…</div>}
-          {sessions !== null && groups.every((g) => !g.items.length) && (
+          {sessions !== null && query.trim() && groups.every((g) => !g.items.length) && (
             <div className="drawer-empty">No matching sessions.</div>
           )}
           {groups.map((g) => (

@@ -2,6 +2,7 @@ import type { PermissionMode } from '../../../shared/types'
 import { activePage, useStore } from '../store/store'
 import { MODE_NAME, fileName } from './sessionText'
 import { FilesMenu } from './FilesMenu'
+import { errText } from './tabs'
 import { StudyViewSwitch } from '../study/StudyViewSwitch'
 import { ModelSwitch } from './ModelSwitch'
 
@@ -71,6 +72,32 @@ export function SessionBar(): React.JSX.Element {
         >
           {page?.doc ? fileName(page.doc) : (page?.cwd ?? '')}
         </button>
+        {kind === 'work' && page && (
+          <button
+            className="btn-quiet"
+            title={
+              'Continue this conversation in a terminal (claude --resume)\nFor terminal-only commands such as /remote-control. The app steps back until you send a message here again.'
+            }
+            onClick={() =>
+              void window.api
+                .openInTerminal(page.id)
+                .then((term) =>
+                  useStore.getState().pushToast({
+                    label: 'TERMINAL',
+                    detail: `Opened in ${term}. Type /rc there for Remote Control.`,
+                    tone: 'info'
+                  })
+                )
+                .catch((err) =>
+                  useStore
+                    .getState()
+                    .pushToast({ label: 'TERMINAL', detail: errText(err), tone: 'warn' })
+                )
+            }
+          >
+            Terminal
+          </button>
+        )}
         {kind !== 'work' && page && <FilesMenu page={page.id} />}
         {kind !== 'work' && page && (
           <button

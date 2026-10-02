@@ -12,13 +12,14 @@ import {
   nativeTheme,
   session as electronSession
 } from 'electron'
-import { basename, join, normalize, relative, resolve, isAbsolute } from 'node:path'
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
+import { appendFileSync, existsSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
+import { claudeCli, openTerminal } from './terminal'
 import { TimerService } from './timers'
 import { MusicService } from './music'
 import { BondService, today } from './bond'
@@ -61,7 +62,8 @@ import type {
   ServiceName,
   ServiceState,
   SettingsPatch,
-  SpokenLine
+  SpokenLine,
+  GitStatus
 } from '../shared/types'
 import { readAttachment } from './claude/attachments'
 import * as ext from './extensions'
@@ -338,10 +340,33 @@ app.commandLine.appendSwitch('disable-accelerated-video-encode')
 if (!app.commandLine.hasSwitch('user-data-dir'))
   app.setPath('userData', join(app.getPath('appData'), 'ai-avatar'))
 
+/** Files that would run something when "opened" (a launcher, a script, a program) */
+const RUNNABLE =
+  /\.(desktop|sh|bash|zsh|fish|command|run|bin|appimage|exe|msi|bat|cmd|com|ps1|vbs|jar|py|pl|rb|deb|rpm|flatpakref)$/i
+
+/**
+ * Open a file in its default app, the way a double-click would, except anything that would run
+ * code: links come from Claude's replies (which can quote web pages), so a script, launcher or
+ * program is only shown in its folder. Returns an error message, '' when it worked.
+ */
+async function openFileSafely(full: string): Promise<string> {
+  let st: Stats
+  try {
+    st = statSync(full)
+  } catch {
+    return `No such file: ${full}`
+  }
+  if (st.isFile() && (RUNNABLE.test(full) || (st.mode & 0o111) !== 0)) {
+    shell.showItemInFolder(full)
+    return ''
+  }
+  return shell.openPath(full)
+}
+
 /** A link clicked in a window: web pages go to the browser, files to their default app. */
 function openOutside(url: string): void {
   if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
-  else if (/^file:/i.test(url)) void shell.openPath(fileURLToPath(url))
+  else if (/^file:/i.test(url)) void openFileSafely(fileURLToPath(url))
 }
 
 // No window ever leaves the app's own page: a clicked link (a file Claude wrote, a web page)
@@ -502,6 +527,11 @@ app.whenReady().then(() => {
       permissionMode: 'acceptEdits',
       // Reading and looking things up never needs a click; writes stay in its folder (acceptEdits).
       autoAllow: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
+      // …but silent reads only next to the document and in the session's folder.
+      autoAllowWithin: () => {
+        const s = sess()
+        return s.doc ? [s.cwd, dirname(s.doc)] : [s.cwd]
+      },
       custom: () => ({ systemPrompt: studySystemPrompt(sess(), sess().pages), tools: STUDY_TOOLS })
     }
   }
@@ -683,7 +713,7 @@ app.whenReady().then(() => {
     return ownedFolder(s.mode, s.cwd) ? listFiles(s.cwd) : []
   })
   ipcMain.handle('files:open', async (_e, p: string) => {
-    const err = await shell.openPath(sessionFile(p))
+    const err = await openFileSafely(sessionFile(p))
     if (err) throw new Error(err)
   })
   ipcMain.handle('files:save-as', async (_e, p: string) => {
@@ -830,20 +860,44 @@ app.whenReady().then(() => {
   // Relative paths (links in Claude's replies) are taken from the active session's folder.
   ipcMain.handle('app:open-path', async (_e, p: string) => {
     const full = resolve(cwd(), p.replace(/^~(?=\/|$)/, homedir()))
-    const err = await shell.openPath(full)
-    if (err) throw new Error(`${err} (${full})`)
+    const err = await openFileSafely(full)
+    if (err) throw new Error(err.includes(full) ? err : `${err} (${full})`)
   })
 
-  ipcMain.handle('git:status', () => git.status(cwd()))
-  ipcMain.handle('git:stage', (_e, paths: string[]) => git.stage(cwd(), paths))
-  ipcMain.handle('git:unstage', (_e, paths: string[]) => git.unstage(cwd(), paths))
-  ipcMain.handle('git:checkout', (_e, branch: string) => git.checkout(cwd(), branch))
-  ipcMain.handle('git:fetch', () => git.fetch(cwd()))
-  ipcMain.handle('git:pull', () => git.pull(cwd()))
-  ipcMain.handle('git:init', () => git.init(cwd()))
-  ipcMain.handle('git:message', () => git.generateMessage(cwd(), settings().narrator.model))
+  // Git works on the active work page's project only: with no page (or a chat / study page)
+  // cwd() would be the home folder or the app's own folder, never something to init or commit.
+  const gitCwd = (): string => {
+    const page = pages.active()
+    const s = page ? pages.sessionOf(page) : null
+    if (s?.mode !== 'work') throw new Error('Open a work page to use Git')
+    return s.cwd
+  }
+  ipcMain.handle('git:status', (): Promise<GitStatus> => {
+    const page = pages.active()
+    const s = page ? pages.sessionOf(page) : null
+    if (s?.mode !== 'work')
+      return Promise.resolve({
+        isRepo: false,
+        cwd: '',
+        ahead: 0,
+        behind: 0,
+        files: [],
+        branches: [],
+        remoteBranches: [],
+        remotes: [],
+        log: []
+      })
+    return git.status(s.cwd)
+  })
+  ipcMain.handle('git:stage', (_e, paths: string[]) => git.stage(gitCwd(), paths))
+  ipcMain.handle('git:unstage', (_e, paths: string[]) => git.unstage(gitCwd(), paths))
+  ipcMain.handle('git:checkout', (_e, branch: string) => git.checkout(gitCwd(), branch))
+  ipcMain.handle('git:fetch', () => git.fetch(gitCwd()))
+  ipcMain.handle('git:pull', () => git.pull(gitCwd()))
+  ipcMain.handle('git:init', () => git.init(gitCwd()))
+  ipcMain.handle('git:message', () => git.generateMessage(gitCwd(), settings().narrator.model))
   ipcMain.handle('git:commit', (_e, message: string, push: boolean) =>
-    git.commitAndPush(cwd(), message, push)
+    git.commitAndPush(gitCwd(), message, push)
   )
   ipcMain.handle('claude:limits', () => limits.get())
 
@@ -986,6 +1040,17 @@ app.whenReady().then(() => {
   ipcMain.handle('tabs:history', (_e, id: string) => pages.replay(id))
   ipcMain.handle('tabs:close', (_e, id: string) => pages.close(id))
   ipcMain.handle('tabs:activate', (_e, id: string) => pages.activate(id))
+  ipcMain.handle('claude:open-terminal', async (_e, pageId?: string) => {
+    const page = pages.pick(pageId)
+    const s = pages.sessionOf(page)
+    if (s.mode !== 'work') throw new Error('Only work pages open in a terminal')
+    if (page.session.working) throw new Error('Claude is working; wait for this turn to finish')
+    const id = page.session.sessionId ?? s.claudeSessionId
+    const term = openTerminal(s.cwd, [claudeCli(), ...(id ? ['--resume', id] : [])])
+    // Two CLIs on one conversation would fork it: the app steps back until the next message.
+    if (id) await pages.release(page)
+    return term
+  })
   ipcMain.handle('claude:interrupt', async (_e, pageId?: string) => {
     const page = pages.pick(pageId)
     rt.narrator.onInterrupt(page.id)
