@@ -475,6 +475,17 @@ export interface Briefing {
   projects: { name: string; cwd: string; changed: number; ahead: number; behind: number }[]
   usage: { fiveHour: number | null; week: number | null }
   timers: { label: string; at: number }[]
+  /** The user's to-do list: what is open, and what got done in the last day */
+  todos: { open: string[]; done: string[] }
+}
+
+/** An item on the user's own to-do list */
+export interface TodoEntry {
+  id: string
+  text: string
+  createdAt: number
+  /** When it was ticked off (absent: still open) */
+  doneAt?: number
 }
 
 /** A reminder: rings at `at` with Chloe saying it's time for `label` */
@@ -670,6 +681,8 @@ export type AvatarEvent =
       label: string
       delta?: number
     }
+  /** The to-do list was cleared: the game's mission result */
+  | { t: 'mission'; ok: boolean }
   /** Something new she learned (a questionnaire answer): the game's unlock animation */
   | { t: 'unlock'; label: string; detail?: string }
   /** Today's questionnaire question (null: closed) */
@@ -841,6 +854,12 @@ export interface AppApi {
   /** Delete a session: its transcript, and for chat / study its folder (never a project folder) */
   deleteAppSession(id: string): Promise<void>
   /** Reminders, soonest first */
+  todosList(): Promise<TodoEntry[]>
+  todosAdd(text: string): Promise<TodoEntry>
+  todosToggle(id: string): Promise<void>
+  todosRemove(id: string): Promise<void>
+  todosClearDone(): Promise<void>
+  onTodos(cb: (list: TodoEntry[]) => void): () => void
   timersList(): Promise<Timer[]>
   /** In `minutes`, or at a time of day (`at`, epoch ms) */
   timersAdd(req: { label: string; minutes?: number; at?: number }): Promise<Timer>

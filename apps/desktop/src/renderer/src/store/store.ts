@@ -19,6 +19,7 @@ import type {
   TabInfo,
   TabsState,
   Timer,
+  TodoEntry,
   MusicState,
   BondState,
   Briefing,
@@ -165,6 +166,9 @@ interface State extends LogState {
   /** Reminders (soonest first) and whether the timers panel is open */
   timers: Timer[]
   timersOpen: boolean
+  /** The user's to-do list and whether its panel is open */
+  userTodos: TodoEntry[]
+  todosOpen: boolean
   /** What the music player is doing (main owns the queue) */
   music: MusicState | null
   /** Chloe's relationship / instability / questionnaire answers */
@@ -231,6 +235,8 @@ interface State extends LogState {
   setStudyPip(on: boolean): void
   setTimers(list: Timer[]): void
   setTimersOpen(open: boolean): void
+  setTodos(list: TodoEntry[]): void
+  setTodosOpen(open: boolean): void
   setMusic(music: MusicState): void
   setBond(bond: BondState): void
   dropNotice(id: number): void
@@ -307,8 +313,6 @@ export function logOf(s: State, key: string): LogState {
 
 interface Effects {
   toast: (t: Omit<Toast, 'id'>) => void
-  /** MISSION SUCCESSFUL / FAILED */
-  mission: (ok: boolean) => void
   gesture: (m: AvatarMotion) => void
   flash: () => void
   /** Chat log: no task toasts (the reply itself is the feedback) */
@@ -411,10 +415,6 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
     case 'todos': {
       const active = ev.todos.find((t) => t.status === 'in_progress')
       const done = ev.todos.filter((t) => t.status === 'completed').length
-      // The whole objective just got done (a real plan, not a single step).
-      const allDone = (t: typeof ev.todos): boolean =>
-        t.length > 0 && t.every((x) => x.status === 'completed')
-      if (ev.todos.length >= 2 && allDone(ev.todos) && !allDone(log.todos)) fx.mission(true)
       fx.toast({
         label: 'OBJECTIVE UPDATED',
         detail: `${done} / ${ev.todos.length} done`,
@@ -431,8 +431,6 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         fx.flash()
         fx.gesture('lookDown')
       }
-      if (ev.isError && !ev.interrupted && log.todos.some((t) => t.status !== 'completed'))
-        fx.mission(false)
       if (ev.interrupted) fx.toast({ label: 'TASK INTERRUPTED', tone: 'warn' })
       else if (ev.isError) fx.toast({ label: 'TASK FAILED', detail: ev.subtype, tone: 'alert' })
       else if (!fx.chat)
@@ -499,6 +497,8 @@ export const useStore = create<State>((set, get) => ({
   studyPos: null,
   studyPip: true,
   timers: [],
+  userTodos: [],
+  todosOpen: false,
   timersOpen: false,
   music: null,
   bond: null,
@@ -544,6 +544,8 @@ export const useStore = create<State>((set, get) => ({
   setTimers: (timers) =>
     set((s) => ({ timers, alarmHere: s.alarmHere && timers.some((t) => t.ringing) })),
   setTimersOpen: (timersOpen) => set({ timersOpen }),
+  setTodos: (userTodos) => set({ userTodos }),
+  setTodosOpen: (todosOpen) => set({ todosOpen }),
   setMusic: (music) => set({ music }),
   setBond: (bond) => set({ bond }),
   dropNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
@@ -630,7 +632,6 @@ export const useStore = create<State>((set, get) => ({
         !visible && name
           ? (t) => s.pushToast({ ...t, detail: `${name}${t.detail ? ` · ${t.detail}` : ''}` })
           : s.pushToast,
-      mission: (ok) => s.pushMoment({ kind: 'mission', ok }),
       gesture: s.playGesture,
       flash: () => set({ errorFlashUntil: Date.now() + 4000 }),
       chat
@@ -688,6 +689,9 @@ export const useStore = create<State>((set, get) => ({
         setTimeout(() => get().dropNotice(id), ev.kind === 'status' ? 5200 : 4500)
         break
       }
+      case 'mission':
+        get().pushMoment({ kind: 'mission', ok: ev.ok })
+        break
       case 'unlock':
         get().pushMoment({ kind: 'unlock', label: ev.label, detail: ev.detail })
         break

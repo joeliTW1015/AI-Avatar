@@ -10,6 +10,7 @@ export function NavBar(): React.JSX.Element {
   const page = useStore(activePage)
   const where = page?.doc ?? page?.cwd ?? ''
   const st = useStore.getState
+  const open = useStore((s) => s.userTodos.filter((t) => !t.doneAt).length)
 
   return (
     <nav className="navbar" aria-label="Navigation">
@@ -47,6 +48,13 @@ export function NavBar(): React.JSX.Element {
         title="Usage history (Ctrl+U)"
       >
         Usage
+      </button>
+      <button
+        className="nav-link"
+        onClick={() => st().setTodosOpen(!st().todosOpen)}
+        title="To-do list"
+      >
+        To-do{open > 0 ? ` ${open}` : ''}
       </button>
       <button
         className="nav-link"

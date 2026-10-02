@@ -235,10 +235,13 @@ export class Narrator {
       b.usage.fiveHour !== null || b.usage.week !== null
         ? `Plan usage: 5-hour window ${Math.round((b.usage.fiveHour ?? 0) * 100)}%, week ${Math.round((b.usage.week ?? 0) * 100)}%.`
         : '',
+      b.todos.open.length || b.todos.done.length
+        ? `To-do list: ${b.todos.done.length ? `finished in the last day: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
+        : '',
       b.timers.length
         ? `Reminders today: ${b.timers.map((t) => `"${t.label}" at ${new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', ')}.`
         : '',
-      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything.",
+      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, open to-do items, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything.",
       'Only mention what is written above; never invent work, changes, commits or reminders. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
     ]
       .filter(Boolean)
@@ -265,6 +268,31 @@ export class Narrator {
     // The model left it out (or failed): keep the answer itself.
     if (this.memory?.get().facts[0] === top)
       this.memory?.remember(`Asked "${q.q}", the user said: ${answer}`)
+  }
+
+  /** The user put something on their to-do list: a short, encouraging line. */
+  async todoAdded(text: string, open: number): Promise<void> {
+    if (!this.settings().narrator.enabled) return
+    this.touch()
+    const event = [
+      `[To-do] The user just added to their to-do list: "${text}". ${open} item${open === 1 ? ' is' : 's are'} open now.`,
+      'React in one short line, in character: encouraging, or a light remark about the task. Do not offer to do it for them. Output one line of JSON only.'
+    ].join('\n')
+    await this.remark(event, 'ack', 'happy', false, 'work', 1)
+  }
+
+  /** The user ticked off an item; when it was the last one, the whole list is done. */
+  async todoDone(text: string, open: number, cleared: boolean): Promise<void> {
+    if (!this.settings().narrator.enabled) return
+    this.touch()
+    const event = [
+      `[To-do] The user just finished "${text}" on their to-do list.`,
+      cleared
+        ? 'That was the last open item: the whole list is done. Celebrate it warmly, as the hostess of CyberLife would.'
+        : `${open} item${open === 1 ? ' is' : 's are'} still open. Praise it briefly.`,
+      'One or two short sentences, in character. Output one line of JSON only.'
+    ].join('\n')
+    await this.remark(event, 'ack', 'happy', cleared, 'work', cleared ? 2 : 1)
   }
 
   /** A spending or usage threshold was crossed: one line, with a suggestion. */

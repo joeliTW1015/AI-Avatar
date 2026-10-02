@@ -116,6 +116,24 @@ export function BriefingCard(): React.JSX.Element | null {
         <dd>
           5H {pct(b.usage.fiveHour)} · WEEK {pct(b.usage.week)}
         </dd>
+        {(b.todos.open.length > 0 || b.todos.done.length > 0) && (
+          <>
+            <dt className="label">To-do</dt>
+            <dd>
+              {b.todos.open.slice(0, 4).map((t) => (
+                <div key={t} className="briefing-row">
+                  <span>{t}</span>
+                </div>
+              ))}
+              {b.todos.open.length > 4 && (
+                <div className="briefing-dim">+{b.todos.open.length - 4} more</div>
+              )}
+              {b.todos.done.length > 0 && (
+                <div className="briefing-dim">{b.todos.done.length} done yesterday</div>
+              )}
+            </dd>
+          </>
+        )}
         {b.timers.length > 0 && (
           <>
             <dt className="label">Today</dt>

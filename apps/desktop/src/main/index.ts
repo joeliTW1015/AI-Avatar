@@ -21,6 +21,7 @@ import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
 import { claudeCli, openTerminal } from './terminal'
 import { TimerService } from './timers'
+import { TodoService } from './todos'
 import { MusicService } from './music'
 import { BondService, today } from './bond'
 import { askOnce } from './claude/helper'
@@ -53,6 +54,7 @@ import type {
   RewindRequest,
   StudyAnnotations,
   Timer,
+  TodoEntry,
   MusicAction,
   MusicMode,
   BondState,
@@ -165,6 +167,7 @@ function send(
     | MemoryState
     | TabsState
     | Timer[]
+    | TodoEntry[]
     | MusicState
     | BondState
     | Briefing
@@ -963,6 +966,21 @@ app.whenReady().then(() => {
         }).show()
     }
   )
+  // The user's to-do list: Chloe comments when an item is added or finished, and clearing the
+  // list is the mission-successful moment.
+  const todos = new TodoService(
+    (list) => send('todos:changed', list),
+    (t) => void rt.narrator.todoAdded(t.text, todos.open().length),
+    (t, open, cleared) => {
+      if (cleared && settings().ui.dbh.notices) send('avatar:event', { t: 'mission', ok: true })
+      void rt.narrator.todoDone(t.text, open.length, cleared)
+    }
+  )
+  ipcMain.handle('todos:list', () => todos.list())
+  ipcMain.handle('todos:add', (_e, text: string) => todos.add(text))
+  ipcMain.handle('todos:toggle', (_e, id: string) => todos.toggle(id))
+  ipcMain.handle('todos:remove', (_e, id: string) => todos.remove(id))
+  ipcMain.handle('todos:clear-done', () => todos.clearDone())
   ipcMain.handle('timers:list', () => timers.list())
   ipcMain.handle('timers:add', (_e, req: { label: string; minutes?: number; at?: number }) =>
     timers.add(req)
@@ -1184,7 +1202,11 @@ app.whenReady().then(() => {
       timers: timers
         .list()
         .filter((t) => t.at < end)
-        .map((t) => ({ label: t.label, at: t.at }))
+        .map((t) => ({ label: t.label, at: t.at })),
+      todos: {
+        open: todos.open().map((t) => t.text),
+        done: todos.doneSince(Date.now() - 86_400_000).map((t) => t.text)
+      }
     }
   }
 

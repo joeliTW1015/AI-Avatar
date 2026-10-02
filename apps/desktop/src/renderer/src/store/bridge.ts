@@ -18,6 +18,7 @@ export function useBridge(): void {
       window.api.onTimers(s.setTimers),
       window.api.onMusic(s.setMusic),
       window.api.onBond(s.setBond),
+      window.api.onTodos(s.setTodos),
       window.api.onBudget(({ over, what }) =>
         s.pushToast({
           label: over ? 'BUDGET EXCEEDED' : 'BUDGET WARNING',
@@ -41,6 +42,7 @@ export function useBridge(): void {
     })
     window.api.servicesStatus().then(s.setServices)
     window.api.timersList().then(s.setTimers)
+    window.api.todosList().then(s.setTodos)
     window.api.musicState().then(s.setMusic)
     window.api.bondGet().then(s.setBond)
     window.api.getDefaultCwd().then(s.setCwd)
