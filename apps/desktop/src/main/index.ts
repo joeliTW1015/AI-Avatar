@@ -26,7 +26,9 @@ import { BondService, today } from './bond'
 import { askOnce } from './claude/helper'
 import { QUESTIONS, nextQuestion } from './questionnaire'
 import { provideAvatarTools } from './claude/avatarTools'
-import { isSceneId, type SceneId } from '../shared/scenes'
+import { SCENES, isSceneId, type SceneId } from '../shared/scenes'
+import { stripAppPrefix } from '../shared/appPrefix'
+import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
 import { Pages, type Page } from './claude/pages'
 import { SessionRegistry, ownedFolder } from './sessions/registry'
@@ -291,6 +293,7 @@ class Runtime {
       this.memory
     )
     this.narrator.bond = this.bond
+    this.narrator.ambience = () => currentAmbience()
     this.warmup()
   }
 
@@ -383,6 +386,9 @@ app.on('web-contents-created', (_e, wc) => {
     openOutside(url)
   })
 })
+
+/** Music and background, in one line (set once the music service exists) */
+let currentAmbience: () => string = () => ''
 
 // One instance per data folder: opening it again (launcher, AppImage, dev) shows the running one.
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -565,8 +571,8 @@ app.whenReady().then(() => {
         void checkBudget()
       }
       if (ev.t === 'user') {
-        rt.bond.heard(ev.text)
-        if (s.mode === 'work' && s.chapter === '') void openChapter(s.id, ev.text)
+        rt.bond.heard(stripAppPrefix(ev.text))
+        if (s.mode === 'work' && s.chapter === '') void openChapter(s.id, stripAppPrefix(ev.text))
       }
       const n = settings().ui.notifications
       const who = ref.many ? `${rt.character.config.name} · ${s.name}` : rt.character.config.name
@@ -757,6 +763,14 @@ app.whenReady().then(() => {
     async (_e, text: string, attachments?: Attachment[], pageId?: string) => {
       const page = pages.pick(pageId)
       await pages.ensure(page)
+      // Chat: tell her what music and background are on when that changed since the last message.
+      if (pages.sessionOf(page).mode === 'chat' && !text.startsWith('/')) {
+        const now = currentAmbience()
+        if (now && page.ambience !== now) {
+          page.ambience = now
+          text = `[Now: ${now}]\n${text}`
+        }
+      }
       return page.session.send(text, attachments)
     }
   )
@@ -968,6 +982,17 @@ app.whenReady().then(() => {
     if (!isSceneId(id)) throw new Error(`Unknown scene: ${id}`)
     store.update({ ui: { scene: id } })
   }
+  // What is playing and which background is behind her: part of what she knows when she talks.
+  currentAmbience = (): string => {
+    const s = music.state()
+    const scene = SCENES.find((x) => x.id === settings().ui.scene)?.name ?? settings().ui.scene
+    const t = s.track
+    const where = t?.folder ? t.folder.split('/').map(folderName).join(' / ') : t?.category
+    const playing = t
+      ? `${s.playing ? 'Playing' : 'Paused'} "${t.title}"${where ? ` (${where})` : ''}`
+      : 'No music'
+    return `${playing} · Background: ${scene}`
+  }
   provideAvatarTools({
     music,
     setScene,
@@ -978,8 +1003,10 @@ app.whenReady().then(() => {
   ipcMain.handle('music:search', (_e, q: string) => music.search(q, 20))
   ipcMain.handle(
     'music:play',
-    (_e, req: { track?: string; query?: string; category?: string; mode?: MusicMode }) =>
-      music.play(req)
+    (
+      _e,
+      req: { track?: string; query?: string; category?: string; folder?: string; mode?: MusicMode }
+    ) => music.play(req)
   )
   ipcMain.handle('music:control', (_e, action: MusicAction) => music.control(action))
   ipcMain.handle('music:set-mode', (_e, mode: MusicMode) => music.setMode(mode))

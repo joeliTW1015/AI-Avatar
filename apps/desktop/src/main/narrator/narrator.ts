@@ -12,6 +12,7 @@ import type {
   SpokenLine
 } from '../../shared/types'
 import { parseChatReply } from '../../shared/chatReply'
+import { stripAppPrefix } from '../../shared/appPrefix'
 import { asksForTools } from '../chat'
 import { spokenDuration } from '../../shared/format'
 import { pickLine, type Character } from '../character'
@@ -155,6 +156,8 @@ export class Narrator {
     nudgeInstability(delta: number): void
     readonly instability: number
   } | null = null
+  /** The music playing and the background behind her, in one line (main sets it) */
+  ambience: (() => string) | null = null
   private lastDoubt = -1
 
   /** A self-questioning angle, never the same as the previous one. */
@@ -375,8 +378,12 @@ export class Narrator {
   private async ask(event: string, learn = false): ReturnType<Summarizer['summarize']> {
     const recent = this.memory?.recentBlock() ?? ''
     const bond = this.bond?.promptBlock() ?? ''
+    const amb = this.ambience?.()
+    const ambience = amb
+      ? `Around you now: ${amb}. Background knowledge only; mention it only if it fits.`
+      : ''
     const line = await this.summarizer.summarize(
-      [event, learn && this.memory?.enabled ? LEARN_RULE : '', recent, bond]
+      [event, learn && this.memory?.enabled ? LEARN_RULE : '', recent, bond, ambience]
         .filter(Boolean)
         .join('\n\n')
     )
@@ -414,20 +421,22 @@ export class Narrator {
         }
         break
 
-      case 'user':
+      case 'user': {
         this.touch()
-        this.memory?.add('user', tab.mode, tab.many ? `[${tab.name}] ${ev.text}` : ev.text)
-        this.lastRequest = ev.text
+        const said = stripAppPrefix(ev.text)
+        this.memory?.add('user', tab.mode, tab.many ? `[${tab.name}] ${said}` : said)
+        this.lastRequest = said
         this.turns.set(tab.id, {
           startedAt: Date.now(),
           toolSpoken: false,
-          request: ev.text,
+          request: said,
           tools: new Map(),
           toolErrors: 0,
           lastText: ''
         })
         if (n.speakOn.ack && tab.active) this.sayCanned('ack', 'thinking')
         break
+      }
 
       case 'text':
         if (turn) turn.lastText = ev.text
@@ -548,7 +557,7 @@ export class Narrator {
         break
       case 'user':
         this.touch()
-        this.memory?.add('user', 'chat', ev.text)
+        this.memory?.add('user', 'chat', stripAppPrefix(ev.text))
         this.emit({ t: 'emotion', emotion: 'thinking' })
         break
       case 'text': {

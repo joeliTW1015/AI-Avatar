@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
+import { attachClock } from './musicClock'
 
 /** Music level while she speaks, and while a reminder rings */
 const DUCK_SPEECH = 0.35
@@ -36,10 +37,12 @@ export function MusicPlayer(): null {
       if (el.getAttribute('src')) void window.api.musicEnded(true)
     })
     audio.current = { el, ctx, gain }
+    attachClock(el)
     Object.assign(window, { __music: audio.current }) // debug handle (tests read the level)
     const off = window.api.onMusicDuck(setDuck)
     return () => {
       off()
+      attachClock(null)
       el.pause()
       el.removeAttribute('src')
       void ctx.close()

@@ -86,6 +86,12 @@ Labels: `.label` (Barlow Condensed, uppercase, tracked). Code/paths: `--font-mon
 - Use `Markdown` (hud/Markdown.tsx) for any model-written text: GFM, KaTeX (`\( \)` / `\[ \]` converted, `$5` kept as a price), code blocks highlighted by highlight.js (`rehype-highlight`, github theme, no ligatures) with language + Copy (`CopyButton`, `copy.ts`), scrolling tables, outside links. Inside `.entry-text` for the log styles.
 - Chat replies: spoken tagged lines (+ `Subtitle:`) and an optional `Written:` part (`splitChatReply` in shared/chatReply.ts) with commands/code/math in Markdown — shown under her lines (`.entry-chloe-written`) and in the pet (`PetWritten`), never spoken or translated; fenced code / `$$` left in the spoken part are moved there too.
 
+## Music
+
+- `main/music.ts`: tracks carry `folder` (artist / album path) and `no` (track number); `score()` weighs title > folder > category, +bonus for "No. N"; `play({ folder })` plays a folder in album order; a query that fully names a folder (`matchFolder` fit 1) plays the folder; a picked track continues with its own album. `serve()` answers byte ranges (206) — without them the player can't seek.
+- Renderer: `MusicPicker` (search + folder tree, from the bar's library button), `musicClock.ts` (position outside the store; `seek`), progress row in `MusicBar`.
+- Context: `currentAmbience()` (main/index.ts) → narrator `ambience` line on every prompt; chat gets `[Now: …]\n` before a message when it changed (`Page.ambience`), stripped everywhere by `shared/appPrefix.ts`.
+
 ## Safety rules (keep them when adding features)
 
 - Opening files: always `openFileSafely(full)` (main/index.ts), never `shell.openPath` directly — links come from Claude's replies, so scripts, launchers and executables are only revealed in their folder. Windows never navigate away (`web-contents-created` guard); markdown links use `LINKS` / `keepFileLinks` (hud/mdLinks.tsx).

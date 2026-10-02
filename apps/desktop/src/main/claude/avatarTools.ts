@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-
 import { z } from 'zod'
 import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
 import type { MusicState } from '../../shared/types'
-import type { MusicService } from '../music'
+import { folderName, type MusicService } from '../music'
 import { seeScreenTool } from './screenTool'
 
 /** The app's own MCP server and its tools, as Claude Code names them */
@@ -50,7 +50,7 @@ const fail = (err: unknown): { content: { type: 'text'; text: string }[]; isErro
 
 const describe = (s: MusicState): string =>
   s.track
-    ? `${s.playing ? 'Playing' : 'Paused'}: "${s.track.title}"${s.track.category ? ` (${s.track.category})` : ''} — ${s.mode}, track ${s.index + 1} of ${s.length} in ${s.scope}.`
+    ? `${s.playing ? 'Playing' : 'Paused'}: "${s.track.title}"${s.track.folder || s.track.category ? ` (${s.track.folder ? s.track.folder.split('/').map(folderName).join(' / ') : s.track.category})` : ''} — ${s.mode}, track ${s.index + 1} of ${s.length} in ${s.scope}.`
     : 'Nothing is playing.'
 
 const SCENE_LIST = SCENES.map((s) => `${s.id} (${s.name}; ${s.zh})`).join(', ')
@@ -72,24 +72,23 @@ export function avatarMcpServer(opts: {
       seeScreenTool(),
       tool(
         'music_library',
-        "List the user's music library (categories and track titles) and what is playing now.",
+        "List the user's music library as a folder tree (categories, then artists / albums, with track counts; the titles of small folders) and what is playing now.",
         {},
         async () => {
           try {
             const { music } = need()
             const lib = music.library()
-            const byCat = lib.categories
-              .map(
-                (c) =>
-                  `${c.name || '(no category)'} (${c.count}): ${lib.tracks
-                    .filter((t) => t.category === c.name)
-                    .slice(0, 30)
-                    .map((t) => t.title)
-                    .join(' | ')}`
-              )
-              .join('\n')
+            const lines = lib.folders.map((f) => {
+              const pad = '  '.repeat(f.depth)
+              const own = lib.tracks.filter((t) => t.id.slice(0, t.id.lastIndexOf('/')) === f.path)
+              const titles =
+                own.length && own.length <= 12 ? `: ${own.map((t) => t.title).join(' | ')}` : ''
+              return `${pad}${f.name} (${f.count}) — folder: ${f.path}${titles}`
+            })
+            const loose = lib.tracks.filter((t) => !t.category)
+            if (loose.length) lines.push(`(library root): ${loose.map((t) => t.title).join(' | ')}`)
             return text(
-              `${describe(music.state())}\nLibrary ${lib.folder}: ${lib.tracks.length} tracks.\n${byCat || 'The library is empty.'}`
+              `${describe(music.state())}\nLibrary ${lib.folder}: ${lib.tracks.length} tracks.\n${lines.join('\n') || 'The library is empty.'}\nBig folders list no titles: use music_search, or music_play with folder.`
             )
           } catch (err) {
             return fail(err)
@@ -99,7 +98,7 @@ export function avatarMcpServer(opts: {
       ),
       tool(
         'music_search',
-        'Fuzzy-search the music library by title or category. Titles and categories are usually English: turn what the user asked for into likely English words first (e.g. 鋼琴 → piano, 輕鬆 → chill, 有活力 → upbeat). Typos and partial words are fine.',
+        'Fuzzy-search the music library by title, artist / album folder or category. Names are usually English: turn what the user asked for into likely English words first (鋼琴 → piano, 輕鬆 → chill, 有活力 → upbeat, 蕭邦 → Chopin, 夜曲 → Nocturne, 前奏曲 → Prelude, 馬勒 → Mahler, 拉赫曼尼諾夫 → Rachmaninov, 第二號 → No. 2). Typos and partial words are fine.',
         {
           query: z.string().describe('Words from the title or category'),
           limit: z.number().int().min(1).max(20).optional()
@@ -113,7 +112,7 @@ export function avatarMcpServer(opts: {
               hits
                 .map(
                   (h) =>
-                    `${h.title} — ${h.category || 'no category'} — id: ${h.id} (match ${h.score.toFixed(2)})`
+                    `${h.title} — ${[h.category, h.folder.split('/').map(folderName).join(' / ')].filter(Boolean).join(' / ') || 'library root'} — id: ${h.id} (match ${h.score.toFixed(2)})`
                 )
                 .join('\n')
             )
@@ -125,10 +124,14 @@ export function avatarMcpServer(opts: {
       ),
       tool(
         'music_play',
-        'Play music: a track by id (from music_search), the best match for a query, or a whole category; then it carries on through that category. With no arguments it resumes, or plays the whole library. mode: order (in sequence) or shuffle.',
+        'Play music: a track by id (from music_search; then the rest of its album follows), a whole folder (an artist or album, in album order: "play Chopin\'s Nocturnes" → folder from music_library), the best match for a query, or a whole category. With no arguments it resumes, or plays the whole library. mode: order (in sequence) or shuffle.',
         {
           track: z.string().optional().describe('Track id from music_search'),
-          query: z.string().optional().describe('Title or category words (English)'),
+          folder: z
+            .string()
+            .optional()
+            .describe('Folder path from music_library (an artist or an album)'),
+          query: z.string().optional().describe('Title, artist, album or category words (English)'),
           category: z.string().optional(),
           mode: z.enum(['order', 'shuffle']).optional()
         },

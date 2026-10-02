@@ -4406,12 +4406,17 @@ html.pet body {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: min(360px, calc(100% - 320px));
+  flex-wrap: wrap;
+  max-width: min(400px, calc(100% - 320px));
   padding: 5px 6px 5px 10px;
   background: var(--panel);
   backdrop-filter: blur(6px);
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
+}
+/* The open picker sits above the stage cards (briefing, question) */
+.music-bar:has(.music-picker) {
+  z-index: 31;
 }
 .music-bar[data-idle] {
   padding: 2px;
@@ -4504,6 +4509,205 @@ html.pet body {
   display: none;
 }
 /* Pet: play/pause and next in the bar */
+/* Track position (MusicBar → MusicProgress) */
+.music-progress {
+  /* A full-width row under the title and buttons */
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -2px 0 0;
+}
+.music-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+.music-track::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--hairline);
+}
+.music-track-fill {
+  position: absolute;
+  left: 0;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--signal);
+}
+.music-track-knob {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--signal);
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.music-track:hover .music-track-knob,
+.music-track:focus-visible .music-track-knob,
+.music-track[data-dragging] .music-track-knob {
+  opacity: 1;
+}
+.music-track:focus-visible {
+  outline: 1px solid var(--signal);
+  outline-offset: 2px;
+}
+.music-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--graphite);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The music library picker (MusicPicker), under the bar */
+.music-picker {
+  /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
+  --ink: #1c2430;
+  --graphite: #66717f;
+  --mist: #9aa5b2;
+  --hairline: #c9d1da;
+  --hairline-soft: #e1e6ec;
+  --panel: rgba(255, 255, 255, 0.78);
+  --panel-solid: #ffffff;
+  --signal: #2f8fd8;
+  --signal-soft: rgba(47, 143, 216, 0.1);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -2px;
+  z-index: 30;
+  width: 400px;
+  max-width: calc(100vw - 48px);
+  max-height: min(60vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--hairline);
+  box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
+  color: var(--ink);
+  animation: unfold 200ms var(--ease) both;
+}
+.music-picker-head {
+  padding: 10px;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.music-picker-search {
+  width: 100%;
+}
+.music-picker-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+.music-picker-empty {
+  padding: 14px 12px;
+  color: var(--graphite);
+  font-size: 13px;
+}
+.music-pick-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+}
+.music-pick-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 13px;
+}
+.music-pick-caret {
+  width: 10px;
+  color: var(--graphite);
+  font-size: 11px;
+}
+.music-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-pick-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--graphite);
+}
+.music-pick-all {
+  font-size: 11px;
+  padding: 2px 8px;
+  opacity: 0;
+}
+.music-pick-folder:hover .music-pick-all,
+.music-pick-all:focus-visible {
+  opacity: 1;
+}
+.music-pick-track {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 5px 12px;
+  text-align: left;
+  font-size: 13px;
+  border-left: 2px solid transparent;
+}
+.music-pick-track:hover {
+  background: var(--paper);
+}
+.music-pick-track[data-current] {
+  color: var(--signal);
+  border-left-color: var(--signal);
+}
+.music-pick-title {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-pick-no {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--graphite);
+  min-width: 16px;
+  text-align: right;
+}
+.music-pick-where {
+  font-size: 11px;
+  color: var(--graphite);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-picker-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--hairline-soft);
+}
+.music-picker-foot .label {
+  flex: 1;
+  color: var(--graphite);
+}
+
 .music-bar.music-compact {
   position: static;
   max-width: none;
@@ -5512,7 +5716,8 @@ html.pet body {
 }
 .briefing-card {
   left: 24px;
-  top: 112px;
+  /* Below the music bar, which grows a progress line while a track plays */
+  top: 136px;
   width: min(340px, 44%);
 }
 .briefing-list {

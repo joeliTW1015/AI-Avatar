@@ -741,6 +741,21 @@ export interface MusicTrack {
   title: string
   /** First-level folder; '' for files at the library root */
   category: string
+  /** Folders between the category and the file ("ClassicalMusic/Chopin/Album - Chopin： Nocturnes"); '' if none */
+  folder: string
+  /** Track number from a leading "01 " in the file name (album order) */
+  no?: number
+}
+
+/** A folder of the library (a category, or an artist / album inside one) */
+export interface MusicFolder {
+  /** Path inside the library ("Joe's Favorite/ClassicalMusic/Chopin") */
+  path: string
+  /** Its own name, without an "Album - " prefix */
+  name: string
+  depth: number
+  /** Tracks inside it, sub-folders included */
+  count: number
 }
 
 export type MusicAction = 'pause' | 'resume' | 'toggle' | 'replay' | 'next' | 'previous' | 'stop'
@@ -761,6 +776,8 @@ export interface MusicState {
 export interface MusicLibrary {
   folder: string
   categories: { name: string; count: number }[]
+  /** Every folder, in tree order */
+  folders: MusicFolder[]
   tracks: MusicTrack[]
 }
 
@@ -827,11 +844,13 @@ export interface AppApi {
   onTimers(cb: (list: Timer[]) => void): () => void
   /** Music: the library (rescanned), playing something, the transport buttons */
   musicLibrary(): Promise<MusicLibrary>
-  musicSearch(query: string): Promise<MusicTrack[]>
+  musicSearch(query: string): Promise<(MusicTrack & { score: number })[]>
   musicPlay(req: {
     track?: string
     query?: string
     category?: string
+    /** A folder path inside the library (an artist or album): all of it, in album order */
+    folder?: string
     mode?: MusicMode
   }): Promise<MusicState>
   musicControl(action: MusicAction): Promise<MusicState>

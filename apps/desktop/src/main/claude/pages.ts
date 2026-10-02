@@ -32,6 +32,8 @@ export interface Page {
   escalate?: boolean
   /** Chat: the last message, re-sent after an upgrade */
   lastText?: string
+  /** Chat: the music / background line last sent with a message (sent again when it changes) */
+  ambience?: string
 }
 
 interface Saved {

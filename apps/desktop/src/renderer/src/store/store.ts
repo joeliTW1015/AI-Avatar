@@ -27,6 +27,7 @@ import type {
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
+import { APP_PREFIX } from '../../../shared/appPrefix'
 
 export type LogItem =
   | {
@@ -270,7 +271,8 @@ let itemSeq = 0
 const nextId = (): string => `i${++itemSeq}`
 
 /** "[Reading: file, page 3/40]" line a study page puts before each question */
-export const STUDY_PREFIX = /^\[Reading: [^\]\n]*\]\n/
+/** The study / ambience context in front of a message (shared/appPrefix.ts) */
+export const STUDY_PREFIX = APP_PREFIX
 
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 

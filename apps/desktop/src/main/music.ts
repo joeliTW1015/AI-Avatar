@@ -1,15 +1,31 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { Readable } from 'node:stream'
 import { basename, extname, isAbsolute, join, normalize, relative, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { net } from 'electron'
 import type {
   AppSettings,
   MusicAction,
+  MusicFolder,
   MusicLibrary,
   MusicMode,
   MusicState,
   MusicTrack
 } from '../shared/types'
+
+const MIME: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.wav': 'audio/wav',
+  '.webm': 'audio/webm'
+}
+
+/** A file (or a byte range of it) as a web stream */
+const stream = (file: string, start?: number, end?: number): ReadableStream =>
+  Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
 
 const AUDIO = new Set(['.mp3', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.wav', '.opus', '.webm'])
 /** Folders deeper than this are not scanned (a library, not a disk) */
@@ -23,6 +39,15 @@ export function norm(s: string): string {
     .toLowerCase()
     .replace(/[\s_\-.,;:!?'"()[\]{}&+/\\|~`@#$%^*=<>，。、！？：；「」『』（）《》〈〉…·]+/g, ' ')
     .trim()
+}
+
+/** A folder's own name for people: "Album - Chopin： Nocturnes" → "Chopin： Nocturnes" */
+export const folderName = (seg: string): string => seg.replace(/^(album|專輯)\s*[-–—:：]\s*/i, '')
+
+/** "01 Chopin： Nocturne No. 1" → 1 and "Chopin： Nocturne No. 1" */
+function splitNumber(name: string): { no?: number; title: string } {
+  const m = /^(\d{1,3})(?:\s*[-.]\s*|\s+)(?=\S)/.exec(name)
+  return m ? { no: Number(m[1]), title: name.slice(m[0].length) } : { title: name }
 }
 
 const isCjk = (s: string): boolean => /[぀-ヿ㐀-鿿가-힯]/.test(s)
@@ -65,10 +90,13 @@ export function score(query: string, t: MusicTrack): number {
   if (!q) return 0
   const title = norm(t.title)
   const cat = norm(t.category)
-  const all = `${title} ${cat}`
+  // Artist / album folders ("Chopin", "Nocturnes") count between the title and the category.
+  const folder = norm(t.folder.split('/').map(folderName).join(' '))
+  const all = `${title} ${folder} ${cat}`
   if (title === q) return 1
   if (cat === q) return 0.9
   if (title.includes(q)) return 0.85 + 0.1 * (q.length / title.length)
+  if (folder.includes(q)) return 0.8
   if (cat.includes(q)) return 0.75
   if (isCjk(q)) {
     const a = bigrams(q)
@@ -96,6 +124,9 @@ export function score(query: string, t: MusicTrack): number {
   }
   let s = 0.75 * (sum / parts.length)
   if (s < 0.3 && subsequence(q.replace(/ /g, ''), all.replace(/ /g, ''))) s = 0.35
+  // "mahler 5" means Symphony No. 5, not a fifth movement elsewhere.
+  const nums = parts.filter((p) => /^\d+$/.test(p))
+  if (nums.some((n) => new RegExp(`\\b(no|op|number|nr) ${n}\\b`).test(title))) s += 0.08
   return s
 }
 
@@ -147,12 +178,14 @@ export class MusicService {
         if (st.isDirectory()) {
           if (depth < MAX_DEPTH) walk(full, depth + 1)
         } else if (AUDIO.has(extname(name).toLowerCase())) {
-          const rel = relative(root, full)
-          const first = rel.split(sep)
+          const parts = relative(root, full).split(sep)
+          const { no, title } = splitNumber(basename(name, extname(name)))
           out.push({
-            id: rel.split(sep).join('/'),
-            title: basename(name, extname(name)),
-            category: first.length > 1 ? first[0] : ''
+            id: parts.join('/'),
+            title,
+            category: parts.length > 1 ? parts[0] : '',
+            folder: parts.slice(1, -1).join('/'),
+            ...(no !== undefined ? { no } : {})
           })
         }
       }
@@ -166,11 +199,71 @@ export class MusicService {
     const tracks = this.scan()
     const counts = new Map<string, number>()
     for (const t of tracks) counts.set(t.category, (counts.get(t.category) ?? 0) + 1)
+    // Every folder above a track, with how many tracks it holds (sub-folders included).
+    const folders = new Map<string, MusicFolder>()
+    for (const t of tracks) {
+      const parts = t.id.split('/').slice(0, -1)
+      for (let i = 1; i <= parts.length; i++) {
+        const path = parts.slice(0, i).join('/')
+        const f = folders.get(path)
+        if (f) f.count++
+        else folders.set(path, { path, name: folderName(parts[i - 1]), depth: i - 1, count: 1 })
+      }
+    }
     return {
       folder: this.folder,
       categories: [...counts].map(([name, count]) => ({ name, count })),
+      folders: [...folders.values()].sort((a, b) => a.path.localeCompare(b.path)),
       tracks
     }
+  }
+
+  /** Tracks under a folder path, in album order (folder, then track number, then title) */
+  private inFolder(path: string): MusicTrack[] {
+    const p = path.replace(/^\/+|\/+$/g, '')
+    return this.tracks
+      .filter((t) => t.id.startsWith(`${p}/`))
+      .sort(
+        (a, b) =>
+          a.id
+            .slice(0, a.id.lastIndexOf('/'))
+            .localeCompare(b.id.slice(0, b.id.lastIndexOf('/'))) ||
+          (a.no ?? 999) - (b.no ?? 999) ||
+          a.title.localeCompare(b.title)
+      )
+  }
+
+  /**
+   * The folder (an artist or album, not a whole category) the query names: every word of the
+   * query is in the folder's path, and the folder whose own name the query covers best wins
+   * ("chopin" → Chopin, "chopin nocturnes" → the Nocturnes album; "chopin nocturne 2" is no
+   * folder — "2" is in no folder name — so it stays a track search).
+   */
+  private matchFolder(query: string): { path: string; fit: number } | undefined {
+    const q = norm(query).split(' ').filter(Boolean)
+    if (!q.length || q.join('').length < 3) return undefined
+    const paths = new Set(
+      this.tracks.flatMap((t) => {
+        const parts = t.id.split('/').slice(1, -1)
+        return parts.map((_, i) => `${t.category}/${parts.slice(0, i + 1).join('/')}`)
+      })
+    )
+    let best: { path: string; fit: number } | undefined
+    for (const path of paths) {
+      const words = norm(path.split('/').map(folderName).join(' ')).split(' ')
+      const own = norm(folderName(path.split('/').pop()!)).split(' ')
+      const hit = (w: string, x: string): boolean => x === w || (w.length >= 3 && x.startsWith(w))
+      if (!q.every((w) => words.some((x) => hit(w, x)))) continue
+      // How much of the folder's own name the query says: "chopin" fits the Chopin folder
+      // (1.0) better than the album "Chopin： Nocturnes" (0.5).
+      const fit = own.filter((x) => q.some((w) => hit(w, x))).length / own.length
+      if (
+        fit > 0 &&
+        (!best || fit > best.fit || (fit === best.fit && path.length > best.path.length))
+      )
+        best = { path, fit }
+    }
+    return best
   }
 
   /** Best matches for a query, most likely first */
@@ -222,6 +315,14 @@ export class MusicService {
     return first ? [first, ...a] : a
   }
 
+  /** A track, then the rest of its own folder (its album), else of its category */
+  private startFrom(t: MusicTrack): MusicState {
+    const dir = t.id.slice(0, t.id.lastIndexOf('/'))
+    if (t.folder) return this.start(this.inFolder(dir), folderName(dir.split('/').pop()!), t)
+    const same = this.tracks.filter((x) => x.category === t.category)
+    return this.start(same, t.category || 'Library', t)
+  }
+
   private start(list: MusicTrack[], scope: string, first?: MusicTrack): MusicState {
     if (!list.length) throw new Error('No music found')
     const mode = this.settings().music.mode
@@ -238,14 +339,24 @@ export class MusicService {
    * Play a track (library path), the best match for a query, or a category; with nothing
    * given, resume — or start the whole library.
    */
-  play(req: { track?: string; query?: string; category?: string; mode?: MusicMode }): MusicState {
+  play(req: {
+    track?: string
+    query?: string
+    category?: string
+    folder?: string
+    mode?: MusicMode
+  }): MusicState {
     this.scan()
     if (req.mode) this.save({ mode: req.mode })
     if (req.track) {
       const t = this.tracks.find((x) => x.id === req.track)
       if (!t) throw new Error(`No such track: ${req.track}`)
-      const same = this.tracks.filter((x) => x.category === t.category)
-      return this.start(same, t.category || 'Library', t)
+      return this.startFrom(t)
+    }
+    if (req.folder) {
+      const list = this.inFolder(req.folder)
+      if (!list.length) throw new Error(`No tracks in folder "${req.folder}"`)
+      return this.start(list, folderName(req.folder.split('/').pop() ?? req.folder))
     }
     const cat = req.category ? this.matchCategory(req.category) : undefined
     if (req.category && !cat) {
@@ -264,11 +375,14 @@ export class MusicService {
         .map((t) => ({ t, s: score(req.query!, t) }))
         .filter((x) => x.s >= 0.3)
         .sort((a, b) => b.s - a.s)
+      // An artist or album named outright ("Mahler", "Nocturnes") plays that folder, unless a
+      // track title matches better.
+      // A query that is exactly a folder's name ("chopin") wins even though titles mention it too.
+      const asFolder = !cat ? this.matchFolder(req.query) : undefined
+      if (asFolder && (asFolder.fit === 1 || !hits.length || hits[0].s < 0.85))
+        return this.start(this.inFolder(asFolder.path), folderName(asFolder.path.split('/').pop()!))
       if (!hits.length) throw new Error(`Nothing matches "${req.query}"`)
-      // The best match first, then the rest of its category (or the other matches).
-      const first = hits[0].t
-      const rest = this.tracks.filter((t) => t.category === first.category)
-      return this.start(rest.length > 1 ? rest : hits.map((h) => h.t), first.category, first)
+      return this.startFrom(hits[0].t)
     }
     if (cat)
       return this.start(
@@ -359,18 +473,47 @@ export class MusicService {
     return this.folder
   }
 
-  /** music://track/<library path>: files inside the library only */
+  /**
+   * music://track/<library path>: files inside the library only, with byte ranges (206) so the
+   * player can seek — a plain file fetch answers every request with the whole file, which
+   * Chromium treats as unseekable.
+   */
   async serve(req: Request): Promise<Response> {
     const url = new URL(req.url)
     const root = this.folder
     const file = join(root, normalize(decodeURIComponent(url.pathname)))
     const r = relative(root, file)
     if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
-    const res = await net.fetch(pathToFileURL(file).toString(), { headers: req.headers })
-    // The page plays it through Web Audio, which hears only silence from another origin's media
-    // unless that origin allows it.
-    const headers = new Headers(res.headers)
-    headers.set('access-control-allow-origin', '*')
-    return new Response(res.body, { status: res.status, headers })
+    let size: number
+    try {
+      const st = statSync(file)
+      if (!st.isFile()) throw new Error('not a file')
+      size = st.size
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+    const headers = new Headers({
+      'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'accept-ranges': 'bytes',
+      // The page plays it through Web Audio, which hears only silence from another origin's
+      // media unless that origin allows it.
+      'access-control-allow-origin': '*'
+    })
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '')
+    if (!range || (!range[1] && !range[2])) {
+      headers.set('content-length', String(size))
+      return new Response(stream(file), { status: 200, headers })
+    }
+    let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    let end = range[1] && range[2] ? Number(range[2]) : size - 1
+    end = Math.min(end, size - 1)
+    if (start > end || start >= size) {
+      headers.set('content-range', `bytes */${size}`)
+      return new Response(null, { status: 416, headers })
+    }
+    start = Math.max(0, start)
+    headers.set('content-range', `bytes ${start}-${end}/${size}`)
+    headers.set('content-length', String(end - start + 1))
+    return new Response(stream(file, start, end), { status: 206, headers })
   }
 }

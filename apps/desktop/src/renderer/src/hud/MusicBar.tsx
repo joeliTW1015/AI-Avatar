@@ -1,6 +1,9 @@
+import { useCallback, useRef, useState } from 'react'
 import type { MusicAction } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { errText } from './tabs'
+import { MusicPicker } from './MusicPicker'
+import { hasPlayer, seek, useMusicClock } from './musicClock'
 
 const ICONS: Record<string, string> = {
   play: 'M5 3.5v9l7.5-4.5z',
@@ -10,7 +13,9 @@ const ICONS: Record<string, string> = {
   replay: 'M8 3a5 5 0 1 1-4.6 3.1l1.4.6A3.5 3.5 0 1 0 8 4.5V6.5L4.8 3.8 8 1z',
   shuffle:
     'M2 4.5h2.6l5 7H12v-1.6l2.5 2.3L12 14.5v-1.5H8.8l-5-7H2zM12 2v1.5H8.8L7.4 5.5 6.5 4.3 8 2.5h4V1l2.5 2.3L12 5.6zM2 11.5h1.8l1.4-2 .9 1.2L4.6 13H2z',
-  order: 'M2 4h9v1.5H2zM2 7.3h9v1.5H2zM2 10.5h6V12H2zM12 8.5v5l3-2.5z'
+  order: 'M2 4h9v1.5H2zM2 7.3h9v1.5H2zM2 10.5h6V12H2zM12 8.5v5l3-2.5z',
+  library:
+    'M2 3h8v1.5H2zM2 6.3h8v1.5H2zM2 9.5h5V11H2zM13 2.5v7.2a2 2 0 1 1-1.5-1.9V2.5zM10.5 2.5H14V4h-3.5z'
 }
 
 function Icon({ name }: { name: string }): React.JSX.Element {
@@ -30,6 +35,92 @@ function toastError(err: unknown): void {
 
 const start = (): void => void window.api.musicPlay({}).catch((err) => toastError(err))
 
+const clock = (s: number): string => {
+  const m = Math.floor(s / 60)
+  return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+}
+
+/** Where the track is: click or drag to jump (the drag only moves the bar; letting go seeks). */
+function MusicProgress(): React.JSX.Element | null {
+  const { t, d } = useMusicClock()
+  const [drag, setDrag] = useState<number | null>(null)
+  // Pointer down and up can arrive before a re-render: the state alone would miss the drag.
+  const dragging = useRef(false)
+  const bar = useRef<HTMLDivElement>(null)
+  if (!hasPlayer()) return null
+  const at = (x: number): number => {
+    const r = bar.current!.getBoundingClientRect()
+    return Math.max(0, Math.min(1, (x - r.left) / r.width)) * d
+  }
+  const shown = drag ?? t
+  const pct = d ? (shown / d) * 100 : 0
+  return (
+    <div className="music-progress">
+      <div
+        ref={bar}
+        className="music-track"
+        role="slider"
+        tabIndex={0}
+        aria-label="Position"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(d)}
+        aria-valuenow={Math.round(shown)}
+        aria-valuetext={`${clock(shown)} of ${clock(d)}`}
+        data-dragging={drag !== null ? '1' : undefined}
+        onPointerDown={(e) => {
+          if (!d) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          dragging.current = true
+          setDrag(at(e.clientX))
+        }}
+        onPointerMove={(e) => dragging.current && setDrag(at(e.clientX))}
+        onPointerUp={(e) => {
+          if (!dragging.current) return
+          dragging.current = false
+          seek(at(e.clientX))
+          setDrag(null)
+        }}
+        onPointerCancel={() => {
+          dragging.current = false
+          setDrag(null)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault()
+            seek(t + (e.key === 'ArrowRight' ? 5 : -5))
+          }
+        }}
+      >
+        <span className="music-track-fill" style={{ width: `${pct}%` }} />
+        <span className="music-track-knob" style={{ left: `${pct}%` }} />
+      </div>
+      <span className="music-time">
+        {clock(shown)} / {d ? clock(d) : '–:––'}
+      </span>
+    </div>
+  )
+}
+
+/** The library button and its pop-up picker */
+function PickButton(): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  return (
+    <>
+      <button
+        className="music-btn music-pick-btn"
+        aria-pressed={open}
+        aria-label="Choose music"
+        title="Choose music"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name="library" />
+      </button>
+      {open && <MusicPicker onClose={close} />}
+    </>
+  )
+}
+
 /**
  * Now playing, with the transport buttons: on the stage (under the nav) and, compact, in the
  * pet's bar. Chloe drives the same player through her tools.
@@ -45,12 +136,13 @@ export function MusicBar({ compact = false }: { compact?: boolean }): React.JSX.
           <Icon name="play" />
           {!compact && <span className="label">Music</span>}
         </button>
+        {!compact && <PickButton />}
       </div>
     )
 
   const playing = !!music?.playing
   const shuffle = music?.mode === 'shuffle'
-  const where = `${track.category || music?.scope || 'Library'} · ${(music?.index ?? 0) + 1}/${music?.length ?? 1}`
+  const where = `${music?.scope || track.category || 'Library'} · ${(music?.index ?? 0) + 1}/${music?.length ?? 1}`
   return (
     <div
       className={`music-bar${compact ? ' music-compact' : ''}`}
@@ -104,7 +196,9 @@ export function MusicBar({ compact = false }: { compact?: boolean }): React.JSX.
             <Icon name={shuffle ? 'shuffle' : 'order'} />
           </button>
         )}
+        {!compact && <PickButton />}
       </span>
+      {!compact && <MusicProgress />}
     </div>
   )
 }
