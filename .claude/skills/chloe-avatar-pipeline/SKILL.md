@@ -102,11 +102,11 @@ Units are metres in Blender armature space: +X = character's left, **−Y = forw
 ## Viewer gotchas
 
 - Do **not** call `VRMUtils.combineSkeletons` (viewer.ts): on this 448-bone rig it corrupts skinning and the inner mouth explodes into spikes. If spikes reappear, render the plain GLB in three.js to tell pipeline bugs from runtime bugs.
-- PBR materials need the `RoomEnvironment` env map the viewer sets up; MToon models (Nova) ignore it.
+- PBR materials need the `RoomEnvironment` env map the viewer sets up; MToon models (e.g. VRoid samples) ignore it.
 - Framing uses the head bone (`viewer.frame()`); the user can orbit, and double-click resets.
 
 ## New character from another rip
 
-1. Put the XPS export in `characters/<name>/source/xna/`, add a `character.json` (copy chloe's; `model: "model.vrm"`, animations can point at `../default/animations/*.vrma`).
+1. Put the XPS export in `characters/<name>/source/xna/`, add a `character.json` (copy chloe's; `model: "model.vrm"`, animations can point at `../_shared/animations/*.vrma`).
 2. Check bone names first (quick parse of the `.mesh.ascii` header: bone count, then name/parent/position triples). Adjust the humanoid candidate lists in `glb_to_vrm.mjs` and bone names in `EXPRESSIONS` if the rig differs.
 3. Add the model path to `.gitignore` if the source is a game rip.

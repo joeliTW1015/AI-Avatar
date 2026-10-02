@@ -4,8 +4,7 @@ import { wantsSubtitle } from './narrator/summarizer'
 
 const LANG_NAMES: Record<Lang, string> = {
   en: 'English',
-  zh: 'Traditional Chinese (Taiwan)',
-  ja: 'Japanese'
+  zh: 'Traditional Chinese (Taiwan)'
 }
 
 /**

@@ -1,4 +1,4 @@
-# AI Avatar
+# CyberLife Assistant (AI Avatar)
 
 Claude Code 的圖形前端：左邊是 3D VRM 角色，右邊是工作紀錄。角色不念全文，只在關鍵時刻用自己的個性講一句摘要。介面走底特律變人風格的淺色 HUD。
 
@@ -114,7 +114,7 @@ services/avatar/convert-xps.sh chloe    # 需要 Blender（預設 ~/.local/opt/b
 
 ## 自訂角色
 
-複製 `characters/default`，修改：
+複製 `characters/chloe` 的 `character.json` 和 `persona.md` 到 `characters/<名字>/`，修改：
 
 - `character.json`：名字、模型、動作檔、語音設定、`lines`（覆寫預設的罐頭台詞，key 例如 `ack`、`permission`、`tool:Bash`）
 - `persona.md`：個性描述，會放進旁白模型的 system prompt
@@ -122,5 +122,4 @@ services/avatar/convert-xps.sh chloe    # 需要 Blender（預設 ~/.local/opt/b
 
 ## 素材授權
 
-- `characters/default/model.vrm`：VRoid AvatarSample_B（pixiv），授權允許修改與再散佈
-- `characters/default/animations/*.vrma` 與 `stage/` 內部分程式：[semperai/amica](https://github.com/semperai/amica)（MIT）
+- `characters/_shared/animations/*.vrma` 與 `stage/` 內部分程式：[semperai/amica](https://github.com/semperai/amica)（MIT）

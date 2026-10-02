@@ -2,6 +2,7 @@
   "name": "ai-avatar",
   "version": "1.0.0",
   "description": "Claude Code GUI with a 3D VRM companion",
+  "desktopName": "cyberlife-assistant.desktop",
   "main": "./out/main/index.js",
   "author": "ai-avatar",
   "scripts": {
@@ -17,7 +18,8 @@
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
-    "build:linux": "electron-vite build && electron-builder --linux"
+    "build:linux": "electron-vite build && electron-builder --linux",
+    "package": "npm run build && electron-builder --linux AppImage"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.284",

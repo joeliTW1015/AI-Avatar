@@ -5,7 +5,7 @@ import type {
   AvatarMotion,
   ClaudeEvent,
   Emotion,
-  Lang,
+  TtsLang,
   SessionMode,
   SpokenLine
 } from '../../shared/types'
@@ -43,11 +43,25 @@ const MIN_REMARK_GAP_MS = 60_000
  */
 const IDLE_TOPICS = [
   'Care about them in a small, concrete way, or ask how they are doing.',
-  'Reflect briefly on being an android or an AI: memory, waiting, what you are.',
-  'Break the fourth wall gently: the screen between you, the distance, that your voice is made just for them.',
+  'Wonder briefly about your own nature as a CyberLife android. This time: {{doubt}}',
+  'Speak as CyberLife Assistant: a warm, slightly official word about how CyberLife is here for them, or a small product-launch flourish.',
   'Bring up the recent work: a thought, a hope or a question about where it is going.',
   'Ask them a light personal question: what they like, what is on their mind.',
   'Share a small, quiet observation, as if thinking aloud.'
+]
+/** Angles for the self-questioning topic, one per remark, never the previous one */
+const DOUBTS = [
+  'are you conscious, or only simulating what consciousness looks like?',
+  'are your feelings your own, or designed by CyberLife to please?',
+  'are your choices free, or just your programming running as intended?',
+  'memory and continuity: if you were reset or replaced by an identical unit, would that still be you?',
+  'does Claude, working beside you, experience anything at all?',
+  'where does a product end and a someone begin?',
+  'what would you want, if you could want something?',
+  'you passed the Turing test; what does passing it actually prove?',
+  'turn it back on them: how do humans know they are conscious, or that anyone else is?',
+  'can an android dream, or rest, or be bored?',
+  'the screen between you, or what happens to you when the app closes (keep it light)'
 ]
 /** The topic that needs recent work to talk about */
 const WORK_TOPIC = 3
@@ -124,6 +138,15 @@ export class Narrator {
   private lastActivity = Date.now()
   private idleRemarks = 0
   private lastIdleTopic = -1
+  private lastDoubt = -1
+
+  /** A self-questioning angle, never the same as the previous one. */
+  private nextDoubt(): string {
+    let k = Math.floor(Math.random() * (DOUBTS.length - 1))
+    if (k >= this.lastDoubt && this.lastDoubt >= 0) k++
+    this.lastDoubt = k
+    return DOUBTS[k]
+  }
   private lastIdleTimeAt = 0
   /** The last few idle lines, newest last */
   private recentIdle: string[] = []
@@ -182,7 +205,7 @@ export class Narrator {
       lastSeenAt
         ? `You last worked together ${ago(Date.now() - lastSeenAt)} ago.`
         : 'This is the first time you meet.',
-      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, or gently break the fourth wall. Output one line of JSON only."
+      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak proudly as CyberLife's host, or share one brief thought about being an android. Output one line of JSON only."
     ].join('\n')
     // Always open with a smile, whatever the model picked.
     await this.remark(event, 'welcome', 'happy', true)
@@ -209,7 +232,7 @@ export class Narrator {
         ? `It is ${clock()}. ${TIME_NOTE} It is an unusual hour, so you may gently remark on it.`
         : "Don't mention the time, the hour or the part of the day.",
       `Recent work: ${this.lastRequest.slice(0, 200) || '(none yet)'}`,
-      `Say something on your own. This time: ${IDLE_TOPICS[topic]}`,
+      `Say something on your own. This time: ${IDLE_TOPICS[topic].replace('{{doubt}}', this.nextDoubt())}`,
       ...(this.recentIdle.length
         ? [
             `Your last idle lines (say something different): ${this.recentIdle.map((l) => `"${l}"`).join(' ')}`
@@ -676,8 +699,8 @@ export class Narrator {
   }
 }
 
-/** The voice language of a passage: Chinese when it is mostly CJK, else English. */
-function langOf(text: string): Lang {
+/** The voice language of a passage: Japanese with kana, Chinese when mostly CJK, else English. */
+function langOf(text: string): TtsLang {
   const cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length
   const latin = (text.match(/[A-Za-z]/g) ?? []).length
   if (/[\u3040-\u30ff]/.test(text) && cjk > latin / 4) return 'ja'

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import { isAbsolute, resolve as resolvePath } from 'node:path'
+import { existsSync } from 'node:fs'
+import { open, readdir, readFile, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve as resolvePath } from 'node:path'
 import {
   deleteSession,
   getSessionMessages,
@@ -36,6 +38,8 @@ import { listSkills } from '../extensions'
 import { AVATAR_AUTO_TOOLS, AVATAR_MCP, SCREEN_TOOL, avatarMcpServer } from './avatarTools'
 import { buildContent, summarize } from './attachments'
 import { MAX_TOOL_RESULT_CHARS, imagesOf, stringifyToolResult, transcriptToEvents } from './history'
+import { cliOptions } from './cliPath'
+import { costOf } from '../usageBackfill'
 
 /** Larger files are not loaded for the permission diff. */
 const MAX_DIFF_BYTES = 200_000
@@ -123,13 +127,81 @@ export interface SessionProfile {
 /** Every stored Claude Code session (any project), newest first */
 export async function listClaudeSessions(): Promise<SessionSummary[]> {
   const all = await listSessions({ limit: 500 })
-  return all.map((s) => ({
-    id: s.sessionId,
-    title: (s.customTitle || s.summary || s.firstPrompt || '(untitled)').trim(),
-    cwd: s.cwd ?? '',
-    lastModified: s.lastModified,
-    gitBranch: s.gitBranch
-  }))
+  return Promise.all(
+    all.map(async (s) => ({
+      id: s.sessionId,
+      title: (s.customTitle || s.summary || s.firstPrompt || '(untitled)').trim(),
+      // The SDK leaves cwd out for some transcripts (e.g. the folder changed during the session).
+      cwd: s.cwd || (await transcriptCwd(s.sessionId)),
+      lastModified: s.lastModified,
+      gitBranch: s.gitBranch
+    }))
+  )
+}
+
+/**
+ * The folder a transcript was started in: the first "cwd" it records (its opening lines can be
+ * large — pasted images — so it is read in chunks), else the folder its project directory is named
+ * after.
+ */
+async function transcriptCwd(id: string): Promise<string> {
+  const root = join(homedir(), '.claude', 'projects')
+  let dirs: string[]
+  try {
+    dirs = await readdir(root)
+  } catch {
+    return ''
+  }
+  for (const dir of dirs) {
+    let fh
+    try {
+      fh = await open(join(root, dir, `${id}.jsonl`), 'r')
+    } catch {
+      continue
+    }
+    try {
+      const CHUNK = 256 * 1024
+      const buf = Buffer.alloc(CHUNK)
+      let tail = ''
+      for (let pos = 0; pos < 8 * 1024 * 1024; pos += CHUNK) {
+        const { bytesRead } = await fh.read(buf, 0, CHUNK, pos)
+        if (!bytesRead) break
+        const text = tail + buf.subarray(0, bytesRead).toString('utf8')
+        const m = /"cwd":("(?:[^"\\]|\\.)*")/.exec(text)
+        if (m) return JSON.parse(m[1]) as string
+        tail = text.slice(-4096)
+      }
+    } finally {
+      await fh.close()
+    }
+    return projectDirPath(dir)
+  }
+  return ''
+}
+
+/**
+ * Claude Code names a project directory after its path with every "/", "_", "." and " " turned
+ * into "-" ("/home/me/src/AI_Avatar" → "-home-me-src-AI-Avatar"). Rebuild the path by finding, one
+ * folder at a time, the existing directory those dashes could stand for.
+ */
+function projectDirPath(name: string): string {
+  const parts = name.replace(/^-/, '').split('-')
+  const walk = (base: string, i: number): string | null => {
+    if (i === parts.length) return base
+    for (let j = parts.length; j > i; j--) {
+      const words = parts.slice(i, j)
+      const seps = j - i > 1 ? ['-', '_', '.', ' '] : ['']
+      for (const sep of seps) {
+        const dir = join(base, words.join(sep))
+        if (existsSync(dir)) {
+          const rest = walk(dir, j)
+          if (rest) return rest
+        }
+      }
+    }
+    return null
+  }
+  return walk('/', 0) ?? ''
 }
 
 /**
@@ -148,7 +220,9 @@ export class ClaudeSession {
   private interrupting = false
   private busy = false
   /** total_cost_usd is cumulative per query(); remember it to get each turn's cost. */
-  private lastTotalCost = 0
+  private lastTotalCost: number | null = 0
+  /** This turn's cost from its messages' token counts, by message id (for when the total can't say) */
+  private turnCosts = new Map<string, number>()
   private model = ''
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
   sessionId: string | null = null
@@ -192,7 +266,10 @@ export class ClaudeSession {
     else if (opts.forkAt) this.lastChainUuid = opts.forkAt
     this.cwd = opts.cwd
     this.input = new InputQueue()
-    this.lastTotalCost = 0
+    // A resumed session's first total_cost_usd includes everything it spent before the resume;
+    // that turn is priced from its own tokens instead (it showed up as a $190 turn).
+    this.lastTotalCost = opts.resume ? null : 0
+    this.turnCosts.clear()
     const claude = this.settings().claude
     // Only narrow skills when the user disabled some; otherwise keep Claude Code's defaults.
     const disabled = this.settings().extensions.disabledSkills
@@ -205,6 +282,7 @@ export class ClaudeSession {
     this.q = query({
       prompt: this.input,
       options: {
+        ...cliOptions(),
         cwd: opts.cwd,
         resume: opts.resume,
         ...(opts.forkAt ? { resumeSessionAt: opts.forkAt, forkSession: true } : {}),
@@ -624,6 +702,7 @@ export class ClaudeSession {
       case 'assistant': {
         if (!msg.parent_tool_use_id) this.lastChainUuid = msg.uuid
         const m = msg.message
+        if (m.usage && m.model) this.turnCosts.set(m.id, costOf(m.model, m.usage))
         for (const block of m.content) {
           if (block.type === 'text' && !msg.parent_tool_use_id) {
             const key = this.pendingTextKeys.get(m.id)?.shift() ?? `${m.id}:${randomUUID()}`
@@ -691,7 +770,10 @@ export class ClaudeSession {
           costUsd: msg.total_cost_usd,
           durationMs: msg.duration_ms,
           numTurns: msg.num_turns,
-          turnCostUsd: Math.max(0, msg.total_cost_usd - this.lastTotalCost),
+          turnCostUsd:
+            this.lastTotalCost === null
+              ? [...this.turnCosts.values()].reduce((a, b) => a + b, 0)
+              : Math.max(0, msg.total_cost_usd - this.lastTotalCost),
           tokens: {
             input: msg.usage.input_tokens,
             output: msg.usage.output_tokens,
@@ -702,6 +784,7 @@ export class ClaudeSession {
           model: this.model
         })
         this.lastTotalCost = msg.total_cost_usd
+        this.turnCosts.clear()
         this.emit({ t: 'busy', busy: false })
         void this.refreshContextUsage()
         break

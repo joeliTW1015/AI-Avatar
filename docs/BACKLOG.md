@@ -22,6 +22,14 @@
     - 鏡頭的縮放範圍要放寬，才看得到整個場景。
   - Gaussian splatting（真實場景的 3D 掃描）寫實度最高但很吃 GPU，素材也少，等前兩步做完再評估。
 
+## 角色
+
+- **新角色 Connor（RK800）（M–L，需要使用者提供素材）**：
+  - 素材：遊戲的 XPS 模型轉成 VRM（沿用 `chloe-avatar-pipeline`）、聲音擷取與微調（沿用 `voice-pipeline`）。
+  - 角色設定：CyberLife 的協商型偵探仿生人，口吻冷靜、精準、任務導向，和 Chloe 的熱情接待形成對比。
+  - 要另做 `persona.md`、預設罐頭台詞、表情強度調整（他的臉部骨頭與 Chloe 不同）。
+  - 切換角色時的場景預設、LED 呈現、桌寵構圖也要對應他的身形。
+
 ## 動作
 
 - **動捕動作（M，需要使用者下載素材）**：Mixamo（需要 Adobe 帳號）或 Bandai Namco Research Motion Dataset，轉成 VRMA，取代通用的待機動畫。
@@ -37,7 +45,11 @@
 
 ## Claude Code 工作流
 
-- **用量歷史回填（S）**：從 `~/.claude/projects/*.jsonl` 的 transcript 回填舊的用量紀錄（目前只記錄功能上線之後的）。
+- **其他 AI 來源或 token（M）**：
+  - Claude Code 本體改用 API key、Amazon Bedrock 或 Google Vertex（Agent SDK 支援，靠環境變數），在設定頁選擇帳號來源。
+  - 旁白、Chat 輕量對話、翻譯、摘要這些小模型呼叫可以改走 OpenAI 相容 API 或本機 LLM（例如 Ollama），節省 Claude 用量。
+  - 金鑰用 Electron `safeStorage` 加密存放，不寫進 settings.json 明文。
+
 - **記憶頁跟著選取的角色切換（S）**：設定頁的記憶區塊目前固定顯示「正在使用的角色」。
 
 ## 工程

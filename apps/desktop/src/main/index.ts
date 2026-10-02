@@ -23,6 +23,7 @@ import { TimerService } from './timers'
 import { MusicService } from './music'
 import { provideAvatarTools } from './claude/avatarTools'
 import { isSceneId, type SceneId } from '../shared/scenes'
+import { APP_NAME } from '../shared/app'
 import { Pages, type Page } from './claude/pages'
 import { SessionRegistry, ownedFolder } from './sessions/registry'
 import { copyOut, inside, listFiles } from './sessions/files'
@@ -122,6 +123,8 @@ protocol.registerSchemesAsPrivileged([
   }
 ])
 
+const APP_ID = 'com.cyberlife.assistant'
+
 const here = fileURLToPath(new URL('.', import.meta.url))
 const preloadPath = join(here, '../preload/index.mjs')
 let mainWindow: BrowserWindow | null = null
@@ -191,7 +194,7 @@ function showMain(): void {
 function updateTray(): void {
   tray?.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Show AI Avatar', click: showMain },
+      { label: `Show ${APP_NAME}`, click: showMain },
       {
         label: 'Pet mode',
         type: 'checkbox',
@@ -275,7 +278,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#eef1f4',
     autoHideMenuBar: true,
-    title: 'AI Avatar',
+    title: APP_NAME,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: preloadPath,
@@ -300,8 +303,17 @@ function createWindow(): void {
 app.commandLine.appendSwitch('disable-accelerated-video-decode')
 app.commandLine.appendSwitch('disable-accelerated-video-encode')
 
+// The packaged app is called CyberLife Assistant, which would move its data to a new folder:
+// keep settings, sessions and memory where they have always been (tests pass --user-data-dir).
+if (!app.commandLine.hasSwitch('user-data-dir'))
+  app.setPath('userData', join(app.getPath('appData'), 'ai-avatar'))
+
+// One instance per data folder: opening it again (launcher, AppImage, dev) shows the running one.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+app.on('second-instance', () => (pet?.open ? pet.show() : showMain()))
+
 app.whenReady().then(() => {
-  electronApp.setAppUserModelId('dev.ai-avatar')
+  electronApp.setAppUserModelId(APP_ID)
   // The UI is light only: keep Chromium's own controls (text fields, dropdowns, scrollbars) off
   // a dark desktop theme, which would give them light text on the app's white fields.
   nativeTheme.themeSource = 'light'
@@ -932,7 +944,7 @@ app.whenReady().then(() => {
     send('app:close-tab')
   })
   tray = new Tray(icon)
-  tray.setToolTip('AI Avatar')
+  tray.setToolTip(APP_NAME)
   tray.on('click', showMain)
   updateTray()
   const servicesReady = services.init()
@@ -942,6 +954,16 @@ app.whenReady().then(() => {
       .then(() => new Promise((r) => setTimeout(r, 1500)))
       .then(async () => rt.narrator.welcome(await usage.lastTurnAt()))
   })
+  // Once: fill the usage history with the turns from before the app kept it (from transcripts).
+  mainWindow!.webContents.once('did-finish-load', () =>
+    setTimeout(
+      () =>
+        void usage
+          .backfill()
+          .then((n) => n && console.log(`[usage] backfilled ${n} turns from transcripts`)),
+      15_000
+    )
+  )
   // Reminders that came due while the app was closed ring once the window is up.
   mainWindow!.webContents.once('did-finish-load', () => timers.start())
   // Start the CLI right away so models and slash commands are known before the first prompt.

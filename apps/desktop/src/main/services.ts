@@ -1,8 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { app } from 'electron'
+import { join } from 'node:path'
 import type { AppSettings, ServiceName, ServiceState } from '../shared/types'
+import { repoRoot } from './character'
 
 const START_TIMEOUT_MS = 180_000
 const LOG_LINES = 200
@@ -14,14 +14,8 @@ const DEFS: Record<ServiceName, { script: string; endpoint: (s: AppSettings) => 
 
 /** The repo checkout the app runs from (services/ lives next to apps/). */
 function findRepoRoot(): string | null {
-  let dir = app.getAppPath()
-  for (let i = 0; i < 6; i++) {
-    if (existsSync(join(dir, DEFS.tts.script))) return dir
-    const up = dirname(dir)
-    if (up === dir) break
-    dir = up
-  }
-  return null
+  const dir = repoRoot()
+  return existsSync(join(dir, DEFS.tts.script)) ? dir : null
 }
 
 function localPort(endpoint: string): number | null {

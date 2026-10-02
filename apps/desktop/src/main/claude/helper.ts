@@ -1,5 +1,6 @@
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { meterResult, type HelperKind } from './helperUsage'
+import { cliOptions } from './cliPath'
 
 const TIMEOUT_MS = 20_000
 
@@ -22,6 +23,7 @@ export async function askOnce(
   const q = query({
     prompt,
     options: {
+      ...cliOptions(),
       model,
       systemPrompt: system,
       tools: [],
@@ -104,6 +106,7 @@ export class WarmHelper {
     const q = query({
       prompt: input,
       options: {
+        ...cliOptions(),
         model,
         systemPrompt: this.system(),
         tools: [],

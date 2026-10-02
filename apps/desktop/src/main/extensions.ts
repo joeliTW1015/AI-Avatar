@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { McpAddRequest, PluginInfo, SkillInfo } from '../shared/types'
+import { bundledClaude } from './claude/cliPath'
 
 const CLAUDE_DIR = join(homedir(), '.claude')
 
@@ -12,11 +12,7 @@ function claudeBin(): string {
   if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN
   const local = join(homedir(), '.local', 'bin', 'claude')
   if (existsSync(local)) return local
-  const require = createRequire(import.meta.url)
-  const pkg = require.resolve(
-    `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`
-  )
-  return join(dirname(pkg), 'claude')
+  return bundledClaude()
 }
 
 function run(cwd: string, args: string[]): Promise<string> {

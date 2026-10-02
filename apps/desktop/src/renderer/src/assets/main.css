@@ -1781,8 +1781,9 @@ body[data-resizing='1'] canvas {
 }
 .session-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
   border-left: 2px solid var(--hairline-soft);
   padding-left: 10px;
 }
@@ -1811,15 +1812,21 @@ body[data-resizing='1'] canvas {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--graphite);
 }
 .session-branch {
   color: var(--mist);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-actions {
   display: flex;
+  flex-shrink: 0;
   opacity: 0;
   transition: opacity 120ms;
 }
@@ -3269,8 +3276,11 @@ html.pet body {
   flex: 1;
 }
 .session-delete-note {
-  grid-column: 1 / -1;
+  /* Its own line under the row, so it never squeezes the name or the buttons */
+  flex: 1 0 100%;
+  padding: 0 0 8px;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--alert);
 }
 

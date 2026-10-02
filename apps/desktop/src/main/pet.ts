@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { PET_TITLE } from '../shared/app'
 
 interface PetDeps {
   preload: string
@@ -51,7 +52,7 @@ export class PetWindow {
       maximizable: false,
       fullscreenable: false,
       // A distinct title so a compositor window rule can target the pet.
-      title: 'AI Avatar Pet',
+      title: PET_TITLE,
       ...(this.deps.icon ? { icon: this.deps.icon } : {}),
       webPreferences: { preload: this.deps.preload, sandbox: false }
     })

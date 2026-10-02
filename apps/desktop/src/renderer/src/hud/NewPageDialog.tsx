@@ -121,16 +121,20 @@ function NewPagePanel(): React.JSX.Element {
       useStore.getState().showTab(page)
     })
 
-  const adopt = (s: SessionSummary): Promise<void> =>
-    run(async () => {
+  const adopt = async (s: SessionSummary): Promise<void> => {
+    // A transcript whose folder can't be found: ask which project it belongs to.
+    const cwd = s.cwd || (await window.api.pickDirectory())
+    if (!cwd) return
+    await run(async () => {
       const page = await window.api.createSession({
         name: adopting?.name.trim() || s.title.slice(0, 40),
         mode: 'work',
-        cwd: s.cwd,
+        cwd,
         claudeSessionId: s.id
       })
       useStore.getState().showTab(page)
     })
+  }
 
   const loadImportable = (): void => {
     if (importable === null) void window.api.listImportable().then(setImportable)
@@ -248,7 +252,9 @@ function NewPagePanel(): React.JSX.Element {
                       >
                         <span className="tab-mode">W</span>
                         <span className="pick-name">{s.title}</span>
-                        <span className="pick-where">{fileName(s.cwd)}</span>
+                        <span className="pick-where">
+                          {s.cwd ? fileName(s.cwd) : 'folder unknown'}
+                        </span>
                         <span className="pick-when">{ago(s.lastModified)}</span>
                       </button>
                     </li>

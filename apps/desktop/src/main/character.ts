@@ -62,16 +62,24 @@ const DEFAULT_CONFIG: CharacterConfig = {
   lines: {}
 }
 
+/**
+ * The repo checkout holding characters, services and assets: apps/desktop's grandparent in dev;
+ * the packaged app (an AppImage) points back at the checkout it was built from, or $AVATAR_HOME.
+ */
+export function repoRoot(): string {
+  if (process.env.AVATAR_HOME) return resolve(process.env.AVATAR_HOME)
+  return app.isPackaged ? __REPO_ROOT__ : resolve(app.getAppPath(), '../..')
+}
+
 export function charactersRoot(): string {
   if (process.env.AVATAR_CHARACTERS_DIR) return resolve(process.env.AVATAR_CHARACTERS_DIR)
-  // apps/desktop -> repo root
-  return resolve(app.getAppPath(), '../../characters')
+  return join(repoRoot(), 'characters')
 }
 
 /** Stage backgrounds (fetched by services/scenes/fetch-scenes.sh) */
 export function scenesRoot(): string {
   if (process.env.AVATAR_SCENES_DIR) return resolve(process.env.AVATAR_SCENES_DIR)
-  return resolve(app.getAppPath(), '../../assets/scenes')
+  return join(repoRoot(), 'assets', 'scenes')
 }
 
 function characterDir(id: string): string {
@@ -166,7 +174,7 @@ export function useVoiceCandidate(id: string, file: string): void {
   })
 }
 
-/** avatar:// URLs for the renderer; assets may live in a sibling character (e.g. ../default). */
+/** avatar:// URLs for the renderer; assets may live in a sibling folder (e.g. ../_shared). */
 export function characterInfo(ch: Character): CharacterInfo {
   const root = charactersRoot()
   const toUrl = (p: string): string =>

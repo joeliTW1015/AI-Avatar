@@ -1,5 +1,5 @@
 import { isAbsolute, join } from 'node:path'
-import type { AppSettings, Lang } from '../../shared/types'
+import type { AppSettings, TtsLang } from '../../shared/types'
 import type { Character } from '../character'
 
 /** Base models, relative to the GPT-SoVITS checkout (the server's working directory). */
@@ -13,7 +13,7 @@ const BASE_SOVITS = 'GPT_SoVITS/pretrained_models/v2Pro/s2Gv2ProPlus.pth'
  */
 function splitMethod(
   text: string,
-  lang: Lang,
+  lang: TtsLang,
   streaming: boolean
 ): 'cut0' | 'cut3' | 'cut4' | 'cut5' {
   const size = lang === 'en' ? text.split(/\s+/).filter(Boolean).length : [...text].length
@@ -75,7 +75,7 @@ export class GptSovitsTts {
     }
   }
 
-  async synthesize(text: string, cacheable = false, lang?: Lang): Promise<ArrayBuffer | null> {
+  async synthesize(text: string, cacheable = false, lang?: TtsLang): Promise<ArrayBuffer | null> {
     if (!this.enabled || !text.trim()) return null
     const cached = lang ? undefined : this.cache.get(text)
     if (cached) return cached.slice(0)
@@ -103,7 +103,7 @@ export class GptSovitsTts {
     stale: () => boolean,
     cacheable = false,
     /** Speak in this language instead of the voice setting */
-    lang?: Lang
+    lang?: TtsLang
   ): Promise<boolean> {
     if (!this.enabled || !text.trim() || !(await this.loadWeights())) return false
     this.live++
@@ -167,7 +167,7 @@ export class GptSovitsTts {
     raw: string,
     streamingMode: number,
     timeoutMs: number,
-    langOverride?: Lang
+    langOverride?: TtsLang
   ): Promise<Response> {
     const v = this.ch.config.voice
     const s = this.settings().voice
@@ -222,7 +222,7 @@ export class GptSovitsTts {
   private async request(
     text: string,
     cacheable: boolean,
-    lang?: Lang
+    lang?: TtsLang
   ): Promise<ArrayBuffer | null> {
     if (!this.enabled || !(await this.loadWeights())) return null
     const gen = this.generation
@@ -269,7 +269,7 @@ function toWav(pcm: Buffer, sampleRate: number): ArrayBuffer {
  * GPT-SoVITS's text front end drops dashes and ellipses, so "here—did you" runs together with no
  * pause. Turn them into the commas and full stops it does pause on (the subtitle keeps the original).
  */
-export function speakable(text: string, lang: Lang): string {
+export function speakable(text: string, lang: TtsLang): string {
   if (lang !== 'en')
     return text
       .replace(/[—–]+/g, '，')

@@ -2,6 +2,7 @@ import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-age
 import { meterResult } from '../claude/helperUsage'
 import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/types'
 import type { Character } from '../character'
+import { cliOptions } from '../claude/cliPath'
 
 /** One sentence the avatar says, with its own emotion. */
 export interface Segment {
@@ -36,8 +37,7 @@ const TIMEOUT_MS = 12_000
 
 const LANG_NAMES: Record<Lang, string> = {
   en: 'English',
-  zh: 'Traditional Chinese (Taiwan usage, never Simplified)',
-  ja: 'Japanese'
+  zh: 'Traditional Chinese (Taiwan usage, never Simplified)'
 }
 
 const unit = (lang: Lang, n: number): string => (lang === 'en' ? `${n} words` : `${n} characters`)
@@ -128,6 +128,7 @@ export class Summarizer {
     const q = query({
       prompt: input,
       options: {
+        ...cliOptions(),
         model: this.settings().narrator.model,
         systemPrompt: buildSystemPrompt(this.ch, this.settings(), this.memory()),
         tools: [],

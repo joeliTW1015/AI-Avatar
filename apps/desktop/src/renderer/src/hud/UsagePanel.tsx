@@ -165,7 +165,10 @@ function UsageDrawer(): React.JSX.Element {
             )}
           </section>
           <p className="field-hint">
-            Costs are the API-equivalent amounts Claude Code reports, recorded since this version.
+            Costs are the API-equivalent amounts Claude Code reports
+            {data?.backfilledUntil
+              ? `. Before ${new Date(data.backfilledUntil).toLocaleDateString()}, turns are rebuilt from Claude Code's transcripts and their cost is estimated from the token counts at list prices (the app's own narrator and memory calls aren't included there).`
+              : ', recorded since this version.'}
           </p>
         </div>
       </aside>

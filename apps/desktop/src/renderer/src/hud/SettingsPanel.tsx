@@ -30,8 +30,7 @@ const TABS: { id: Tab; label: string; hint: string }[] = [
 
 const LANGS: { value: Lang; label: string }[] = [
   { value: 'en', label: '英文' },
-  { value: 'zh', label: '中文' },
-  { value: 'ja', label: '日文' }
+  { value: 'zh', label: '中文' }
 ]
 
 const MODELS = [
@@ -805,8 +804,8 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
       </div>
       <p className="field-hint">
         縮成只有角色、字幕和輸入框的透明小視窗，拖曳角色可以移動；系統匣圖示也能切換。Wayland 不允許
-        app 自己置頂或記住位置：在 COSMIC 請對桌寵視窗按 Super + 右鍵勾選「Always on top」，或在
-        設定 → 視窗規則 用標題「AI Avatar Pet」加一條置頂規則。
+        app 自己置頂：在 COSMIC 對桌寵上方那條橫列按右鍵，勾選「Sticky
+        window」（每次開桌寵都要重設）。
       </p>
 
       <h2 className="settings-h2">Services</h2>
@@ -842,8 +841,7 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
             options={[
               { value: 'auto', label: '自動' },
               { value: 'zh', label: '中文' },
-              { value: 'en', label: '英文' },
-              { value: 'ja', label: '日文' }
+              { value: 'en', label: '英文' }
             ]}
             onChange={(language) => set('dictation', { language })}
           />

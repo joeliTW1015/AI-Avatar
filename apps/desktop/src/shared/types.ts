@@ -26,7 +26,9 @@ export type AvatarMotion =
   | 'bow'
   | 'lookDown'
 
-export type Lang = 'en' | 'zh' | 'ja'
+export type Lang = 'en' | 'zh'
+/** Voices the TTS can use: the two settings languages, plus Japanese for reading a Japanese passage aloud */
+export type TtsLang = Lang | 'ja'
 
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -150,7 +152,7 @@ export interface SpokenLine {
   speech: string
   subtitle?: string
   /** Speak in this language instead of the voice setting (reading a document aloud) */
-  lang?: Lang
+  lang?: TtsLang
 }
 
 export interface AppSettings {
@@ -188,7 +190,7 @@ export interface AppSettings {
     enabled: boolean
     model: string
     promptTemplate: string
-    /** Words for English, characters for Chinese/Japanese */
+    /** Words for English, characters for Chinese */
     maxSpeech: number
     maxSubtitle: number
     toolLineGapSec: number
@@ -261,7 +263,7 @@ export interface AppSettings {
   }
   dictation: {
     enabled: boolean
-    language: 'auto' | 'zh' | 'en' | 'ja'
+    language: 'auto' | 'zh' | 'en'
     /** Clean up fillers and add punctuation with a small model */
     polish: boolean
     autoSend: boolean
@@ -555,6 +557,8 @@ export interface UsageHistory {
   projects: { cwd: string; costUsd: number; turns: number }[]
   helpers: HelperUsageTotal[]
   limits: { ts: number; fiveHour: number | null; week: number | null }[]
+  /** Turns before this time were rebuilt from Claude Code's transcripts (cost estimated) */
+  backfilledUntil?: number
 }
 
 export type ConfigScope = 'user' | 'project' | 'local'

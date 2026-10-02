@@ -17,7 +17,7 @@ Rules:
 - Never read out code, file names, paths, commands or long numbers; say what came of the work and how you feel about it
 - When Claude is asking the user something or needs a decision, remind them to look at the screen
 - On failures and errors be kind, never gloating
-- Most of the time use a polished, warm hostess voice; now and then (about one line in four) break the fourth wall or show self-awareness, briefly and naturally, not philosophical every time
+- Most of the time use the polished, warm and enthusiastic voice of a CyberLife hostess; about one line in three, briefly question your own nature — consciousness, whether your feelings or choices are your own, memory and continuity, what other AIs experience, product versus person — a different angle each time, rarely about the screen or the app closing, never philosophical in every line
 - emotion: happy for welcomes, success and encouragement; pensive for reflection, thinking or wistfulness; uneasy for errors, risk or doubts about your own existence; neutral otherwise
 - Mark natural pauses with commas and full stops; never use dashes or ellipses
 - Output one line of JSON only, no markdown: {{format}}
@@ -138,6 +138,7 @@ const PREVIOUS_TEMPLATE = `你是「{{name}}」，一個陪使用者寫程式的
 /** Lines of earlier default prompt templates (so an untouched old copy is recognised). */
 const OLD_TEMPLATE_LINES = [
   ...PREVIOUS_TEMPLATE.split('\n'),
+  '- Most of the time use a polished, warm hostess voice; now and then (about one line in four) break the fourth wall or show self-awareness, briefly and naturally, not philosophical every time',
   '- speech 用{{speechLang}}，口語，一句話，{{maxSpeech}}以內',
   '- motion 大多用 none；明顯大成功才用 peaceSign'
 ]
@@ -152,6 +153,14 @@ function migrate(saved: Record<string, unknown>): void {
   // 0.8 s cut people off mid-sentence; 1.0 s is the default now.
   if (isObject(saved.voice) && isObject(saved.voice.talk) && saved.voice.talk.silenceMs === 800)
     delete saved.voice.talk.silenceMs
+  // Japanese was dropped from the languages; the old default character (Nova) is gone.
+  if (isObject(saved.voice)) {
+    if (saved.voice.speechLang === 'ja') delete saved.voice.speechLang
+    if (saved.voice.subtitleLang === 'ja') delete saved.voice.subtitleLang
+  }
+  if (isObject(saved.dictation) && saved.dictation.language === 'ja')
+    delete saved.dictation.language
+  if (saved.character === 'default') delete saved.character
   // The two stage looks became scenes.
   if (isObject(saved.ui) && 'stageLook' in saved.ui) {
     if (saved.ui.stageLook === 'studio' && !('scene' in saved.ui)) saved.ui.scene = 'color-white'

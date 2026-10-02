@@ -1,5 +1,5 @@
-appId: dev.ai-avatar
-productName: AI Avatar
+appId: com.cyberlife.assistant
+productName: CyberLife Assistant
 directories:
   buildResources: build
 files:
@@ -8,9 +8,16 @@ files:
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,tsconfig.*.tsbuildinfo}'
+  - '!build/**'
+  # Claude Code's musl build is never used on this glibc system (and is ~200 MB).
+  - '!node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl/**'
 asarUnpack:
   - resources/**
+  # Executables can't run from inside app.asar (claude/cliPath.ts points the SDK here).
+  - node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/**
+  # Served as files by the pdfjs: protocol (cmaps, fonts, wasm).
+  - node_modules/pdfjs-dist/**
 win:
   executableName: desktop
 nsis:
@@ -31,13 +38,17 @@ dmg:
 linux:
   target:
     - AppImage
-    - snap
-    - deb
-  maintainer: electronjs.org
-  category: Utility
+  executableName: cyberlife-assistant
+  icon: build/icons
+  maintainer: ai-avatar
+  category: Development
+  synopsis: Claude Code with a CyberLife android host
+  syncDesktopName: true
+  desktop:
+    entry:
+      StartupWMClass: cyberlife-assistant
 appImage:
-  artifactName: ${name}-${version}.${ext}
+  artifactName: CyberLife_Assistant-${version}.${ext}
 npmRebuild: false
-publish:
-  provider: generic
-  url: https://example.com/auto-updates
+# Use the Electron already in node_modules instead of downloading it again.
+electronDist: node_modules/electron/dist

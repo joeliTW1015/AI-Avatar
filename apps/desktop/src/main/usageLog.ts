@@ -1,4 +1,4 @@
-import { appendFile, readFile } from 'node:fs/promises'
+import { appendFile, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type {
@@ -9,9 +9,14 @@ import type {
   UsageHistory
 } from '../shared/types'
 import type { HelperUsage } from './claude/helperUsage'
+import { backfillTurns, repairedCost } from './usageBackfill'
 
 type TurnRecord = {
   k: 'turn'
+  /** Estimated from a transcript (backfill), not reported by the SDK */
+  bf?: 1
+  /** Cost re-estimated from tokens: the recorded one included a resumed session's earlier spend */
+  fx?: 1
   ts: number
   cwd: string
   sessionId: string | null
@@ -24,7 +29,9 @@ type TurnRecord = {
 }
 type LimitRecord = { k: 'limits'; ts: number; fiveHour: number | null; week: number | null }
 type HelperRecord = { k: 'helper'; ts: number } & HelperUsage
-type AnyRecord = TurnRecord | LimitRecord | HelperRecord
+/** Turns before `until` were rebuilt from Claude Code's transcripts (once) */
+type BackfillRecord = { k: 'backfill'; ts: number; until: number; turns: number }
+type AnyRecord = TurnRecord | LimitRecord | HelperRecord | BackfillRecord
 
 /** Sample plan utilization at most this often. */
 const LIMIT_SAMPLE_MS = 60 * 60 * 1000
@@ -84,6 +91,56 @@ export class UsageLog {
     })
   }
 
+  /**
+   * Once: add the turns from before this log existed, rebuilt from Claude Code's transcripts, and
+   * rewrite the file in time order. Returns how many were added (0 when already done).
+   */
+  backfill(): Promise<number> {
+    const job = this.writing.then(async () => {
+      let text = ''
+      try {
+        text = await readFile(this.file, 'utf8')
+      } catch {
+        // no history yet
+      }
+      const records: AnyRecord[] = []
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue
+        try {
+          records.push(JSON.parse(line))
+        } catch {
+          // a torn line
+        }
+      }
+      if (records.some((r) => r.k === 'backfill')) return 0
+      const firstTurn = Math.min(...records.filter((r) => r.k === 'turn').map((r) => r.ts))
+      const until = Number.isFinite(firstTurn) ? firstTurn : Date.now()
+      const old = await backfillTurns(until)
+      // Also repair turns recorded with a resumed session's whole earlier cost.
+      let repaired = 0
+      for (const r of records) {
+        if (r.k !== 'turn') continue
+        const fixed = repairedCost(r.model, r.costUsd, r.input, r.output, r.cache)
+        if (fixed === null) continue
+        r.costUsd = fixed
+        r.fx = 1
+        repaired++
+      }
+      if (repaired) console.log(`[usage] repaired ${repaired} turns with a resumed session's total`)
+      const all: AnyRecord[] = [...records, ...old].sort((a, b) => a.ts - b.ts)
+      all.push({ k: 'backfill', ts: Date.now(), until, turns: old.length })
+      const tmp = `${this.file}.tmp`
+      await writeFile(tmp, all.map((r) => JSON.stringify(r)).join('\n') + '\n')
+      await rename(tmp, this.file)
+      return old.length
+    })
+    this.writing = job.then(
+      () => undefined,
+      (err) => console.error('[usage] backfill failed:', err)
+    )
+    return job
+  }
+
   /** When the user last finished a turn with Claude (null when there is no history). */
   async lastTurnAt(): Promise<number | null> {
     await this.writing
@@ -131,6 +188,7 @@ export class UsageLog {
     const projects = new Map<string, { cwd: string; costUsd: number; turns: number }>()
     const limits: UsageHistory['limits'] = []
     const helpers = new Map<string, HelperUsageTotal>()
+    let backfilledUntil: number | undefined
 
     for (const line of text.split('\n')) {
       if (!line.trim()) continue
@@ -140,7 +198,7 @@ export class UsageLog {
       } catch {
         continue
       }
-      if (rec.ts < since) continue
+      if (rec.ts < since && rec.k !== 'backfill') continue
       if (rec.k === 'limits') {
         limits.push({ ts: rec.ts, fiveHour: rec.fiveHour, week: rec.week })
         continue
@@ -167,6 +225,11 @@ export class UsageLog {
         helpers.set(rec.kind, h)
         continue
       }
+      if (rec.k === 'backfill') {
+        backfilledUntil = rec.until
+        continue
+      }
+      if (rec.k !== 'turn') continue
       const day = byDay.get(dayKey(rec.ts))
       if (day) {
         day.costUsd += rec.costUsd
@@ -184,7 +247,8 @@ export class UsageLog {
       days: [...byDay.values()],
       projects: [...projects.values()].sort((a, b) => b.costUsd - a.costUsd),
       helpers: [...helpers.values()].sort((a, b) => b.costUsd - a.costUsd),
-      limits
+      limits,
+      ...(backfilledUntil ? { backfilledUntil } : {})
     }
   }
 }

@@ -2,10 +2,10 @@
   "name": "Chloe",
   "model": "model.vrm",
   "animations": {
-    "idle": "../default/animations/idle_loop.vrma",
-    "greeting": "../default/animations/greeting.vrma",
-    "peaceSign": "../default/animations/peaceSign.vrma",
-    "modelPose": "../default/animations/modelPose.vrma"
+    "idle": "../_shared/animations/idle_loop.vrma",
+    "greeting": "../_shared/animations/greeting.vrma",
+    "peaceSign": "../_shared/animations/peaceSign.vrma",
+    "modelPose": "../_shared/animations/modelPose.vrma"
   },
   "voice": {
     "engine": "gpt-sovits",

@@ -1,6 +1,6 @@
-# AI Avatar
+# CyberLife Assistant (AI Avatar)
 
-Electron GUI for Claude Code (via `@anthropic-ai/claude-agent-sdk`) with a 3D VRM companion (default: Chloe
+**CyberLife Assistant** — Electron GUI for Claude Code (via `@anthropic-ai/claude-agent-sdk`) with a 3D VRM companion (default: Chloe
 from *Detroit: Become Human*) who narrates short in-character summaries: English speech (local GPT-SoVITS)
 + Traditional Chinese subtitles. Light DBH-style HUD. Personal project; reply to the user in Traditional
 Chinese, concise bullets.
@@ -15,6 +15,7 @@ services/stt/          faster-whisper dictation server
 services/avatar/       XPS → GLB (Blender) → VRM conversion
 services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored)
 services/music/        fetch-placeholder.sh: placeholder music → ~/AI_Avatar/Music/<Category>/
+services/desktop/      install.sh: build the AppImage, install launcher + icons (re-run after code changes)
 docs/BACKLOG.md        ideas discussed but not built yet — check it before proposing new work
 .claude/skills/        project skills — use them (below) instead of re-deriving workflows
 ```
@@ -24,6 +25,7 @@ docs/BACKLOG.md        ideas discussed but not built yet — check it before pro
 ```bash
 npm run dev                          # app (dev server)
 npm run voice                        # TTS :9880 + STT :9881 by hand (the app also starts them itself)
+services/desktop/install.sh          # package as AppImage → ~/Applications + app launcher
 cd apps/desktop && npm run typecheck && npm run lint && npx electron-vite build
 services/avatar/convert-xps.sh chloe # rebuild Chloe's VRM (Blender at ~/.local/opt/blender)
 ```
