@@ -10,6 +10,7 @@ import { ShutdownOverlay } from './hud/BootScreen'
 import { DbhNotices } from './hud/DbhNotices'
 import { DbhFx } from './hud/DbhFx'
 import { PetNotices } from './hud/PetNotices'
+import { PetWritten } from './hud/PetWritten'
 import { TimerPanel } from './hud/TimerPanel'
 import { MODE_NAME } from './hud/sessionText'
 import { left, useNow } from './hud/timeText'
@@ -112,6 +113,7 @@ function PetApp(): React.JSX.Element {
       <Subtitle name={name} />
       <TalkIndicator />
       <PetNotices />
+      <PetWritten />
       <DbhNotices />
       <DbhFx />
       <ShutdownOverlay />

@@ -1,17 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
-import 'katex/dist/katex.min.css'
 import { formatDuration } from '../../../shared/format'
-import { parseChatReply } from '../../../shared/chatReply'
+import { parseChatReply, splitChatReply } from '../../../shared/chatReply'
 import { activePage, useStore, type LogItem } from '../store/store'
 import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
 import { toolLabel, toolSummary } from './toolSummary'
 import { errText } from './tabs'
-import { LINKS, keepFileLinks } from './mdLinks'
+import { Markdown } from './Markdown'
 
 type ToolItem = Extract<LogItem, { kind: 'tool' }>
 
@@ -118,14 +113,7 @@ const TextBlock = memo(function TextBlock({
 }) {
   return (
     <div className={`entry entry-text${streaming ? ' caret' : ''}`}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
-        urlTransform={keepFileLinks}
-        components={LINKS}
-      >
-        {text}
-      </ReactMarkdown>
+      <Markdown text={text} />
     </div>
   )
 })
@@ -142,6 +130,7 @@ const ChatReply = memo(function ChatReply({
   if (/^\s*\[(t(o(o(ls?)?)?)?)?\]?\s*$/.test(text) && text.includes('['))
     return <div className="entry entry-result">Getting tools ready…</div>
   const segments = parseChatReply(text)
+  const { written } = splitChatReply(text)
   return (
     <div className={`entry entry-chloe${streaming ? ' caret' : ''}`}>
       <div className="label">Chloe</div>
@@ -151,6 +140,12 @@ const ChatReply = memo(function ChatReply({
           {sg.subtitle && <div className="entry-chloe-sub">{sg.subtitle}</div>}
         </div>
       ))}
+      {/* Commands, code, tables and math: shown as written, never spoken or translated */}
+      {written && (
+        <div className="entry-text entry-chloe-written">
+          <Markdown text={written} />
+        </div>
+      )}
     </div>
   )
 })

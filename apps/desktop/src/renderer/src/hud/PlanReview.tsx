@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { PermissionMode } from '../../../shared/types'
 import { useStore, type PermissionReq } from '../store/store'
-import { LINKS, keepFileLinks } from './mdLinks'
+import { Markdown } from './Markdown'
 
 /**
  * Review screen for a finished plan (ExitPlanMode): the plan as markdown, then approve into a
@@ -71,13 +69,7 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
           )}
         </header>
         <div className="plan-body entry-text">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            urlTransform={keepFileLinks}
-            components={LINKS}
-          >
-            {plan || '(the plan is empty)'}
-          </ReactMarkdown>
+          <Markdown text={plan || '(the plan is empty)'} />
         </div>
         <footer className="plan-foot">
           <textarea

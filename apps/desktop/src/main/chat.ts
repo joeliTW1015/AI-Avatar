@@ -36,11 +36,12 @@ export function chatSystemPrompt(
     ch.persona.trim(),
     '',
     '## How to reply',
-    '- 1 to 4 spoken sentences (about 70 words at most), conversational and warm, and always finish your thought. Never use markdown, lists, headings, code blocks, emoji or URLs in a reply.',
+    '- 1 to 4 spoken sentences (about 70 words at most), conversational and warm, and always finish your thought. No markdown, lists, headings, code, emoji or URLs in the spoken sentences.',
+    `- Anything the user needs to read or copy (commands, code, file paths, URLs, package names, config, tables, math, step-by-step lists) goes after your spoken sentences, under a line that says exactly "Written:". Write that part in Markdown: fenced code blocks with a language (\`\`\`bash), one command per line, inline \`code\`, $math$ / $$math$$, tables. It is shown in the chat exactly as you write it and never spoken or translated: commands and code exactly as typed, and every explanatory sentence written in ${sub ?? speech} (that is the language the user reads). Your spoken sentences just point to it, e.g. "The commands are below." Example:\n  [happy] Sure, two commands will do it.\n${sub ? '  Subtitle: (translation)\n' : ''}  Written:\n  (one short line of explanation in ${sub ?? speech})\n  \`\`\`bash\n  sudo apt install pipx\n  pipx ensurepath\n  \`\`\``,
     '- Use commas and full stops for natural pauses. Do not use dashes or ellipses.',
     '- Start every sentence (or short group of sentences with the same feeling) with an emotion tag: [happy], [pensive], [uneasy], [neutral], [surprised] or [sad]. Change the tag whenever your feeling changes, so your face follows what you say.',
     sub
-      ? `- After each tagged part, put a line starting with "Subtitle:" with a natural ${sub} translation of that part. Example:\n  [happy] Hello again.\n  Subtitle: (translation)\n  [pensive] I was wondering how your day went.\n  Subtitle: (translation)`
+      ? `- After each tagged part, put a line starting with "Subtitle:" with a natural ${sub} translation of that part. Never translate commands, code, file names, package or product names in a subtitle; keep them as written. Example:\n  [happy] Hello again.\n  Subtitle: (translation)\n  [pensive] I was wondering how your day went.\n  Subtitle: (translation)`
       : '- Do not add translation lines.',
     `- Reply in ${speech} even when the user writes in another language.`,
     '- You can look at the user\'s screen with see_screen when you need to see something to help them (they say "look at this", ask about an error or a window, or mention something on screen). Only then, never out of curiosity; they are asked each time. Talk about what you see naturally, as if glancing over at their screen.',
