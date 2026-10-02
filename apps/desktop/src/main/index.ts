@@ -458,9 +458,12 @@ app.whenReady().then(() => {
       rt.warmup()
     }
   })
+  // Hands the daily question to the (new) narrator; set where the questionnaire lives, below.
+  let attachQuestions = (): void => {}
   const reloadCharacter = (): void => {
     rt.dispose()
     rt = new Runtime(settings().character, settings)
+    attachQuestions()
     rt.narrator.petOpen = !!pet?.open
     send('app:character-changed')
   }
@@ -1217,19 +1220,27 @@ app.whenReady().then(() => {
     }
   }
 
-  const askToday = async (): Promise<void> => {
-    if (!rt.bond.questionDue()) return
+  /** Today's question while one is due (and none is open); marks it asked. */
+  const takeQuestion = (): Question | null => {
+    if (!rt.bond.questionDue() || pendingQuestion) return null
     const answered = new Set(rt.bond.get().answers.map((a) => a.id))
     const lastKind = QUESTIONS.find((q) => q.id === rt.bond.get().answers.at(-1)?.id)?.kind
     const q = nextQuestion(answered, lastKind)
-    if (!q) return
+    if (!q) return null
     rt.bond.questionAsked()
-    pendingQuestion = q
-    send('avatar:event', { t: 'question', question: q })
-    await rt.narrator.askQuestion(q)
+    return q
   }
+  attachQuestions = (): void =>
+    rt.narrator.setQuestionSource({
+      take: takeQuestion,
+      show: (q) => {
+        pendingQuestion = q
+        send('avatar:event', { t: 'question', question: q })
+      }
+    })
+  attachQuestions()
 
-  /** The first moments after launch: briefing (first open of the day) or welcome, then a question. */
+  /** The first moments after launch: briefing (first open of the day) or welcome. The daily question comes later, in an idle moment. */
   const greet = async (): Promise<void> => {
     rt.bond.opened()
     if (
@@ -1242,7 +1253,6 @@ app.whenReady().then(() => {
       send('avatar:event', { t: 'briefing', briefing: b })
       await rt.narrator.briefing(b)
     } else await rt.narrator.welcome(await usage.lastTurnAt())
-    await askToday()
   }
 
   ipcMain.handle('question:answer', async (_e, id: string, answer: string | null) => {

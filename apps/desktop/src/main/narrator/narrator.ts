@@ -34,6 +34,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** Rough speaking rate for lines without audio (words per second). */
 const WORDS_PER_SEC = 2.6
 const IDLE_CHECK_MS = 30_000
+/** Chance that an idle moment is used for the daily question, while one is due */
+const QUESTION_CHANCE = 0.5
 /** Tool remarks only once a turn has run this long, and only with this chance */
 const TOOL_LINE_AFTER_MS = 10_000
 const TOOL_LINE_CHANCE = 0.5
@@ -249,6 +251,28 @@ export class Narrator {
     await this.remark(event, 'welcome', 'happy', true, 'work', 2)
   }
 
+  /**
+   * Today's questionnaire: `take` hands out the question when one is due (and marks it asked),
+   * `show` puts its card on screen. She asks it during an idle moment, never on opening.
+   */
+  setQuestionSource(src: { take: () => Question | null; show: (q: Question) => void }): void {
+    this.questions = src
+  }
+  private questions?: { take: () => Question | null; show: (q: Question) => void }
+
+  /** An idle moment she uses for the daily question: a light lead-in, then the question. */
+  private async askDuringIdle(q: Question): Promise<void> {
+    const event = [
+      '[Idle] The user has given no instruction for a while; the screen rests on you.',
+      'You are about to ask them a personal question, but do not ask it yet and do not say what it is.',
+      'Say one short, natural sentence that leads into it (e.g. you are curious about them, or something crossed your mind). Output one line of JSON only.'
+    ].join('\n')
+    const lead = await this.remark(event, 'idle', 'pensive', false, 'work', 1)
+    if (lead) this.recentIdle = [...this.recentIdle, lead].slice(-IDLE_RECENT)
+    this.questions?.show(q)
+    await this.askQuestion(q)
+  }
+
   /** Read today's questionnaire question out (the card shows it too). */
   async askQuestion(q: Question): Promise<void> {
     this.touch()
@@ -340,6 +364,11 @@ export class Narrator {
     const wait = n.idleMinutes * 60_000 * 2 ** this.idleRemarks
     if (now - this.lastActivity < wait || now - this.lastSpokeAt < MIN_REMARK_GAP_MS) return
     this.idleRemarks++
+    // Some idle moments carry today's question instead of a remark.
+    if (this.questions && Math.random() < QUESTION_CHANCE) {
+      const q = this.questions.take()
+      if (q) return this.askDuringIdle(q)
+    }
     const withTime =
       unusualHour(new Date().getHours()) && now - this.lastIdleTimeAt > IDLE_TIME_GAP_MS
     if (withTime) this.lastIdleTimeAt = now
