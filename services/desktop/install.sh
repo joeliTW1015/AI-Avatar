@@ -20,7 +20,9 @@ image="$(ls -t dist/CyberLife_Assistant-*.AppImage | head -1)"
 
 mkdir -p "$HOME/Applications"
 dest="$HOME/Applications/CyberLife_Assistant.AppImage"
-cp "$image" "$dest"
+# Copy, then rename over the old one: works while the installed app is running ("Text file busy").
+cp "$image" "$dest.new"
+mv -f "$dest.new" "$dest"
 chmod +x "$dest"
 
 for png in "$app"/build/icons/*.png; do
