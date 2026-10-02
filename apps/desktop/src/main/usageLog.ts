@@ -141,6 +141,39 @@ export class UsageLog {
     return job
   }
 
+  /** Turns and cost (turns + the app's own calls) between two times, with the projects worked on. */
+  async totals(
+    since: number,
+    until = Infinity
+  ): Promise<{ turns: number; costUsd: number; projects: string[] }> {
+    await this.writing
+    let text = ''
+    try {
+      text = await readFile(this.file, 'utf8')
+    } catch {
+      // no history yet
+    }
+    let turns = 0
+    let costUsd = 0
+    const projects = new Set<string>()
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      let rec: AnyRecord
+      try {
+        rec = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (rec.ts < since || rec.ts >= until) continue
+      if (rec.k === 'turn') {
+        turns++
+        costUsd += rec.costUsd
+        if (rec.cwd) projects.add(rec.cwd)
+      } else if (rec.k === 'helper') costUsd += rec.costUsd
+    }
+    return { turns, costUsd, projects: [...projects] }
+  }
+
   /** When the user last finished a turn with Claude (null when there is no history). */
   async lastTurnAt(): Promise<number | null> {
     await this.writing

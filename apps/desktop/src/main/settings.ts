@@ -66,7 +66,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
     notifications: { permission: true, done: true },
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },
-    alarm: { volume: 0.85 }
+    alarm: { volume: 0.85 },
+    dbh: { boot: true, chapterCards: true, notices: true }
+  },
+  budget: {
+    dailyUsd: 0,
+    weeklyUsd: 0,
+    fiveHourPct: 80,
+    weekPct: 80,
+    expensiveTurnUsd: 2
   },
   music: {
     folder: join(homedir(), 'AI_Avatar', 'Music'),

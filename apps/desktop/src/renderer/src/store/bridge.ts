@@ -16,7 +16,19 @@ export function useBridge(): void {
       window.api.onServices(s.setServices),
       window.api.onTabsChanged(s.setTabs),
       window.api.onTimers(s.setTimers),
-      window.api.onMusic(s.setMusic)
+      window.api.onMusic(s.setMusic),
+      window.api.onBond(s.setBond),
+      window.api.onBudget(({ over, what }) =>
+        s.pushToast({
+          label: over ? 'BUDGET EXCEEDED' : 'BUDGET WARNING',
+          detail: what,
+          tone: over ? 'alert' : 'warn',
+          action: {
+            label: 'Switch to Sonnet',
+            run: () => void window.api.setModel('sonnet')
+          }
+        })
+      )
     ]
     // Tabs restored at launch may have replayed their transcripts before this window listened.
     window.api.tabsList().then(async (t) => {
@@ -30,6 +42,7 @@ export function useBridge(): void {
     window.api.servicesStatus().then(s.setServices)
     window.api.timersList().then(s.setTimers)
     window.api.musicState().then(s.setMusic)
+    window.api.bondGet().then(s.setBond)
     window.api.getDefaultCwd().then(s.setCwd)
     // The CLI starts with the app, so capabilities may have arrived before we subscribed.
     window.api.getCapabilities().then((c) => c && s.applyClaude({ t: 'capabilities', ...c }))

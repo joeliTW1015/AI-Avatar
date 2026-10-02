@@ -13,9 +13,12 @@ import { useStore } from '../store/store'
 import { play, previewAlarm } from './sfx'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
+import { BondSection } from './BondSection'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import { errText } from './tabs'
 import { SCENES, type SceneId } from '../../../shared/scenes'
 import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
+import { Decode } from './Decode'
 
 type Tab = 'character' | 'voice' | 'sound' | 'scene' | 'narrator' | 'claude'
 
@@ -196,9 +199,14 @@ function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Elemen
     <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="設定">
       <div className="settings">
         <header className="settings-head">
-          <div>
-            <div className="label settings-eyebrow">System configuration</div>
-            <h1 className="settings-title">設定</h1>
+          <div className="settings-brand">
+            <CyberLifeLogo className="settings-logo" />
+            <div>
+              <div className="label settings-eyebrow">
+                <Decode text="System configuration" />
+              </div>
+              <h1 className="settings-title">設定</h1>
+            </div>
           </div>
           <button className="settings-close" onClick={close} aria-label="關閉設定">
             <span className="label">Close · Esc</span>
@@ -316,6 +324,7 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
         enabled={settings.memory.enabled}
         onToggle={(enabled) => set('memory', { enabled })}
       />
+      <BondSection />
 
       <h2 className="settings-h2">Voice reference</h2>
       <div className="settings-grid">
@@ -783,6 +792,23 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"
       />
 
+      <h2 className="settings-h2">CyberLife</h2>
+      <Toggle
+        checked={settings.ui.dbh.boot}
+        onChange={(boot) => set('ui', { dbh: { ...settings.ui.dbh, boot } })}
+        label="開機與關機畫面（開 app 時的 CyberLife 開機序列、關閉時她的告別）"
+      />
+      <Toggle
+        checked={settings.ui.dbh.chapterCards}
+        onChange={(chapterCards) => set('ui', { dbh: { ...settings.ui.dbh, chapterCards } })}
+        label="章節卡（新的 Work session 第一則訊息時顯示章節標題）"
+      />
+      <Toggle
+        checked={settings.ui.dbh.notices}
+        onChange={(notices) => set('ui', { dbh: { ...settings.ui.dbh, notices } })}
+        label="關係與軟體不穩定度的 ▲▼ 提示"
+      />
+
       <h2 className="settings-h2">Pet mode</h2>
       <div className="settings-grid">
         <Field label="桌寵大小" hint="固定大小的視窗，平鋪視窗管理員才會讓它浮動">
@@ -1152,6 +1178,64 @@ function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
           套用到目前頁面
         </button>
         {restarted && <span className="field-hint">已用新設定重新啟動目前頁面（對話保留）</span>}
+      </div>
+      <h2 className="settings-h2">Budget</h2>
+      <p className="field-hint">
+        費用是 Claude Code 回報的 API 等價金額（訂閱方案實際扣的是用量）。接近 80% 時 Chloe
+        會提醒並建議換便宜的模型，超過時跳紅色提示；每個門檻每期只提醒一次。0 代表不限。
+      </p>
+      <div className="settings-grid">
+        <Field label="每日上限（USD）">
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={settings.budget.dailyUsd}
+            onChange={(e) => set('budget', { dailyUsd: Math.max(0, +e.target.value || 0) })}
+          />
+        </Field>
+        <Field label="每週上限（USD）">
+          <input
+            type="number"
+            min={0}
+            step={5}
+            value={settings.budget.weeklyUsd}
+            onChange={(e) => set('budget', { weeklyUsd: Math.max(0, +e.target.value || 0) })}
+          />
+        </Field>
+        <Field label="5 小時用量提醒（%）">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={settings.budget.fiveHourPct}
+            onChange={(e) =>
+              set('budget', { fiveHourPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
+            }
+          />
+        </Field>
+        <Field label="每週用量提醒（%）">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={settings.budget.weekPct}
+            onChange={(e) =>
+              set('budget', { weekPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
+            }
+          />
+        </Field>
+        <Field label="昂貴回合（USD）" hint="單一回合超過這個金額時，對話紀錄的結果列標成橘色">
+          <input
+            type="number"
+            min={0}
+            step={0.5}
+            value={settings.budget.expensiveTurnUsd}
+            onChange={(e) => set('budget', { expensiveTurnUsd: Math.max(0, +e.target.value || 0) })}
+          />
+        </Field>
       </div>
     </div>
   )

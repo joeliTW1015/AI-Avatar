@@ -328,7 +328,25 @@ export class Viewer {
     this.lip.usePhonemes = mode === 'phonemes'
   }
 
+  private ledState: [string, LedMode] = ['#2f8fd8', 'idle']
+  private flickerTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** A brief amber flicker of the LED (high software instability), then back to its status. */
+  flickerLed(ms = 650): void {
+    if (this.flickerTimer) return
+    this.applyLed('#e0a01c', 'alert')
+    this.flickerTimer = setTimeout(() => {
+      this.flickerTimer = undefined
+      this.applyLed(...this.ledState)
+    }, ms)
+  }
+
   setLed(color: string, mode: LedMode): void {
+    this.ledState = [color, mode]
+    if (!this.flickerTimer) this.applyLed(color, mode)
+  }
+
+  private applyLed(color: string, mode: LedMode): void {
     this.led?.material.color.set(color)
     if (this.modelLed) {
       this.modelLed.emissive.set(color)

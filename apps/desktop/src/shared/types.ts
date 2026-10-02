@@ -238,6 +238,18 @@ export interface AppSettings {
     sfx: { enabled: boolean; volume: number }
     /** Reminder alarm (its own loudness, independent of the interface sounds) */
     alarm: { volume: number }
+    /** DBH touches: boot / shutdown sequence, chapter cards, ▲▼ notices */
+    dbh: { boot: boolean; chapterCards: boolean; notices: boolean }
+  }
+  /** Spending alerts (0 = no limit) */
+  budget: {
+    dailyUsd: number
+    weeklyUsd: number
+    /** Plan usage (5-hour / weekly window) that triggers a warning, in % */
+    fiveHourPct: number
+    weekPct: number
+    /** A turn costing more than this is highlighted in the log */
+    expensiveTurnUsd: number
   }
   music: {
     /** Library root: one sub-folder per category */
@@ -419,8 +431,42 @@ export interface AppSession {
   /** Model and effort for this session (empty: the app defaults) */
   model?: string
   effort?: EffortLevel | ''
+  /** Work: the DBH-style chapter title given when its first message was sent */
+  chapter?: string
   createdAt: number
   lastUsedAt: number
+}
+
+/** Chloe's standing with the user and her own state of mind (DBH-style, shown in the HUD) */
+export interface BondState {
+  /** -100…100 */
+  relationship: number
+  /** Distant, Neutral, Friendly… */
+  status: string
+  /** 0…100, drifting back down over time */
+  instability: number
+  /** Recent relationship changes, newest last */
+  changes: { ts: number; delta: number; reason: string }[]
+  /** Questionnaire answers */
+  answers: { id: string; q: string; zh: string; a: string; ts: number }[]
+}
+
+/** A questionnaire question Chloe asks (once a day at most) */
+export interface Question {
+  id: string
+  /** English (she says it) and Traditional Chinese */
+  q: string
+  zh: string
+  kind: 'ethics' | 'rights' | 'life'
+}
+
+/** The morning briefing shown with her first greeting of the day */
+export interface Briefing {
+  date: string
+  yesterday: { turns: number; costUsd: number; projects: string[] }
+  projects: { name: string; cwd: string; changed: number; ahead: number; behind: number }[]
+  usage: { fiveHour: number | null; week: number | null }
+  timers: { label: string; at: number }[]
 }
 
 /** A reminder: rings at `at` with Chloe saying it's time for `label` */
@@ -605,6 +651,22 @@ export type AvatarEvent =
   | { t: 'alarm'; id: string; label: string }
   /** Reading a document aloud: chunk `index` of the passage on `page` is being spoken (-1: done) */
   | { t: 'reading'; page: string; index: number }
+  /** DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ */
+  | {
+      t: 'notice'
+      kind: 'relationship' | 'instability'
+      dir: 'up' | 'down'
+      label: string
+      delta?: number
+    }
+  /** Today's questionnaire question (null: closed) */
+  | { t: 'question'; question: Question | null }
+  /** The morning briefing card */
+  | { t: 'briefing'; briefing: Briefing }
+  /** A new chapter of work */
+  | { t: 'chapter'; title: string; place: string; at: number }
+  /** The app is closing: show the shutdown screen */
+  | { t: 'shutdown' }
 
 /** Timing of speech audio: phoneme onsets (IPA) and voiced pitch, in seconds from its start */
 export interface SpeechTrack {
@@ -883,6 +945,17 @@ export interface AppApi {
   onPetChanged(cb: (open: boolean) => void): () => void
 
   memoryGet(): Promise<MemoryState>
+  /** Relationship, instability, questionnaire answers */
+  bondGet(): Promise<BondState>
+  bondReset(what: 'relationship' | 'instability' | 'answers'): Promise<BondState>
+  bondForgetAnswer(id: string): Promise<BondState>
+  onBond(cb: (b: BondState) => void): () => void
+  /** Answer (or skip, with null) today's question */
+  answerQuestion(id: string, answer: string | null): Promise<void>
+  /** The boot screen is done (or skipped) */
+  bootDone(): Promise<void>
+  /** A spending / plan-usage threshold was crossed */
+  onBudget(cb: (b: { over: boolean; what: string }) => void): () => void
   memorySaveFacts(facts: string[]): Promise<MemoryState>
   memoryConsolidate(): Promise<MemoryState>
   memoryClear(what: 'recent' | 'all'): Promise<MemoryState>

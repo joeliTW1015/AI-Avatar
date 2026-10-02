@@ -20,6 +20,9 @@ import type {
   TabsState,
   Timer,
   MusicState,
+  BondState,
+  Briefing,
+  Question,
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
@@ -52,6 +55,8 @@ export type LogItem =
       ok: boolean
       interrupted: boolean
       costUsd: number
+      /** Context size right after the turn (arrives just after the result) */
+      contextUsed?: number
       durationMs: number
       subtype: string
     }
@@ -70,11 +75,22 @@ export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }> & 
   tab?: string
 }
 
+/** A DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ */
+export interface Notice {
+  id: number
+  kind: 'relationship' | 'instability'
+  dir: 'up' | 'down'
+  label: string
+  delta?: number
+}
+
 export interface Toast {
   id: number
   label: string
   detail?: string
   tone: 'info' | 'ok' | 'warn' | 'alert'
+  /** A button on the toast */
+  action?: { label: string; run: () => void }
 }
 
 export interface Speech {
@@ -142,6 +158,18 @@ interface State extends LogState {
   timersOpen: boolean
   /** What the music player is doing (main owns the queue) */
   music: MusicState | null
+  /** Chloe's relationship / instability / questionnaire answers */
+  bond: BondState | null
+  /** DBH ▲▼ notices on screen */
+  notices: Notice[]
+  /** Today's question, while it is open */
+  question: Question | null
+  /** The morning briefing card (until dismissed) */
+  briefing: Briefing | null
+  /** A chapter card being shown */
+  chapter: { title: string; place: string; at: number } | null
+  /** The app is closing */
+  shuttingDown: boolean
   /** A reminder rang in this window (its alarm sound plays here) */
   alarmHere: boolean
   /** Study pages: Chloe's corner portrait is shown */
@@ -193,6 +221,11 @@ interface State extends LogState {
   setTimers(list: Timer[]): void
   setTimersOpen(open: boolean): void
   setMusic(music: MusicState): void
+  setBond(bond: BondState): void
+  dropNotice(id: number): void
+  setBriefing(b: Briefing | null): void
+  setQuestion(q: Question | null): void
+  setChapter(c: State['chapter']): void
   setAlarmHere(on: boolean): void
   applyAvatar(ev: AvatarEvent): void
   setCwd(cwd: string): void
@@ -415,7 +448,13 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
           detail: `${Math.round(pct * 100)}% used`,
           tone: 'warn'
         })
-      return { ...log, context: { used: ev.used, max: ev.max } }
+      // The reading that follows a result belongs to that turn's line in the log.
+      const last = log.items[log.items.length - 1]
+      const items =
+        last?.kind === 'result' && last.contextUsed === undefined
+          ? [...log.items.slice(0, -1), { ...last, contextUsed: ev.used }]
+          : log.items
+      return { ...log, items, context: { used: ev.used, max: ev.max } }
     }
     case 'error':
       fx.flash()
@@ -439,6 +478,12 @@ export const useStore = create<State>((set, get) => ({
   timers: [],
   timersOpen: false,
   music: null,
+  bond: null,
+  notices: [],
+  question: null,
+  briefing: null,
+  chapter: null,
+  shuttingDown: false,
   alarmHere: false,
   mode: 'default',
   permissions: [],
@@ -476,6 +521,11 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({ timers, alarmHere: s.alarmHere && timers.some((t) => t.ringing) })),
   setTimersOpen: (timersOpen) => set({ timersOpen }),
   setMusic: (music) => set({ music }),
+  setBond: (bond) => set({ bond }),
+  dropNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
+  setBriefing: (briefing) => set({ briefing }),
+  setQuestion: (question) => set({ question }),
+  setChapter: (chapter) => set({ chapter }),
   setAlarmHere: (alarmHere) => set({ alarmHere }),
   setStudyPos: (studyPos) =>
     set((s) =>
@@ -504,7 +554,7 @@ export const useStore = create<State>((set, get) => ({
     if (replaying) return
     const id = ++toastSeq
     set((s) => ({ toasts: [...s.toasts.slice(-3), { ...t, id }] }))
-    setTimeout(() => get().dropToast(id), 4200)
+    setTimeout(() => get().dropToast(id), t.action ? 9000 : 4200)
   },
   dropToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   reset: () => set({ ...emptyLog(get().cwd), busy: get().busy, mode: get().mode }),
@@ -596,6 +646,32 @@ export const useStore = create<State>((set, get) => ({
         break
       case 'alarm':
         set({ alarmHere: true })
+        break
+      case 'notice': {
+        const id = ++toastSeq
+        set((s) => ({
+          notices: [
+            ...s.notices.slice(-2),
+            { id, kind: ev.kind, dir: ev.dir, label: ev.label, delta: ev.delta }
+          ]
+        }))
+        setTimeout(() => get().dropNotice(id), 4500)
+        break
+      }
+      case 'question':
+        set({ question: ev.question })
+        break
+      case 'briefing':
+        set({ briefing: ev.briefing })
+        break
+      case 'chapter':
+        set({ chapter: { title: ev.title, place: ev.place, at: ev.at } })
+        setTimeout(() => {
+          if (get().chapter?.at === ev.at) set({ chapter: null })
+        }, 5200)
+        break
+      case 'shutdown':
+        set({ shuttingDown: true })
         break
     }
   }

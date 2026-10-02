@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ServiceState } from '../../../shared/types'
 import { avatarStatus, useStore, type AvatarStatus } from '../store/store'
+import { RollingNumber } from './RollingNumber'
 
 const STATUS_TEXT: Record<AvatarStatus, string> = {
   idle: 'Standby',
@@ -40,6 +41,11 @@ export function Toasts(): React.JSX.Element {
           <div className="toast-body">
             <div className="label">{t.label}</div>
             {t.detail && <div className="toast-detail">{t.detail}</div>}
+            {t.action && (
+              <button className="btn btn-quiet toast-action" onClick={t.action.run}>
+                {t.action.label}
+              </button>
+            )}
           </div>
         </div>
       ))}
@@ -172,7 +178,18 @@ function Meter(props: {
     >
       <div className="meter-head">
         <span className="label">{props.label}</span>
-        <span className="meter-value">{props.pct === null ? '—' : props.detail}</span>
+        <span className="meter-value">
+          {props.pct === null ? (
+            '—'
+          ) : /^\d+%/.test(props.detail) ? (
+            <>
+              <RollingNumber value={pct * 100} format={(v) => `${Math.round(v)}%`} />
+              {props.detail.replace(/^\d+%/, '')}
+            </>
+          ) : (
+            props.detail
+          )}
+        </span>
       </div>
       <div
         className="meter-cells"

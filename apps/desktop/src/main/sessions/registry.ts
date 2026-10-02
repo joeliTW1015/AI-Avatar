@@ -82,6 +82,8 @@ export class SessionRegistry {
       cwd,
       ...(req.doc ? { doc: req.doc } : {}),
       claudeSessionId: req.claudeSessionId ?? null,
+      // A new piece of work gets a chapter title with its first message ('' = still to name).
+      ...(req.mode === 'work' && !req.claudeSessionId ? { chapter: '' } : {}),
       createdAt: now,
       lastUsedAt: now
     }

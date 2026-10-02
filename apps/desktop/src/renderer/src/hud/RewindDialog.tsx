@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RewindResult, RewindTarget } from '../../../shared/types'
 import { logOf, rewindTo, useStore, type LogItem } from '../store/store'
+import { Decode } from './Decode'
 
 type UserItem = Extract<LogItem, { kind: 'user' }>
 
@@ -78,7 +79,9 @@ function RewindPanel({ item }: { item: UserItem }): React.JSX.Element {
       <div className="rewind">
         <header className="settings-head">
           <div>
-            <div className="label settings-eyebrow">Rewind</div>
+            <div className="label settings-eyebrow">
+              <Decode text="Rewind" />
+            </div>
             <h1 className="settings-title">Go back to before this message</h1>
           </div>
         </header>

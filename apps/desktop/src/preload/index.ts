@@ -8,7 +8,8 @@ import type {
   ServiceState,
   TabsState,
   Timer,
-  MusicState
+  MusicState,
+  BondState
 } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
@@ -144,6 +145,13 @@ const api: AppApi = {
   petOpen: () => ipcRenderer.invoke('pet:open'),
   onPetChanged: (cb) => subscribe<boolean>('pet:changed', cb),
   memoryGet: () => ipcRenderer.invoke('memory:get'),
+  bondGet: () => ipcRenderer.invoke('bond:get'),
+  bondReset: (what) => ipcRenderer.invoke('bond:reset', what),
+  bondForgetAnswer: (id) => ipcRenderer.invoke('bond:forget-answer', id),
+  onBond: (cb) => subscribe<BondState>('bond:changed', cb),
+  answerQuestion: (id, answer) => ipcRenderer.invoke('question:answer', id, answer),
+  bootDone: () => ipcRenderer.invoke('app:boot-done'),
+  onBudget: (cb) => subscribe<{ over: boolean; what: string }>('app:budget', cb),
   memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
   memoryConsolidate: () => ipcRenderer.invoke('memory:consolidate'),
   memoryClear: (what) => ipcRenderer.invoke('memory:clear', what),

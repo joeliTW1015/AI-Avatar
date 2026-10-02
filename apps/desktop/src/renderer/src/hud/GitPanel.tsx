@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GitFile, GitStatus } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { Decode } from './Decode'
 
 const isStaged = (f: GitFile): boolean => !f.untracked && f.index !== '.'
 const letter = (f: GitFile): string =>
@@ -84,7 +85,9 @@ function GitDrawer(): React.JSX.Element {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="Git">
         <header className="drawer-head">
           <div>
-            <div className="label settings-eyebrow">Version control</div>
+            <div className="label settings-eyebrow">
+              <Decode text="Version control" />
+            </div>
             <h1 className="settings-title">Git</h1>
           </div>
           <button className="settings-close" onClick={close}>

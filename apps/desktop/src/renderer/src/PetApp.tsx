@@ -6,6 +6,8 @@ import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { Subtitle } from './hud/StageHud'
 import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
+import { ShutdownOverlay } from './hud/BootScreen'
+import { DbhNotices } from './hud/DbhNotices'
 import { PetNotices } from './hud/PetNotices'
 import { TimerPanel } from './hud/TimerPanel'
 import { MODE_NAME } from './hud/sessionText'
@@ -109,6 +111,8 @@ function PetApp(): React.JSX.Element {
       <Subtitle name={name} />
       <TalkIndicator />
       <PetNotices />
+      <DbhNotices />
+      <ShutdownOverlay />
       <TimerPanel compact />
       <AlarmCard />
       <form

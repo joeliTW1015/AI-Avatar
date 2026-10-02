@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { UsageHistory } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { Decode } from './Decode'
 
 const RANGES = [7, 14, 30] as const
 
@@ -71,7 +72,9 @@ function UsageDrawer(): React.JSX.Element {
       <aside className="drawer" role="dialog" aria-modal="true" aria-label="Usage">
         <header className="drawer-head">
           <div>
-            <div className="label settings-eyebrow">Usage history</div>
+            <div className="label settings-eyebrow">
+              <Decode text="Usage history" />
+            </div>
             <h1 className="settings-title">Usage</h1>
           </div>
           <div className="modes" role="group" aria-label="Range">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ConfigScope, HookEntry, MemoryFile } from '../../../shared/types'
+import { LINKS, keepFileLinks } from './mdLinks'
 
 const errText = (err: unknown): string =>
   String((err as Error)?.message ?? err).replace(
@@ -203,7 +204,13 @@ export function MemoryTab({ onDirty, onError }: TabProps): React.JSX.Element {
             ) : (
               <div className="mem-preview entry-text">
                 {text ? (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    urlTransform={keepFileLinks}
+                    components={LINKS}
+                  >
+                    {text}
+                  </ReactMarkdown>
                 ) : (
                   <span className="field-hint">（空白檔案）</span>
                 )}

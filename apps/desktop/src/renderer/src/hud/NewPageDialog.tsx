@@ -3,6 +3,7 @@ import type { AppSession, SessionMode, SessionSummary } from '../../../shared/ty
 import { activePage, openSession, useStore } from '../store/store'
 import { MODE_MARK, MODE_NAME, ago, fileName, whereOf } from './sessionText'
 import { errText } from './tabs'
+import { Decode } from './Decode'
 
 const MODES: { mode: SessionMode; hint: string }[] = [
   {
@@ -158,7 +159,9 @@ function NewPagePanel(): React.JSX.Element {
       <div className="new-page">
         <header className="settings-head">
           <div>
-            <div className="label settings-eyebrow">New page</div>
+            <div className="label settings-eyebrow">
+              <Decode text="New page" />
+            </div>
             <h1 className="settings-title">Open a session or create one</h1>
           </div>
           <button className="settings-close" onClick={close}>

@@ -11,6 +11,7 @@ import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
 import { toolLabel, toolSummary } from './toolSummary'
 import { errText } from './tabs'
+import { LINKS, keepFileLinks } from './mdLinks'
 
 type ToolItem = Extract<LogItem, { kind: 'tool' }>
 
@@ -117,7 +118,12 @@ const TextBlock = memo(function TextBlock({
 }) {
   return (
     <div className={`entry entry-text${streaming ? ' caret' : ''}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        urlTransform={keepFileLinks}
+        components={LINKS}
+      >
         {text}
       </ReactMarkdown>
     </div>
@@ -212,15 +218,29 @@ function Entry({
       )
     }
     case 'result':
-      return (
-        <div className="entry entry-result">
-          {item.interrupted ? 'INTERRUPTED' : item.ok ? 'COMPLETE' : `FAILED · ${item.subtype}`} ·{' '}
-          {formatDuration(item.durationMs)} · ${item.costUsd.toFixed(3)}
-        </div>
-      )
+      return <ResultLine item={item} />
     case 'error':
       return <div className="entry entry-error">{item.message}</div>
   }
+}
+
+const kTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
+
+/** End of a turn: outcome, time, cost and context size; an expensive turn is marked amber. */
+function ResultLine({ item }: { item: Extract<LogItem, { kind: 'result' }> }): React.JSX.Element {
+  const limit = useStore((s) => s.settings?.budget.expensiveTurnUsd ?? 0)
+  const pricey = limit > 0 && item.costUsd >= limit
+  return (
+    <div
+      className="entry entry-result"
+      data-pricey={pricey ? '1' : undefined}
+      title={pricey ? `More than $${limit} for one turn` : undefined}
+    >
+      {item.interrupted ? 'INTERRUPTED' : item.ok ? 'COMPLETE' : `FAILED · ${item.subtype}`} ·{' '}
+      {formatDuration(item.durationMs)} · ${item.costUsd.toFixed(3)}
+      {item.contextUsed !== undefined && ` · ctx ${kTokens(item.contextUsed)}`}
+    </div>
+  )
 }
 
 export function LogPanel(): React.JSX.Element {

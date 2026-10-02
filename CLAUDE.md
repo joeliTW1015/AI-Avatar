@@ -41,7 +41,7 @@ No test suite: verify behaviour by driving the built app (skill `avatar-app-veri
 
 ## Rules
 
-- Design: Detroit-Become-Human **light** UI (white/grey, 1px lines, one blue accent; amber = working, red = alert). No gamification (no XP/levels/achievements). Nav top-left, Objective top-right, permission modes in English (Ask / Accept Edits / Plan).
+- Design: Detroit-Become-Human **light** UI (white/grey, 1px lines, one blue accent; amber = working, red = alert). No XP/levels/achievements; DBH-style narrative feedback (relationship ▲▼, software instability, chapter cards) is fine. Nav top-left, Objective top-right, permission modes in English (Ask / Accept Edits / Plan).
 - Game-ripped assets and extracted voice data are personal use only and gitignored (`characters/*/source/`, `characters/*/voice/`, `characters/*/voice_ref.wav`, `characters/chloe/model.vrm`). Never commit or redistribute them.
 - Don't commit unless asked. Git features are tested in throwaway repos, never this one.
 - Tests change `~/.config/ai-avatar/{settings.json,usage.jsonl}` and start servers on 9880/9881 (the app stops its own on quit) — clean up afterwards.

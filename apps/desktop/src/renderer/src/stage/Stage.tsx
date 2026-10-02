@@ -102,6 +102,24 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
     viewerRef.current?.setLed(LED_COLORS[status], status)
   }, [status])
 
+  // High software instability: the LED flickers amber now and then (every 20–40 s).
+  const unstable = useStore((s) => !pet && (s.bond?.instability ?? 0) >= 60)
+  useEffect(() => {
+    if (!unstable) return
+    let t: ReturnType<typeof setTimeout>
+    const next = (): void => {
+      t = setTimeout(
+        () => {
+          viewerRef.current?.flickerLed()
+          next()
+        },
+        20_000 + Math.random() * 20_000
+      )
+    }
+    next()
+    return () => clearTimeout(t)
+  }, [unstable])
+
   // Work pulls her attention to the log; an approval request turns her back to the user.
   useEffect(() => {
     // The pet has no log beside her to look at.

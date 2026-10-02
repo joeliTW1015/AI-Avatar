@@ -308,6 +308,14 @@ function handleUtterance(text: string, target: string | undefined): void {
     st.setTalkNote('heard', `${text}  →  ${label}`)
     return
   }
+  // Her questionnaire is open: what was said is the answer.
+  if (st.question) {
+    const q = st.question
+    st.setQuestion(null)
+    st.setTalkNote('heard', `${text}  →  answer`)
+    void window.api.answerQuestion(q.id, text)
+    return
+  }
   // Quick music commands run here; she would take a few seconds to do the same with her tools.
   const music = musicIntent(text)
   if (music) {

@@ -34,6 +34,17 @@ const DEFAULT_LINES: Record<string, SpokenLine[]> = {
     line("Here's my plan. Tell me what you think.", '這是我的計畫，告訴我你的想法。')
   ],
   welcome: [line('Welcome back.', '歡迎回來。')],
+  // Closing the app (the shutdown sequence)
+  farewell: [
+    line('Shutting down. Thank you for choosing CyberLife.', '正在關機。感謝您選擇 CyberLife。'),
+    line("Goodbye for now. I'll be here when you come back.", '先說再見了，你回來時我會在這裡。'),
+    line('Session ended. Please take care of yourself.', '工作階段結束，請好好照顧自己。'),
+    line('Rest well. CyberLife will keep everything safe.', '好好休息，CyberLife 會保管好一切。')
+  ],
+  farewellNight: [
+    line("It's late. Please get some sleep. Goodnight.", '很晚了，請去睡一下吧。晚安。'),
+    line('Goodnight. I hope tomorrow is kind to you.', '晚安，希望明天對你溫柔一點。')
+  ],
   idle: [line("I'm still here, whenever you're ready.", '我還在這裡，隨時等你。')],
   interrupt: [line('Stopping now.', '已停止。'), line('Understood. Stopped.', '了解，已中斷。')],
   // Talk mode (hands-free conversation)

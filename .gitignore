@@ -14,3 +14,5 @@ characters/chloe/model.vrm
 characters/*/reference/
 # stage scene backgrounds (fetched by services/scenes/fetch-scenes.sh)
 assets/scenes/
+# CyberLife logo (game IP, personal use; services/brand/fetch-cyberlife-logo.sh)
+characters/_shared/brand/

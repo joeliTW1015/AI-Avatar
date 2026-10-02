@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { McpAddRequest, McpServerInfo, PluginInfo, SkillInfo } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { HooksTab, MemoryTab } from './ConfigTabs'
+import { Decode } from './Decode'
 
 type Tab = 'mcp' | 'skills' | 'plugins' | 'memory' | 'hooks'
 
@@ -67,7 +68,9 @@ function ExtensionsDialog(): React.JSX.Element {
       <div className="settings">
         <header className="settings-head">
           <div>
-            <div className="label settings-eyebrow">Capabilities &amp; config</div>
+            <div className="label settings-eyebrow">
+              <Decode text="Capabilities & config" />
+            </div>
             <h1 className="settings-title">Extensions</h1>
           </div>
           <button className="settings-close" onClick={close}>

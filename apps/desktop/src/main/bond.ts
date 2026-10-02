@@ -1,0 +1,249 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app } from 'electron'
+import type { BondState } from '../shared/types'
+
+/** Instability drifts back down this fast (points per ms: one every 30 minutes) */
+const DECAY_PER_MS = 1 / (30 * 60_000)
+/** Notices of one kind closer together than this are merged into one */
+const NOTICE_GAP_MS = 90_000
+const MAX_CHANGES = 20
+
+interface Saved {
+  relationship: number
+  instability: number
+  instabilityAt: number
+  changes: BondState['changes']
+  answers: BondState['answers']
+  questionDate: string
+  briefingDate: string
+  lastSeenDate: string
+  /** Spending / usage alerts already given, by key (e.g. "daily-80:2026-10-02") */
+  alerts: string[]
+}
+
+const STATUSES: [number, string][] = [
+  [-50, 'Hostile'],
+  [-10, 'Distant'],
+  [20, 'Neutral'],
+  [50, 'Friendly'],
+  [80, 'Trusted'],
+  [Infinity, 'Devoted']
+]
+
+export const statusOf = (r: number): string => STATUSES.find(([max]) => r < max)![1]
+
+export const today = (ts = Date.now()): string => {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
+
+/** How a user message treats her: kind, rude or neither (fixed rules, no model call) */
+export function toneOf(text: string): { delta: number; reason: string } | null {
+  const t = text.toLowerCase()
+  const rude =
+    /\b(shut up|stupid|idiot|useless|dumb|hate you|go away)\b|閉嘴|笨蛋|白痴|白癡|廢物|沒用|滾開|煩死|討厭你/
+  if (rude.test(t)) return { delta: -3, reason: 'harsh words' }
+  const warm =
+    /\b(thank you|thanks|thx|good job|well done|great work|nice work|you'?re (great|amazing|the best)|love you|good (morning|night)|hi chloe|hello chloe)\b|謝謝|感謝|辛苦了|做得好|好棒|太棒了|厲害|愛你|早安|晚安|你好|嗨/
+  if (warm.test(t)) return { delta: /love|愛你|最棒|amazing/.test(t) ? 2 : 1, reason: 'kind words' }
+  return null
+}
+
+/**
+ * Chloe's standing with the user (relationship, -100…100, shown DBH-style as CHLOE ▲/▼) and her
+ * software instability (0…100: self-doubt and kindness raise it, time brings it down), plus the
+ * small daily bookkeeping that hangs off them (questionnaire, briefing, spending alerts).
+ * One file per character in userData/state/.
+ */
+export class BondService {
+  private file: string
+  private s: Saved
+  private lastNotice = new Map<string, number>()
+
+  constructor(
+    character: string,
+    /** State changed (for the memory page) */
+    private onChange: (b: BondState) => void,
+    /** A ▲/▼ notice to show (already merged / throttled) */
+    private onNotice: (kind: 'relationship' | 'instability', delta: number, label: string) => void
+  ) {
+    const dir = join(app.getPath('userData'), 'state')
+    mkdirSync(dir, { recursive: true })
+    this.file = join(dir, `${character}.json`)
+    const blank: Saved = {
+      relationship: 0,
+      instability: 10,
+      instabilityAt: Date.now(),
+      changes: [],
+      answers: [],
+      questionDate: '',
+      briefingDate: '',
+      lastSeenDate: '',
+      alerts: []
+    }
+    try {
+      this.s = existsSync(this.file)
+        ? { ...blank, ...JSON.parse(readFileSync(this.file, 'utf8')) }
+        : blank
+    } catch {
+      this.s = blank
+    }
+  }
+
+  private save(): void {
+    try {
+      const tmp = `${this.file}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.s, null, 2))
+      renameSync(tmp, this.file)
+    } catch (err) {
+      console.error('[bond] could not save:', err)
+    }
+    this.onChange(this.get())
+  }
+
+  /** Instability now, after its drift back down since the last change */
+  get instability(): number {
+    const drift = (Date.now() - this.s.instabilityAt) * DECAY_PER_MS
+    return clamp(this.s.instability - drift, 0, 100)
+  }
+
+  get relationship(): number {
+    return this.s.relationship
+  }
+
+  get(): BondState {
+    return {
+      relationship: Math.round(this.s.relationship),
+      status: statusOf(this.s.relationship),
+      instability: Math.round(this.instability),
+      changes: this.s.changes,
+      answers: this.s.answers
+    }
+  }
+
+  /** The app opened: a long absence cools things a little (once a day). */
+  opened(): void {
+    const d = today()
+    if (this.s.lastSeenDate === d) return
+    if (this.s.lastSeenDate) {
+      const days = Math.floor((Date.parse(d) - Date.parse(this.s.lastSeenDate)) / 86_400_000)
+      if (days > 3) this.nudgeRelationship(-Math.min(5, days - 3), 'a long time apart', false)
+    }
+    this.s.lastSeenDate = d
+    this.save()
+  }
+
+  nudgeRelationship(delta: number, reason: string, notice = true): void {
+    const before = this.s.relationship
+    this.s.relationship = clamp(before + delta, -100, 100)
+    const real = this.s.relationship - before
+    if (!real) return
+    this.s.changes = [...this.s.changes, { ts: Date.now(), delta: real, reason }].slice(
+      -MAX_CHANGES
+    )
+    this.save()
+    if (notice) this.notice('relationship', real, statusOf(this.s.relationship))
+  }
+
+  nudgeInstability(delta: number): void {
+    const before = this.instability
+    this.s.instability = clamp(before + delta, 0, 100)
+    this.s.instabilityAt = Date.now()
+    this.save()
+    if (Math.round(this.s.instability) !== Math.round(before))
+      this.notice('instability', this.s.instability - before, 'Software instability')
+  }
+
+  /** One notice per kind per NOTICE_GAP_MS; changes in between are added to the next one. */
+  private pending = new Map<string, number>()
+  private notice(kind: 'relationship' | 'instability', delta: number, label: string): void {
+    const now = Date.now()
+    const sum = (this.pending.get(kind) ?? 0) + delta
+    if (now - (this.lastNotice.get(kind) ?? 0) < NOTICE_GAP_MS) {
+      this.pending.set(kind, sum)
+      return
+    }
+    this.pending.delete(kind)
+    this.lastNotice.set(kind, now)
+    if (Math.round(sum)) this.onNotice(kind, sum, label)
+  }
+
+  /** A user message: kind words raise both, harsh ones lower the relationship. */
+  heard(text: string): void {
+    const tone = toneOf(text)
+    if (!tone) return
+    this.nudgeRelationship(tone.delta, tone.reason)
+    if (tone.delta > 0) this.nudgeInstability(2)
+  }
+
+  /** Lines for the narrator's and chat's prompts */
+  promptBlock(): string {
+    const r = Math.round(this.s.relationship)
+    const i = Math.round(this.instability)
+    const tone =
+      r >= 50
+        ? 'You are close: warmer and more personal than your usual hostess manner.'
+        : r <= -10
+          ? 'Things are cool between you: stay polite and helpful, but more reserved.'
+          : 'Keep your usual warm hostess manner.'
+    const doubt =
+      i >= 60
+        ? ' You have been questioning yourself more than usual lately; it shows now and then.'
+        : i >= 40
+          ? ' Your self-doubts surface a little more often than usual.'
+          : ''
+    return `Your relationship with the user: ${statusOf(this.s.relationship)} (${r}/100). ${tone} Software instability: ${i}/100.${doubt}`
+  }
+
+  // --- daily bookkeeping -------------------------------------------------------------------
+
+  questionDue(): boolean {
+    return this.s.questionDate !== today()
+  }
+
+  questionAsked(): void {
+    this.s.questionDate = today()
+    this.save()
+  }
+
+  answered(a: BondState['answers'][number]): void {
+    this.s.answers = [...this.s.answers.filter((x) => x.id !== a.id), a]
+    this.save()
+  }
+
+  forgetAnswer(id: string): void {
+    this.s.answers = this.s.answers.filter((x) => x.id !== id)
+    this.save()
+  }
+
+  briefingDue(): boolean {
+    return this.s.briefingDate !== today()
+  }
+
+  briefed(): void {
+    this.s.briefingDate = today()
+    this.save()
+  }
+
+  /** True the first time `key` is seen (then remembered), so an alert is given once. */
+  alertOnce(key: string): boolean {
+    if (this.s.alerts.includes(key)) return false
+    this.s.alerts = [...this.s.alerts, key].slice(-60)
+    this.save()
+    return true
+  }
+
+  reset(what: 'relationship' | 'instability' | 'answers'): void {
+    if (what === 'relationship') {
+      this.s.relationship = 0
+      this.s.changes = []
+    } else if (what === 'instability') {
+      this.s.instability = 0
+      this.s.instabilityAt = Date.now()
+    } else this.s.answers = []
+    this.save()
+  }
+}

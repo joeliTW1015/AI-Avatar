@@ -12,7 +12,7 @@ import {
   nativeTheme,
   session as electronSession
 } from 'electron'
-import { basename, join, normalize, relative, isAbsolute } from 'node:path'
+import { basename, join, normalize, relative, resolve, isAbsolute } from 'node:path'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -21,6 +21,9 @@ import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
 import { TimerService } from './timers'
 import { MusicService } from './music'
+import { BondService, today } from './bond'
+import { askOnce } from './claude/helper'
+import { QUESTIONS, nextQuestion } from './questionnaire'
 import { provideAvatarTools } from './claude/avatarTools'
 import { isSceneId, type SceneId } from '../shared/scenes'
 import { APP_NAME } from '../shared/app'
@@ -49,6 +52,10 @@ import type {
   Timer,
   MusicAction,
   MusicMode,
+  BondState,
+  Briefing,
+  Question,
+  LimitWindow,
   MusicState,
   TabsState,
   ServiceName,
@@ -155,6 +162,9 @@ function send(
     | TabsState
     | Timer[]
     | MusicState
+    | BondState
+    | Briefing
+    | { over: boolean; what: string }
     | boolean,
   /** The page a Claude event came from */
   page?: string
@@ -233,9 +243,24 @@ class Runtime {
   readonly tts: GptSovitsTts
   readonly narrator: Narrator
   readonly memory: ChloeMemory
+  readonly bond: BondService
 
   constructor(id: string, settings: () => AppSettings) {
     this.character = loadCharacter(id)
+    this.bond = new BondService(
+      this.character.id,
+      (b) => send('bond:changed', b),
+      (kind, delta, label) => {
+        if (!settings().ui.dbh.notices) return
+        send('avatar:event', {
+          t: 'notice',
+          kind,
+          dir: delta > 0 ? 'up' : 'down',
+          label,
+          delta: Math.round(delta)
+        })
+      }
+    )
     this.memory = new ChloeMemory(this.character.id, settings, (state, contextChanged) => {
       send('memory:changed', state)
       // The narrator's system prompt embeds the long-term memory; rebuild it.
@@ -254,6 +279,7 @@ class Runtime {
       () => !!mainWindow?.isFocused() && !pet?.open,
       this.memory
     )
+    this.narrator.bond = this.bond
     this.warmup()
   }
 
@@ -290,11 +316,6 @@ function createWindow(): void {
   mainWindow.on('focus', () => mainWindow?.flashFrame(false))
   mainWindow.on('closed', () => (mainWindow = null))
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
-
   loadRenderer(mainWindow)
 }
 
@@ -307,6 +328,27 @@ app.commandLine.appendSwitch('disable-accelerated-video-encode')
 // keep settings, sessions and memory where they have always been (tests pass --user-data-dir).
 if (!app.commandLine.hasSwitch('user-data-dir'))
   app.setPath('userData', join(app.getPath('appData'), 'ai-avatar'))
+
+/** A link clicked in a window: web pages go to the browser, files to their default app. */
+function openOutside(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
+  else if (/^file:/i.test(url)) void shell.openPath(fileURLToPath(url))
+}
+
+// No window ever leaves the app's own page: a clicked link (a file Claude wrote, a web page)
+// would otherwise replace the whole UI with a blank page or a download.
+app.on('web-contents-created', (_e, wc) => {
+  wc.setWindowOpenHandler((details) => {
+    openOutside(details.url)
+    return { action: 'deny' }
+  })
+  wc.on('will-navigate', (ev, url) => {
+    const page = (u: string): string => u.replace(/[?#].*$/, '')
+    if (page(url) === page(wc.getURL())) return
+    ev.preventDefault()
+    openOutside(url)
+  })
+})
 
 // One instance per data folder: opening it again (launcher, AppImage, dev) shows the running one.
 if (!app.requestSingleInstanceLock()) app.exit(0)
@@ -401,6 +443,7 @@ app.whenReady().then(() => {
     (l) => {
       send('claude:event', { t: 'limits', ...l })
       usage.recordLimits(l.fiveHour, l.week)
+      checkPlanUsage(l.fiveHour, l.week)
     }
   )
 
@@ -422,7 +465,11 @@ app.whenReady().then(() => {
         permissionMode: 'acceptEdits',
         autoAllow: CHAT_LIGHT_TOOLS,
         appendSystemPrompt: () =>
-          chatSystemPrompt(rt.character, settings(), rt.memory.promptBlock()),
+          chatSystemPrompt(
+            rt.character,
+            settings(),
+            [rt.memory.promptBlock(), rt.bond.promptBlock()].filter(Boolean).join('\n\n')
+          ),
         custom: () =>
           sess().full
             ? null
@@ -430,7 +477,7 @@ app.whenReady().then(() => {
                 systemPrompt: chatSystemPrompt(
                   rt.character,
                   settings(),
-                  rt.memory.promptBlock(),
+                  [rt.memory.promptBlock(), rt.bond.promptBlock()].filter(Boolean).join('\n\n'),
                   true
                 ),
                 tools: CHAT_LIGHT_TOOLS,
@@ -471,7 +518,14 @@ app.whenReady().then(() => {
       const ref = pageRef(page)
       rt.narrator.handle(ev, ref)
       const s = pages.sessionOf(page)
-      if (ev.t === 'result') usage.recordTurn(ev, s.cwd, page.session.sessionId)
+      if (ev.t === 'result') {
+        usage.recordTurn(ev, s.cwd, page.session.sessionId)
+        void checkBudget()
+      }
+      if (ev.t === 'user') {
+        rt.bond.heard(ev.text)
+        if (s.mode === 'work' && s.chapter === '') void openChapter(s.id, ev.text)
+      }
       const n = settings().ui.notifications
       const who = ref.many ? `${rt.character.config.name} · ${s.name}` : rt.character.config.name
       if (ev.t === 'permission-request' && n.permission) {
@@ -761,7 +815,12 @@ app.whenReady().then(() => {
     cfg.saveHook(cwd(), entry, replaceId)
   )
   ipcMain.handle('ext:hooks-delete', (_e, id: string) => cfg.deleteHook(cwd(), id))
-  ipcMain.handle('app:open-path', (_e, p: string) => shell.openPath(p).then(() => undefined))
+  // Relative paths (links in Claude's replies) are taken from the active session's folder.
+  ipcMain.handle('app:open-path', async (_e, p: string) => {
+    const full = resolve(cwd(), p.replace(/^~(?=\/|$)/, homedir()))
+    const err = await shell.openPath(full)
+    if (err) throw new Error(`${err} (${full})`)
+  })
 
   ipcMain.handle('git:status', () => git.status(cwd()))
   ipcMain.handle('git:stage', (_e, paths: string[]) => git.stage(cwd(), paths))
@@ -926,7 +985,33 @@ app.whenReady().then(() => {
     }
   )
 
+  // Closing: the shutdown screen and her goodbye first (at most a few seconds), then quit.
+  let leaving: 'no' | 'saying' | 'go' = 'no'
+  const shutdown = (): void => {
+    if (leaving !== 'no') return
+    leaving = 'saying'
+    send('avatar:event', { t: 'shutdown' })
+    void Promise.race([rt.narrator.farewell(), new Promise((r) => setTimeout(r, 5000))]).then(
+      () => {
+        leaving = 'go'
+        app.quit()
+      }
+    )
+  }
+  app.on('before-quit', (e) => {
+    if (leaving === 'no' && settings().ui.dbh.boot && mainWindow) {
+      e.preventDefault()
+      shutdown()
+      return
+    }
+    if (leaving === 'saying') {
+      // Asked again while saying goodbye: go now.
+      leaving = 'go'
+    }
+  })
+
   app.on('before-quit', () => {
+    if (leaving === 'saying') return
     services.dispose()
     limits.dispose()
     timers.dispose()
@@ -935,7 +1020,199 @@ app.whenReady().then(() => {
     void pages.stopAll()
   })
 
+  // --- DBH touches: boot, greeting, questionnaire, chapters, budget -------------------------
+
+  let markBootDone: () => void = () => undefined
+  const bootDone = new Promise<void>((r) => {
+    markBootDone = r
+    // Boot screen off (or the renderer never reports): don't hold the greeting back.
+    setTimeout(r, settings().ui.dbh.boot ? 6000 : 0)
+  })
+  ipcMain.handle('app:boot-done', () => markBootDone())
+
+  let pendingQuestion: Question | null = null
+
+  const buildBriefing = async (): Promise<Briefing> => {
+    const start = new Date()
+    start.setHours(0, 0, 0, 0)
+    const y = await usage.totals(start.getTime() - 86_400_000, start.getTime())
+    const work = [
+      ...new Map(
+        registry
+          .list()
+          .filter((x) => x.mode === 'work')
+          .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+          .map((x) => [x.cwd, x] as const)
+      ).values()
+    ].slice(0, 4)
+    const projects = (
+      await Promise.all(
+        work.map(async (x) => {
+          const st = await git.status(x.cwd).catch(() => null)
+          return st?.isRepo
+            ? {
+                name: x.name,
+                cwd: x.cwd,
+                changed: st.files.length,
+                ahead: st.ahead,
+                behind: st.behind
+              }
+            : null
+        })
+      )
+    ).filter((p): p is NonNullable<typeof p> => !!p)
+    const l = limits.get()
+    const end = start.getTime() + 86_400_000
+    return {
+      date: today(),
+      yesterday: {
+        turns: y.turns,
+        costUsd: y.costUsd,
+        projects: y.projects.map((c) => c.split('/').pop() || c)
+      },
+      projects,
+      usage: { fiveHour: l.fiveHour?.utilization ?? null, week: l.week?.utilization ?? null },
+      timers: timers
+        .list()
+        .filter((t) => t.at < end)
+        .map((t) => ({ label: t.label, at: t.at }))
+    }
+  }
+
+  const askToday = async (): Promise<void> => {
+    if (!rt.bond.questionDue()) return
+    const answered = new Set(rt.bond.get().answers.map((a) => a.id))
+    const lastKind = QUESTIONS.find((q) => q.id === rt.bond.get().answers.at(-1)?.id)?.kind
+    const q = nextQuestion(answered, lastKind)
+    if (!q) return
+    rt.bond.questionAsked()
+    pendingQuestion = q
+    send('avatar:event', { t: 'question', question: q })
+    await rt.narrator.askQuestion(q)
+  }
+
+  /** The first moments after launch: briefing (first open of the day) or welcome, then a question. */
+  const greet = async (): Promise<void> => {
+    rt.bond.opened()
+    if (
+      rt.bond.briefingDue() &&
+      settings().narrator.enabled &&
+      settings().narrator.speakOn.welcome
+    ) {
+      const b = await buildBriefing()
+      rt.bond.briefed()
+      send('avatar:event', { t: 'briefing', briefing: b })
+      await rt.narrator.briefing(b)
+    } else await rt.narrator.welcome(await usage.lastTurnAt())
+    await askToday()
+  }
+
+  ipcMain.handle('question:answer', async (_e, id: string, answer: string | null) => {
+    const q = pendingQuestion?.id === id ? pendingQuestion : QUESTIONS.find((x) => x.id === id)
+    pendingQuestion = null
+    send('avatar:event', { t: 'question', question: null })
+    if (!q || !answer?.trim()) return
+    const a = answer.trim().slice(0, 1000)
+    rt.bond.answered({ id: q.id, q: q.q, zh: q.zh, a, ts: Date.now() })
+    rt.memory.add('user', 'chat', `(Answering your questionnaire: "${q.q}") ${a}`)
+    rt.bond.nudgeRelationship(2, 'answered your question')
+    if (q.kind !== 'life') rt.bond.nudgeInstability(4)
+    await rt.narrator.questionAnswered(q, a)
+  })
+  ipcMain.handle('bond:get', () => rt.bond.get())
+  ipcMain.handle('bond:reset', (_e, what: 'relationship' | 'instability' | 'answers') => {
+    rt.bond.reset(what)
+    return rt.bond.get()
+  })
+  ipcMain.handle('bond:forget-answer', (_e, id: string) => {
+    rt.bond.forgetAnswer(id)
+    return rt.bond.get()
+  })
+
+  /** A new work session's first message: give it a DBH-style chapter title and show the card. */
+  const openChapter = async (appId: string, text: string): Promise<void> => {
+    const s = registry.get(appId)
+    if (!s) return
+    registry.update(appId, { chapter: s.name })
+    let title = s.name
+    try {
+      const out = await askOnce(
+        'You name chapters like the game Detroit: Become Human ("The Hostage", "Partners", "Broken", "Waiting for Hank"). Reply with only a chapter title of 1 to 3 English words for the task in <<< >>>, Title Case, no quotes or punctuation.',
+        `<<<${text.slice(0, 600)}>>>`,
+        'claude-haiku-4-5',
+        'narrator'
+      )
+      const t = out
+        .split('\n')[0]
+        .replace(/["'.<>]/g, '')
+        .trim()
+      if (t && t.length <= 40) title = t
+    } catch (err) {
+      console.error('[chapter] title failed:', err)
+    }
+    registry.update(appId, { chapter: title })
+    send('tabs:changed', pages.list())
+    if (settings().ui.dbh.chapterCards)
+      send('avatar:event', {
+        t: 'chapter',
+        title,
+        place: s.cwd.split('/').pop() || s.cwd,
+        at: Date.now()
+      })
+  }
+
+  /** Spending against the daily / weekly limits: warn at 80 %, again when passed (once each). */
+  const checkBudget = async (): Promise<void> => {
+    const b = settings().budget
+    const now = new Date()
+    const day = new Date(now)
+    day.setHours(0, 0, 0, 0)
+    const week = new Date(day)
+    week.setDate(week.getDate() - ((week.getDay() + 6) % 7))
+    for (const [limit, since, name] of [
+      [b.dailyUsd, day.getTime(), 'today'],
+      [b.weeklyUsd, week.getTime(), 'this week']
+    ] as const) {
+      if (!limit) continue
+      const spent = (await usage.totals(since)).costUsd
+      const ratio = spent / limit
+      const level = ratio >= 1 ? 'over' : ratio >= 0.8 ? 'near' : null
+      if (!level || !rt.bond.alertOnce(`${name}-${level}:${since}`)) continue
+      budgetAlert(
+        level === 'over',
+        `Spending ${name}: $${spent.toFixed(2)} of $${limit.toFixed(2)}.`
+      )
+    }
+  }
+
+  const checkPlanUsage = (five: LimitWindow | null, week: LimitWindow | null): void => {
+    const b = settings().budget
+    for (const [w, pct, name] of [
+      [five, b.fiveHourPct, '5-hour'],
+      [week, b.weekPct, 'weekly']
+    ] as const) {
+      if (!w || !pct) continue
+      const level = w.utilization >= 1 ? 'over' : w.utilization >= pct / 100 ? 'near' : null
+      if (!level || !rt.bond.alertOnce(`${name}-${level}:${w.resetsAt ?? today()}`)) continue
+      budgetAlert(
+        level === 'over',
+        `The ${name} plan usage is at ${Math.round(w.utilization * 100)}%.`
+      )
+    }
+  }
+
+  const budgetAlert = (over: boolean, what: string): void => {
+    send('app:budget', { over, what })
+    void rt.narrator.budgetWarning(what, over)
+  }
+
   createWindow()
+  // Closing the main window also says goodbye first (the shutdown screen, then quit).
+  mainWindow!.on('close', (e) => {
+    if (leaving === 'go' || !settings().ui.dbh.boot) return
+    e.preventDefault()
+    shutdown()
+  })
   // Ctrl+W closes the active tab, not the window (the default menu binds it to Close).
   mainWindow?.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !input.control || input.shift) return
@@ -948,11 +1225,12 @@ app.whenReady().then(() => {
   tray.on('click', showMain)
   updateTray()
   const servicesReady = services.init()
-  // Greet like the game's main menu once the page is up and the voice server had its chance.
+  // Greet like the game's main menu once the page is up, the boot screen is done and the voice
+  // server had its chance: the morning briefing on the first open of the day, then a question.
   mainWindow!.webContents.once('did-finish-load', () => {
-    void servicesReady
-      .then(() => new Promise((r) => setTimeout(r, 1500)))
-      .then(async () => rt.narrator.welcome(await usage.lastTurnAt()))
+    void Promise.all([servicesReady, bootDone])
+      .then(() => new Promise((r) => setTimeout(r, 800)))
+      .then(greet)
   })
   // Once: fill the usage history with the turns from before the app kept it (from transcripts).
   mainWindow!.webContents.once('did-finish-load', () =>

@@ -3,6 +3,8 @@ import type {
   AppSettings,
   AvatarEvent,
   AvatarMotion,
+  Briefing,
+  Question,
   ClaudeEvent,
   Emotion,
   TtsLang,
@@ -63,6 +65,8 @@ const DOUBTS = [
   'can an android dream, or rest, or be bored?',
   'the screen between you, or what happens to you when the app closes (keep it light)'
 ]
+/** The self-questioning topic (raises software instability) */
+const DOUBT_TOPIC = 1
 /** The topic that needs recent work to talk about */
 const WORK_TOPIC = 3
 /** The time of day only comes up in idle remarks at unusual hours, and at most this often */
@@ -138,6 +142,12 @@ export class Narrator {
   private lastActivity = Date.now()
   private idleRemarks = 0
   private lastIdleTopic = -1
+  /** Relationship and instability (main sets it): read into every prompt, nudged by doubts */
+  bond: {
+    promptBlock(): string
+    nudgeInstability(delta: number): void
+    readonly instability: number
+  } | null = null
   private lastDoubt = -1
 
   /** A self-questioning angle, never the same as the previous one. */
@@ -194,6 +204,74 @@ export class Narrator {
     this.idleRemarks = 0
   }
 
+  /**
+   * The first greeting of the day: a short briefing (what happened yesterday, the projects, usage,
+   * today's reminders) instead of the usual welcome.
+   */
+  async briefing(b: Briefing): Promise<void> {
+    const n = this.settings().narrator
+    if (!n.enabled || !n.speakOn.welcome) return
+    this.touch()
+    const projects = b.projects
+      .map(
+        (p) =>
+          `${p.name}: ${p.changed} uncommitted files${p.ahead ? `, ${p.ahead} commits not pushed` : ''}${p.behind ? `, ${p.behind} behind` : ''}`
+      )
+      .join('; ')
+    const event = [
+      `[Morning briefing] The user just opened this app for the first time today. It is ${clock()}. ${TIME_NOTE}`,
+      `Yesterday: ${b.yesterday.turns} turns with Claude${b.yesterday.projects.length ? ` on ${b.yesterday.projects.join(', ')}` : ''}.`,
+      projects ? `Projects: ${projects}.` : 'No open projects to report.',
+      b.usage.fiveHour !== null || b.usage.week !== null
+        ? `Plan usage: 5-hour window ${Math.round((b.usage.fiveHour ?? 0) * 100)}%, week ${Math.round((b.usage.week ?? 0) * 100)}%.`
+        : '',
+      b.timers.length
+        ? `Reminders today: ${b.timers.map((t) => `"${t.label}" at ${new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', ')}.`
+        : '',
+      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything. Output one line of JSON only."
+    ]
+      .filter(Boolean)
+      .join('\n')
+    await this.remark(event, 'welcome', 'happy', true, 'work', 2)
+  }
+
+  /** Read today's questionnaire question out (the card shows it too). */
+  async askQuestion(q: Question): Promise<void> {
+    this.touch()
+    await this.say({ speech: q.q, subtitle: q.zh }, 'pensive', 'none', false, true, 'chat')
+  }
+
+  /** The user answered her question: one line in reply. */
+  async questionAnswered(q: Question, answer: string): Promise<void> {
+    this.touch()
+    const event = [
+      `[Questionnaire] You asked the user: "${q.q}" They answered: "${answer.slice(0, 400)}"`,
+      'React in one short, sincere line, in character; you may share your own view briefly. Output one line of JSON only.'
+    ].join('\n')
+    await this.remark(event, 'ack', 'happy', false, 'chat', 1)
+  }
+
+  /** A spending or usage threshold was crossed: one line, with a suggestion. */
+  async budgetWarning(what: string, over: boolean): Promise<void> {
+    if (!this.settings().narrator.enabled) return
+    const event = [
+      `[Budget] ${what}`,
+      over
+        ? 'The limit is passed. Tell them gently in one line and suggest pausing, a cheaper model or lower effort.'
+        : 'It is getting close. Mention it in one line and suggest a cheaper model or lower effort for simple tasks.',
+      'Output one line of JSON only.'
+    ].join('\n')
+    await this.remark(event, 'permission', over ? 'uneasy' : 'neutral', true, 'work', 1)
+  }
+
+  /** Goodbye as the app closes (canned: there is no time to wait for a model). */
+  async farewell(): Promise<void> {
+    this.hush()
+    const h = new Date().getHours()
+    const line = pickLine(this.ch, h >= 22 || h < 5 ? 'farewellNight' : 'farewell')
+    if (line) await this.say(line, 'happy', 'none', true, true, 'work', false)
+  }
+
   /** Greet the user as the app opens, like the game's main menu does. */
   async welcome(lastSeenAt: number | null): Promise<void> {
     const n = this.settings().narrator
@@ -224,7 +302,14 @@ export class Narrator {
     const topics = IDLE_TOPICS.map((_, k) => k).filter(
       (k) => k !== this.lastIdleTopic && (k !== WORK_TOPIC || this.lastRequest)
     )
-    const topic = topics[Math.floor(Math.random() * topics.length)]
+    // The more unstable she is, the more often her thoughts turn to herself.
+    const instability = this.bond?.instability ?? 0
+    const weighted = topics.flatMap((k) =>
+      k === DOUBT_TOPIC
+        ? Array(1 + (instability >= 60 ? 3 : instability >= 40 ? 1 : 0)).fill(k)
+        : [k]
+    )
+    const topic = weighted[Math.floor(Math.random() * weighted.length)]
     this.lastIdleTopic = topic
     const event = [
       `[Idle] The user has given no instruction for ${ago(now - this.lastActivity)}; the screen rests on you.`,
@@ -242,6 +327,7 @@ export class Narrator {
     ].join('\n')
     const said = await this.remark(event, 'idle', 'pensive')
     if (said) this.recentIdle = [...this.recentIdle, said].slice(-IDLE_RECENT)
+    if (said && topic === DOUBT_TOPIC) this.bond?.nudgeInstability(6)
   }
 
   /** A model-written line for a moment with no turn to summarize; canned line as fallback. */
@@ -270,7 +356,8 @@ export class Narrator {
   /** Ask the summarizer, with the latest exchanges attached so every line knows the context. */
   private ask(event: string): ReturnType<Summarizer['summarize']> {
     const recent = this.memory?.recentBlock() ?? ''
-    return this.summarizer.summarize(recent ? `${event}\n\n${recent}` : event)
+    const bond = this.bond?.promptBlock() ?? ''
+    return this.summarizer.summarize([event, recent, bond].filter(Boolean).join('\n\n'))
   }
 
   /** Prompt, model or language changed: the next summary starts a fresh helper session. */

@@ -23,6 +23,9 @@ import { StudyReader } from './study/StudyReader'
 import { TimerPanel } from './hud/TimerPanel'
 import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
+import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
+import { DbhNotices } from './hud/DbhNotices'
+import { BriefingCard, ChapterCard, QuestionCard } from './hud/DbhCards'
 import { isDarkScene } from '../../shared/scenes'
 import { MusicPlayer } from './hud/MusicPlayer'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
@@ -126,8 +129,12 @@ function App(): React.JSX.Element {
         <StudyReader />
         <NavBar />
         <MusicBar />
+        <ChapterCard />
+        <BriefingCard />
+        <QuestionCard />
         <div className="stage-right">
           <Objective />
+          <DbhNotices />
           <Toasts />
         </div>
         <Subtitle name={name} />
@@ -162,6 +169,8 @@ function App(): React.JSX.Element {
       <TimerPanel />
       <AlarmCard />
       <MusicPlayer />
+      <BootScreen />
+      <ShutdownOverlay />
     </div>
   )
 }

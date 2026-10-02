@@ -48,5 +48,7 @@ if [ -d "$HOME/Desktop" ]; then
   chmod +x "$HOME/Desktop/$id.desktop"
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$HOME/.local/share/applications" || true
-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" || true
+if [ -f "$HOME/.local/share/icons/hicolor/index.theme" ] && command -v gtk-update-icon-cache >/dev/null; then
+  gtk-update-icon-cache -q "$HOME/.local/share/icons/hicolor" || true
+fi
 echo "[desktop] installed $dest"
