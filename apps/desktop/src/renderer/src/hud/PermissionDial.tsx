@@ -30,11 +30,12 @@ const LINES: Record<Pos, [number, number, number, number]> = {
 
 /**
  * Four-way choice dial for tool permission requests. Arrow keys pick a branch, Enter confirms.
- * File edits show their diff beside the dial. Plans (ExitPlanMode) go to PlanReview instead.
+ * File edits show their diff beside the dial. Plans (ExitPlanMode) go to PlanReview and questions (AskUserQuestion) to AskQuestion.
  */
 export function PermissionDial(): React.JSX.Element | null {
   const first = useStore((s) => s.permissions[0])
-  const req = first?.toolName === 'ExitPlanMode' ? undefined : first
+  const req =
+    first?.toolName === 'ExitPlanMode' || first?.toolName === 'AskUserQuestion' ? undefined : first
   const pendingCount = useStore((s) => s.permissions.length)
   // A request from a tab the user isn't looking at says which project it is.
   const otherTab = useStore((s) =>

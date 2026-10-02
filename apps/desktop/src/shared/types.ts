@@ -411,6 +411,16 @@ export type PermissionDecision = 'allow' | 'allow-session' | 'deny' | 'explain'
 export interface PermissionExtra {
   message?: string
   mode?: PermissionMode
+  /** AskUserQuestion: the chosen option labels (or typed text) per question text */
+  answers?: Record<string, string>
+}
+
+/** One question of Claude's AskUserQuestion tool */
+export interface AskQuestion {
+  question: string
+  header?: string
+  multiSelect?: boolean
+  options: { label: string; description?: string }[]
 }
 
 /**

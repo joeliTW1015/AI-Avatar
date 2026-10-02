@@ -29,8 +29,9 @@ export function PetNotices(): React.JSX.Element {
   const [done, setDone] = useState<Done[]>([])
   const page = req?.tab ? pages.find((p) => p.id === req.tab) : undefined
   const plan = req?.toolName === 'ExitPlanMode'
+  const ask = req?.toolName === 'AskUserQuestion'
   const cwd = useStore((s) => (req?.tab ? logOf(s, req.tab).cwd : '') || page?.cwd || '')
-  const risky = !!req && !plan && isRisky(req, cwd)
+  const risky = !!req && !plan && (ask || isRisky(req, cwd))
 
   // After she has read the request out, listen once for "allow" / "deny" (unless it needs a click).
   const heard = useRef<string | null>(null)
@@ -87,7 +88,9 @@ export function PetNotices(): React.JSX.Element {
       {req && (
         <div className="pet-card" data-kind={risky ? 'risky' : 'ask'} role="alertdialog">
           <div className="pet-card-head">
-            <span className="label">{plan ? 'Plan ready' : 'Approval needed'}</span>
+            <span className="label">
+              {plan ? 'Plan ready' : ask ? 'Question' : 'Approval needed'}
+            </span>
             {page && pages.length > 1 && <span className="pet-card-page">{page.name}</span>}
           </div>
           {!plan && (
@@ -99,9 +102,9 @@ export function PetNotices(): React.JSX.Element {
             </div>
           )}
           <div className="pet-card-actions">
-            {plan ? (
+            {plan || ask ? (
               <button className="btn btn-primary" onClick={openFull}>
-                Open to review
+                {plan ? 'Open to review' : 'Open to answer'}
               </button>
             ) : (
               <>

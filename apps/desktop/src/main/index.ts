@@ -238,6 +238,10 @@ function notify(title: string, body: string): void {
 function requestSummary(ev: Extract<ClaudeEvent, { t: 'permission-request' }>): string {
   if (ev.toolName === 'ExitPlanMode') return 'Plan ready for review'
   const i = ev.input
+  if (ev.toolName === 'AskUserQuestion') {
+    const q = Array.isArray(i.questions) ? (i.questions[0] as { question?: unknown }) : undefined
+    return String(q?.question ?? 'Claude has a question').slice(0, 120)
+  }
   const first = [i.command, i.file_path, i.notebook_path, i.url, i.query, i.reason, ev.title].find(
     (v) => typeof v === 'string' && v
   )
@@ -580,7 +584,10 @@ app.whenReady().then(() => {
       const n = settings().ui.notifications
       const who = ref.many ? `${rt.character.config.name} · ${s.name}` : rt.character.config.name
       if (ev.t === 'permission-request' && n.permission) {
-        notify(`${who} · Approval needed: ${ev.toolName}`, requestSummary(ev))
+        notify(
+          `${who} · ${ev.toolName === 'AskUserQuestion' ? 'Question' : `Approval needed: ${ev.toolName}`}`,
+          requestSummary(ev)
+        )
       } else if (
         ev.t === 'result' &&
         n.done &&

@@ -1,3 +1,4 @@
+import { questionsOf } from './askInput'
 /** One-line description of a tool call for cards and the permission dial. */
 export function toolSummary(name: string, input: Record<string, unknown>): string {
   const s = (k: string): string => (typeof input[k] === 'string' ? (input[k] as string) : '')
@@ -26,6 +27,8 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
       return Array.isArray(input.todos) ? `${input.todos.length} todos` : ''
     case 'ExitPlanMode':
       return 'Plan ready for review'
+    case 'AskUserQuestion':
+      return questionsOf(input)[0]?.question ?? 'Claude has a question'
     default: {
       const first = Object.values(input).find((v) => typeof v === 'string')
       return typeof first === 'string' ? first : ''

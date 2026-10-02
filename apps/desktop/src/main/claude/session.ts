@@ -324,8 +324,7 @@ export class ClaudeSession {
               }
             }),
         persistSession: this.profile.persistSession ?? true,
-        // The GUI has no answer form yet; Claude asks in plain text instead.
-        disallowedTools: ['AskUserQuestion'],
+        // AskUserQuestion reaches canUseTool and is answered in the question form (AskQuestion.tsx).
         stderr: (data) => console.error('[claude]', data.trimEnd())
       }
     })
@@ -568,7 +567,10 @@ export class ClaudeSession {
     this.emit({ t: 'permission-resolved', reqId })
     switch (decision) {
       case 'allow':
-        if (extra?.mode) {
+        if (extra?.answers) {
+          // AskUserQuestion: the answers go back inside the tool input.
+          p.resolve({ behavior: 'allow', updatedInput: { ...p.input, answers: extra.answers } })
+        } else if (extra?.mode) {
           // Approving a plan also leaves plan mode (like the CLI's "yes, auto-accept edits").
           this.permissionMode = extra.mode
           p.resolve({

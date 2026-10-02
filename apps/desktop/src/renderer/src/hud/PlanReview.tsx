@@ -26,19 +26,24 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
     st.setMode(mode)
     st.playGesture('nod')
   }
+  const hasNotes = notes.trim() !== ''
   const keepPlanning = (): void => {
     void window.api.respondPermission(req.reqId, 'deny', {
-      message: notes.trim() || 'Keep planning; the user wants to revise the plan before approving.'
+      message: hasNotes
+        ? `Revise the plan with these notes, then present it again with ExitPlanMode:\n${notes.trim()}`
+        : 'Keep planning; the user wants to revise the plan before approving.'
     })
   }
 
-  // Ctrl+Enter approves with Accept Edits; nothing else is bound, so Escape can't approve by accident.
+  // Ctrl+Enter approves with Accept Edits, or sends the notes when there are some (approving
+  // cannot carry notes, so they would be lost). Escape never approves by accident.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         e.stopPropagation()
-        approve('acceptEdits')
+        if (hasNotes) keepPlanning()
+        else approve('acceptEdits')
       } else if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -75,32 +80,49 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Notes (optional): what to change — Claude revises the plan with them"
+            placeholder="Notes (optional): what to change. Send them with “Revise with notes” (Ctrl+Enter)"
             rows={2}
           />
           <div className="plan-actions">
-            <button className="btn" onClick={keepPlanning}>
-              Keep planning
+            <button
+              className={hasNotes ? 'btn btn-primary' : 'btn'}
+              onClick={keepPlanning}
+              title={hasNotes ? 'Send the notes; Claude revises the plan (Ctrl+Enter)' : undefined}
+            >
+              {hasNotes ? 'Revise with notes' : 'Keep planning'}
             </button>
             <span className="plan-spacer" />
             <button
               className="btn"
               onClick={() => approve('default')}
-              title="Approve; confirm every change afterwards"
+              disabled={hasNotes}
+              title={
+                hasNotes ? 'Clear the notes to approve' : 'Approve; confirm every change afterwards'
+              }
             >
               Approve · Ask
             </button>
             <button
               className="btn"
               onClick={() => approve('auto')}
-              title="Approve; then a classifier approves or denies each step, asking only when unsure"
+              disabled={hasNotes}
+              title={
+                hasNotes
+                  ? 'Clear the notes to approve'
+                  : 'Approve; then a classifier approves or denies each step, asking only when unsure'
+              }
             >
               Approve · Auto
             </button>
             <button
               className="btn btn-primary"
               onClick={() => approve('acceptEdits')}
-              title="Approve and accept file edits automatically (Ctrl+Enter)"
+              disabled={hasNotes}
+              title={
+                hasNotes
+                  ? 'Clear the notes to approve'
+                  : 'Approve and accept file edits automatically (Ctrl+Enter)'
+              }
             >
               Approve · Accept Edits
             </button>

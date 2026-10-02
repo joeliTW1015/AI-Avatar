@@ -277,6 +277,11 @@ function handleUtterance(text: string, target: string | undefined): void {
   const req = st.permissions[0]
   if (req && st.settings?.voice.talk.voiceApprovals !== false) {
     const plan = req.toolName === 'ExitPlanMode'
+    if (req.toolName === 'AskUserQuestion') {
+      st.setTalkNote('heard', `${text}  →  answer the question on screen`)
+      void window.api.talkCue('needsClick')
+      return
+    }
     const cwd = logOf(st, req.tab ?? st.activeTab).cwd || st.cwd
     if (!plan && isRisky(req, cwd)) {
       st.setTalkNote('heard', `${text}  →  this one needs a click`)

@@ -21,7 +21,14 @@ function fail(err: unknown): void {
  * Pick what to play: fuzzy search over titles, artists and albums, or browse the library's
  * folders (play a whole folder, or one track — the rest of its album follows).
  */
-export function MusicPicker({ onClose }: { onClose: () => void }): React.JSX.Element {
+export function MusicPicker({
+  onClose,
+  extras
+}: {
+  onClose: () => void
+  /** Extra controls beside the search box (replay, shuffle) */
+  extras?: React.ReactNode
+}): React.JSX.Element {
   const current = useStore((s) => s.music?.track?.id)
   const [lib, setLib] = useState<MusicLibrary | null>(null)
   const [query, setQuery] = useState('')
@@ -125,6 +132,7 @@ export function MusicPicker({ onClose }: { onClose: () => void }): React.JSX.Ele
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        {extras}
       </div>
       <div className="music-picker-body">
         {!lib && <div className="music-picker-empty label">Loading…</div>}

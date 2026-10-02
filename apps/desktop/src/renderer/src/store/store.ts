@@ -166,7 +166,7 @@ interface State extends LogState {
   /** Reminders (soonest first) and whether the timers panel is open */
   timers: Timer[]
   timersOpen: boolean
-  /** The user's to-do list and whether its panel is open */
+  /** The user's to-do list and whether its dock on the stage is expanded (remembered) */
   userTodos: TodoEntry[]
   todosOpen: boolean
   /** What the music player is doing (main owns the queue) */
@@ -498,7 +498,7 @@ export const useStore = create<State>((set, get) => ({
   studyPip: true,
   timers: [],
   userTodos: [],
-  todosOpen: false,
+  todosOpen: localStorage.getItem('todosOpen') !== '0',
   timersOpen: false,
   music: null,
   bond: null,
@@ -545,7 +545,10 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({ timers, alarmHere: s.alarmHere && timers.some((t) => t.ringing) })),
   setTimersOpen: (timersOpen) => set({ timersOpen }),
   setTodos: (userTodos) => set({ userTodos }),
-  setTodosOpen: (todosOpen) => set({ todosOpen }),
+  setTodosOpen: (todosOpen) => {
+    localStorage.setItem('todosOpen', todosOpen ? '1' : '0')
+    set({ todosOpen })
+  },
   setMusic: (music) => set({ music }),
   setBond: (bond) => set({ bond }),
   dropNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),

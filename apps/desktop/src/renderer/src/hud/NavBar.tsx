@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { activePage, useStore } from '../store/store'
 
 const shortPath = (p: string): string => {
@@ -5,12 +6,71 @@ const shortPath = (p: string): string => {
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : p
 }
 
-/** Stage top-left: where you are (project) and where you can go (sessions, git, extensions, settings). */
+/** The rarely used destinations, folded under the "⋯" button. */
+function MoreMenu(): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const st = useStore.getState
+
+  // Esc and clicks outside close it (Esc never reaches the app's interrupt shortcut).
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+    }
+    const onDown = (e: PointerEvent): void => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('pointerdown', onDown, true)
+    }
+  }, [open])
+
+  const go = (fn: () => void) => (): void => {
+    setOpen(false)
+    fn()
+  }
+
+  return (
+    <div className="nav-more" ref={box}>
+      <button
+        className="nav-link nav-dots"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="More"
+        title="Git, Extensions, Usage"
+        onClick={() => setOpen((o) => !o)}
+      >
+        ⋯
+      </button>
+      {open && (
+        <div className="nav-menu" role="menu">
+          <button role="menuitem" onClick={go(() => st().setGitOpen(true))}>
+            Git<kbd>Ctrl+G</kbd>
+          </button>
+          <button role="menuitem" onClick={go(() => st().setExtensionsOpen(true))}>
+            Extensions<kbd>Ctrl+E</kbd>
+          </button>
+          <button role="menuitem" onClick={go(() => st().setUsageOpen(true))}>
+            Usage<kbd>Ctrl+U</kbd>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Stage top-left: where you are (project) and where you can go (sessions, timers, pet, settings). */
 export function NavBar(): React.JSX.Element {
   const page = useStore(activePage)
   const where = page?.doc ?? page?.cwd ?? ''
   const st = useStore.getState
-  const open = useStore((s) => s.userTodos.filter((t) => !t.doneAt).length)
 
   return (
     <nav className="navbar" aria-label="Navigation">
@@ -32,30 +92,6 @@ export function NavBar(): React.JSX.Element {
         <span className="nav-path">{where ? shortPath(where) : 'none'}</span>
       </button>
       <span className="nav-sep" aria-hidden="true" />
-      <button className="nav-link" onClick={() => st().setGitOpen(true)} title="Git（Ctrl+G）">
-        Git
-      </button>
-      <button
-        className="nav-link"
-        onClick={() => st().setExtensionsOpen(true)}
-        title="MCP、Skills、Plugins（Ctrl+E）"
-      >
-        Extensions
-      </button>
-      <button
-        className="nav-link"
-        onClick={() => st().setUsageOpen(true)}
-        title="Usage history (Ctrl+U)"
-      >
-        Usage
-      </button>
-      <button
-        className="nav-link"
-        onClick={() => st().setTodosOpen(!st().todosOpen)}
-        title="To-do list"
-      >
-        To-do{open > 0 ? ` ${open}` : ''}
-      </button>
       <button
         className="nav-link"
         onClick={() => st().setTimersOpen(!st().timersOpen)}
@@ -71,12 +107,20 @@ export function NavBar(): React.JSX.Element {
         Pet
       </button>
       <button
-        className="nav-link"
+        className="nav-link nav-gear"
         onClick={() => st().setSettingsOpen(true)}
+        aria-label="Settings"
         title="Settings (Ctrl+,)"
       >
-        Settings
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path
+            fill="currentColor"
+            fillRule="evenodd"
+            d="M6.9 1h2.2l.4 1.9c.4.1.8.3 1.1.5l1.7-.9 1.5 1.5-.9 1.7c.2.3.4.7.5 1.1l1.9.4v2.2l-1.9.4c-.1.4-.3.8-.5 1.1l.9 1.7-1.5 1.5-1.7-.9c-.3.2-.7.4-1.1.5L9.1 15H6.9l-.4-1.9c-.4-.1-.8-.3-1.1-.5l-1.7.9-1.5-1.5.9-1.7c-.2-.3-.4-.7-.5-1.1L1 9.1V6.9l1.9-.4c.1-.4.3-.8.5-1.1l-.9-1.7 1.5-1.5 1.7.9c.3-.2.7-.4 1.1-.5zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"
+          />
+        </svg>
       </button>
+      <MoreMenu />
     </nav>
   )
 }

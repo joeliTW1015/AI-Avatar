@@ -11,6 +11,7 @@ import { LogPanel } from './hud/LogPanel'
 import { InputBar } from './hud/InputBar'
 import { PermissionDial } from './hud/PermissionDial'
 import { PlanReview } from './hud/PlanReview'
+import { AskQuestion } from './hud/AskQuestion'
 import { RewindDialog } from './hud/RewindDialog'
 import { SettingsPanel } from './hud/SettingsPanel'
 import { SessionsPanel } from './hud/SessionsPanel'
@@ -21,7 +22,7 @@ import { closeTab } from './hud/tabs'
 import { NewPageDialog, NoPage } from './hud/NewPageDialog'
 import { StudyReader } from './study/StudyReader'
 import { TimerPanel } from './hud/TimerPanel'
-import { TodoPanel } from './hud/TodoPanel'
+import { TodoDock } from './hud/TodoDock'
 import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
 import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
@@ -130,10 +131,13 @@ function App(): React.JSX.Element {
         <Stage key={characterRev} />
         <StudyReader />
         <NavBar />
-        <MusicBar />
+        <div className="stage-left">
+          <MusicBar />
+          <TodoDock />
+          <BriefingCard />
+        </div>
         <ChapterCard />
         <DbhFx />
-        <BriefingCard />
         <QuestionCard />
         <div className="stage-right">
           <Objective />
@@ -162,6 +166,7 @@ function App(): React.JSX.Element {
       </section>
       <PermissionDial />
       <PlanReview />
+      <AskQuestion />
       <SettingsPanel />
       <SessionsPanel />
       <GitPanel />
@@ -170,7 +175,6 @@ function App(): React.JSX.Element {
       <RewindDialog />
       <NewPageDialog />
       <TimerPanel />
-      <TodoPanel />
       <AlarmCard />
       <MusicPlayer />
       <BootScreen />

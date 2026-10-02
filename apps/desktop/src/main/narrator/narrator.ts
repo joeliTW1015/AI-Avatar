@@ -868,6 +868,11 @@ function requestLine(
       subtitle: `計畫${zhWhere}好了。說「批准」，或「再想想」。`
     }
   const i = ev.input
+  if (ev.toolName === 'AskUserQuestion')
+    return {
+      speech: `I have a question${where}. Please answer it on screen.`,
+      subtitle: `我有個問題${zhWhere}，請在畫面上回答。`
+    }
   if (ev.toolName === 'mcp__avatar__see_screen') {
     const raw = typeof i.reason === 'string' ? i.reason.trim().replace(/[.。]$/, '') : ''
     const why = raw && raw[0].toLowerCase() + raw.slice(1)

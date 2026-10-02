@@ -94,10 +94,37 @@ function MusicProgress(): React.JSX.Element | null {
         <span className="music-track-fill" style={{ width: `${pct}%` }} />
         <span className="music-track-knob" style={{ left: `${pct}%` }} />
       </div>
-      <span className="music-time">
-        {clock(shown)} / {d ? clock(d) : '–:––'}
-      </span>
     </div>
+  )
+}
+
+/** Replay and shuffle/in-order: kept out of the bar, shown beside the picker's search. */
+function MusicExtras(): React.JSX.Element {
+  const shuffle = useStore((s) => s.music?.mode === 'shuffle')
+  return (
+    <>
+      <button
+        className="music-btn"
+        onClick={() => act('replay')}
+        aria-label="Replay"
+        title="Replay"
+      >
+        <Icon name="replay" />
+      </button>
+      <button
+        className="music-btn"
+        aria-pressed={shuffle}
+        onClick={() =>
+          void window.api
+            .musicSetMode(shuffle ? 'order' : 'shuffle')
+            .catch((err) => toastError(err))
+        }
+        aria-label={shuffle ? 'Shuffle (click for in order)' : 'In order (click for shuffle)'}
+        title={shuffle ? 'Shuffle' : 'In order'}
+      >
+        <Icon name={shuffle ? 'shuffle' : 'order'} />
+      </button>
+    </>
   )
 }
 
@@ -116,7 +143,7 @@ function PickButton(): React.JSX.Element {
       >
         <Icon name="library" />
       </button>
-      {open && <MusicPicker onClose={close} />}
+      {open && <MusicPicker onClose={close} extras={<MusicExtras />} />}
     </>
   )
 }
@@ -132,16 +159,19 @@ export function MusicBar({ compact = false }: { compact?: boolean }): React.JSX.
   if (!track)
     return (
       <div className={`music-bar${compact ? ' music-compact' : ''}`} data-idle="1">
-        <button className="music-btn music-start" onClick={start} title="Play the music library">
+        <button
+          className="music-btn music-start"
+          onClick={start}
+          title="Play the music library"
+          aria-label="Play the music library"
+        >
           <Icon name="play" />
-          {!compact && <span className="label">Music</span>}
         </button>
         {!compact && <PickButton />}
       </div>
     )
 
   const playing = !!music?.playing
-  const shuffle = music?.mode === 'shuffle'
   const where = `${music?.scope || track.category || 'Library'} · ${(music?.index ?? 0) + 1}/${music?.length ?? 1}`
   return (
     <div
@@ -173,29 +203,9 @@ export function MusicBar({ compact = false }: { compact?: boolean }): React.JSX.
         >
           <Icon name={playing ? 'pause' : 'play'} />
         </button>
-        {!compact && (
-          <button className="music-btn" onClick={() => act('replay')} aria-label="Replay">
-            <Icon name="replay" />
-          </button>
-        )}
         <button className="music-btn" onClick={() => act('next')} aria-label="Next">
           <Icon name="next" />
         </button>
-        {!compact && (
-          <button
-            className="music-btn"
-            aria-pressed={shuffle}
-            onClick={() =>
-              void window.api
-                .musicSetMode(shuffle ? 'order' : 'shuffle')
-                .catch((err) => toastError(err))
-            }
-            aria-label={shuffle ? 'Shuffle (click for in order)' : 'In order (click for shuffle)'}
-            title={shuffle ? 'Shuffle' : 'In order'}
-          >
-            <Icon name={shuffle ? 'shuffle' : 'order'} />
-          </button>
-        )}
         {!compact && <PickButton />}
       </span>
       {!compact && <MusicProgress />}
