@@ -1243,7 +1243,7 @@ app.whenReady().then(() => {
       })
   }
 
-  /** Spending against the daily / weekly limits: warn at 80 %, again when passed (once each). */
+  /** Spending against the daily / weekly limits: one alert per day / week, at 80 % or past it. */
   const checkBudget = async (): Promise<void> => {
     const b = settings().budget
     const now = new Date()
@@ -1251,15 +1251,17 @@ app.whenReady().then(() => {
     day.setHours(0, 0, 0, 0)
     const week = new Date(day)
     week.setDate(week.getDate() - ((week.getDay() + 6) % 7))
-    for (const [limit, since, name] of [
-      [b.dailyUsd, day.getTime(), 'today'],
-      [b.weeklyUsd, week.getTime(), 'this week']
+    const nextWeek = new Date(week)
+    nextWeek.setDate(nextWeek.getDate() + 7)
+    for (const [limit, since, until, name] of [
+      [b.dailyUsd, day.getTime(), day.getTime() + 86_400_000, 'today'],
+      [b.weeklyUsd, week.getTime(), nextWeek.getTime(), 'this week']
     ] as const) {
       if (!limit) continue
       const spent = (await usage.totals(since)).costUsd
       const ratio = spent / limit
       const level = ratio >= 1 ? 'over' : ratio >= 0.8 ? 'near' : null
-      if (!level || !rt.bond.alertOnce(`${name}-${level}:${since}`)) continue
+      if (!level || !rt.bond.alertOncePer(`spend-${name}`, until)) continue
       budgetAlert(
         level === 'over',
         `Spending ${name}: $${spent.toFixed(2)} of $${limit.toFixed(2)}.`
@@ -1267,15 +1269,18 @@ app.whenReady().then(() => {
     }
   }
 
+  /** Plan usage windows: one alert per window (at the threshold, or past it if first seen then). */
   const checkPlanUsage = (five: LimitWindow | null, week: LimitWindow | null): void => {
     const b = settings().budget
-    for (const [w, pct, name] of [
-      [five, b.fiveHourPct, '5-hour'],
-      [week, b.weekPct, 'weekly']
+    for (const [w, pct, name, span] of [
+      [five, b.fiveHourPct, '5-hour', 5 * 3_600_000],
+      [week, b.weekPct, 'weekly', 7 * 86_400_000]
     ] as const) {
       if (!w || !pct) continue
       const level = w.utilization >= 1 ? 'over' : w.utilization >= pct / 100 ? 'near' : null
-      if (!level || !rt.bond.alertOnce(`${name}-${level}:${w.resetsAt ?? today()}`)) continue
+      const reset = w.resetsAt ? Date.parse(w.resetsAt) : NaN
+      const until = Number.isFinite(reset) && reset > Date.now() ? reset : Date.now() + span
+      if (!level || !rt.bond.alertOncePer(`plan-${name}`, until)) continue
       budgetAlert(
         level === 'over',
         `The ${name} plan usage is at ${Math.round(w.utilization * 100)}%.`

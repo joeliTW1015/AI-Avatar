@@ -18,8 +18,10 @@ interface Saved {
   questionDate: string
   briefingDate: string
   lastSeenDate: string
-  /** Spending / usage alerts already given, by key (e.g. "daily-80:2026-10-02") */
+  /** Old per-key alert log (before alertUntil); kept so older state files still load */
   alerts: string[]
+  /** Per limit (5-hour, weekly, today's spending…): no further alert before this time (ms) */
+  alertUntil: Record<string, number>
 }
 
 const STATUSES: [number, string][] = [
@@ -82,7 +84,8 @@ export class BondService {
       questionDate: '',
       briefingDate: '',
       lastSeenDate: '',
-      alerts: []
+      alerts: [],
+      alertUntil: {}
     }
     try {
       this.s = existsSync(this.file)
@@ -232,10 +235,14 @@ export class BondService {
     this.save()
   }
 
-  /** True the first time `key` is seen (then remembered), so an alert is given once. */
-  alertOnce(key: string): boolean {
-    if (this.s.alerts.includes(key)) return false
-    this.s.alerts = [...this.s.alerts, key].slice(-60)
+  /**
+   * One alert per limit window: true the first time `name` comes up, then false until `until`
+   * (the window's reset). The reset time a server reports drifts by seconds between polls, so
+   * it can't be part of a key.
+   */
+  alertOncePer(name: string, until: number): boolean {
+    if (Date.now() < (this.s.alertUntil[name] ?? 0)) return false
+    this.s.alertUntil = { ...this.s.alertUntil, [name]: until }
     this.save()
     return true
   }
