@@ -1,3 +1,4 @@
+import type { StudyHighlight } from '../../../shared/types'
 import type { ReadChunk } from './text'
 
 /** An entry of the document's outline (PDF bookmarks, Markdown headings) */
@@ -21,6 +22,8 @@ export interface ReaderHandle {
   readFrom(): Promise<ReadChunk[]>
   /** Mark the chunk being read (turning to its page); null clears */
   showReading(c: ReadChunk | null): void
+  /** Scroll so the highlight is in view (a few lines below the top) */
+  showHighlight(h: StudyHighlight): void
   outline(): Promise<OutlineItem[]>
   /** Markdown: scroll position as a fraction of the document */
   scrollFraction(): number

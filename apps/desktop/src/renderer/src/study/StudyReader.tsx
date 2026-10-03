@@ -181,32 +181,43 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
       const range = s.getRangeAt(0)
       const body = root.current.querySelector('.pdf-box, .md-box')
       if (!body?.contains(range.commonAncestorContainer)) return setSel(null)
-      const start =
-        range.startContainer instanceof Element
-          ? range.startContainer
-          : range.startContainer.parentElement
-      const pageEl = start?.closest<HTMLElement>('.page')
-      const n = Number(pageEl?.dataset.pageNumber ?? 0)
+      // The page is whichever one the selected text sits on (the selection may start in a margin
+      // or between pages); a selection across pages is highlighted on its first page.
       const rects: Selection['rects'] = []
-      if (pageEl) {
+      let n = 0
+      const pages = [...body.querySelectorAll<HTMLElement>('.page')]
+      const inner = (
+        el: HTMLElement
+      ): { left: number; top: number; width: number; height: number } => {
         // The highlight layer is positioned in the page's padding box (pdf.js pages have a border).
-        const bb = pageEl.getBoundingClientRect()
-        const pr = {
-          left: bb.left + pageEl.clientLeft,
-          top: bb.top + pageEl.clientTop,
-          width: pageEl.clientWidth,
-          height: pageEl.clientHeight
+        const bb = el.getBoundingClientRect()
+        return {
+          left: bb.left + el.clientLeft,
+          top: bb.top + el.clientTop,
+          width: el.clientWidth,
+          height: el.clientHeight
         }
-        for (const r of range.getClientRects()) {
-          if (r.width < 1 || r.height < 1) continue
-          if (r.bottom < pr.top || r.top > pr.top + pr.height) continue
-          rects.push([
-            (r.left - pr.left) / pr.width,
-            (r.top - pr.top) / pr.height,
-            r.width / pr.width,
-            r.height / pr.height
-          ])
+      }
+      let pr: ReturnType<typeof inner> | null = null
+      for (const r of range.getClientRects()) {
+        if (r.width < 1 || r.height < 1) continue
+        if (!pr) {
+          const el = pages.find((p) => {
+            const b = p.getBoundingClientRect()
+            return r.top + r.height / 2 >= b.top && r.top + r.height / 2 <= b.bottom
+          })
+          if (!el) continue
+          n = Number(el.dataset.pageNumber ?? 0)
+          pr = inner(el)
         }
+        const cy = r.top + r.height / 2
+        if (cy < pr.top || cy > pr.top + pr.height) continue
+        rects.push([
+          (r.left - pr.left) / pr.width,
+          (r.top - pr.top) / pr.height,
+          r.width / pr.width,
+          r.height / pr.height
+        ])
       }
       const box = range.getBoundingClientRect()
       const rb = root.current.getBoundingClientRect()
@@ -534,7 +545,7 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
                       key={h.id}
                       className="reader-side-item reader-note-item"
                       onClick={(e) => {
-                        if (h.page) handle?.goTo(h.page)
+                        handle?.showHighlight(h)
                         setNote({
                           id: h.id,
                           x: 260,

@@ -132,6 +132,13 @@ export function MdReader({
         if (r.top < cr.top + 40 || r.bottom > cr.bottom - 60)
           container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
       },
+      showHighlight: (h) => {
+        const f = findRange(root, h.text)
+        if (!f) return
+        const r = f.range.getBoundingClientRect()
+        const cr = container.getBoundingClientRect()
+        container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
+      },
       outline: async () =>
         [...root.querySelectorAll<HTMLElement>('h1,h2,h3')].map((h): OutlineItem => ({
           title: h.textContent ?? '',

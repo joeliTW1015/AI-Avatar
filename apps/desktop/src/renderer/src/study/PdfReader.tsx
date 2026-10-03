@@ -74,8 +74,17 @@ export function PdfReader({
         layer.className = 'hl-layer'
         pageEl.appendChild(layer)
       }
+      const mine = hl.current.filter((x) => x.page === n)
+      // Unchanged since the last draw: leave it (this runs on every view update).
+      const sig = mine.map((h) => `${h.id}:${h.note ? 1 : 0}`).join()
+      if (
+        layer.dataset.sig === sig &&
+        layer.childElementCount === mine.reduce((c, h) => c + h.rects.length, 0)
+      )
+        continue
+      layer.dataset.sig = sig
       layer.replaceChildren()
-      for (const h of hl.current.filter((x) => x.page === n)) {
+      for (const h of mine) {
         for (const [x, y, w, ht] of h.rects) {
           const r = document.createElement('div')
           r.className = 'hl-rect'
@@ -133,6 +142,8 @@ export function PdfReader({
     eventBus.on(
       'updateviewarea',
       (e: { location?: { pageNumber: number; left: number; top: number } }) => {
+        // pdf.js may have rebuilt a page while scrolling or zooming: make sure its highlights are there.
+        drawHighlights()
         if (tracking && e.location)
           cb.current.onView(e.location.pageNumber, e.location.left, e.location.top)
       }
@@ -206,6 +217,18 @@ export function PdfReader({
         const cr = container.getBoundingClientRect()
         if (r && (r.top < cr.top + 40 || r.bottom > cr.bottom - 60))
           container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
+      },
+      showHighlight: (h) => {
+        const pageEl = container.querySelector<HTMLElement>(`.page[data-page-number="${h.page}"]`)
+        if (!pageEl || !h.rects.length) {
+          if (h.page) v.currentPageNumber = h.page
+          return
+        }
+        // The page's box is laid out even before it is drawn, so no need to wait for rendering.
+        const cr = container.getBoundingClientRect()
+        const top = pageEl.getBoundingClientRect().top - cr.top + container.scrollTop
+        const y = top + pageEl.clientTop + h.rects[0][1] * pageEl.clientHeight
+        container.scrollTo({ top: Math.max(0, y - cr.height / 3), behavior: 'smooth' })
       },
       outline: async () => {
         const raw = ((await pdfDoc.current?.getOutline()) ?? []) as RawOutline[]
