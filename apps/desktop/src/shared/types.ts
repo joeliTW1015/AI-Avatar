@@ -527,8 +527,12 @@ export interface StudyHighlight {
   page: number
   /** PDF: boxes on the page as fractions of its width / height [x, y, w, h] */
   rects: [number, number, number, number][]
-  /** The highlighted text (Markdown: located again by this plus its context) */
+  /** The highlighted text (Markdown: searched for when `at` no longer fits) */
   text: string
+  /** Markdown: position in the rendered text (characters without whitespace) and the text there,
+   *  so the passage is found exactly, even inside math or lists */
+  at?: [number, number]
+  flat?: string
   prefix?: string
   suffix?: string
   note?: string

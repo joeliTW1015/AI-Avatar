@@ -13,7 +13,7 @@ import { errText } from '../hud/tabs'
 import { MdReader } from './MdReader'
 import { PdfReader } from './PdfReader'
 import type { OutlineItem, ReaderHandle } from './reader'
-import { chunk, type ReadChunk } from './text'
+import { chunk, flatOffsets, readableText, type ReadChunk } from './text'
 
 const uid = (): string => Math.random().toString(36).slice(2, 10)
 
@@ -44,6 +44,8 @@ interface Selection {
   text: string
   page: number
   rects: [number, number, number, number][]
+  /** Markdown: where the selection is in the rendered text */
+  anchor?: { at: [number, number]; flat: string }
   /** Toolbar position (relative to the reader) */
   x: number
   y: number
@@ -176,11 +178,14 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
     // Let the selection settle (a click inside a selection clears it after mouseup).
     requestAnimationFrame(() => {
       const s = window.getSelection()
-      const text = s?.toString().trim() ?? ''
-      if (!s || !text || !s.rangeCount || !root.current) return setSel(null)
+      if (!s || s.isCollapsed || !s.rangeCount || !root.current) return setSel(null)
       const range = s.getRangeAt(0)
       const body = root.current.querySelector('.pdf-box, .md-box')
       if (!body?.contains(range.commonAncestorContainer)) return setSel(null)
+      // Markdown: formulas as LaTeX (the selection's own text drops or garbles them).
+      const mdRoot = body.querySelector('.md-page')
+      const text = (mdRoot ? readableText(range) : s.toString()).trim()
+      if (!text) return setSel(null)
       // The page is whichever one the selected text sits on (the selection may start in a margin
       // or between pages); a selection across pages is highlighted on its first page.
       const rects: Selection['rects'] = []
@@ -219,12 +224,15 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
           r.height / pr.height
         ])
       }
+      // Markdown: anchor by position now (clicking a toolbar button may clear the selection).
+      const anchor = mdRoot ? (flatOffsets(mdRoot, range) ?? undefined) : undefined
       const box = range.getBoundingClientRect()
       const rb = root.current.getBoundingClientRect()
       setSel({
         text,
         page: n,
         rects,
+        anchor,
         x: Math.min(Math.max(box.left + box.width / 2 - rb.left, 150), rb.width - 150),
         y: Math.max(box.top - rb.top - 46, 52)
       })
@@ -238,6 +246,7 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
       page: sel.page,
       rects: sel.rects,
       text: sel.text,
+      ...(sel.anchor ?? {}),
       createdAt: Date.now()
     }
     update((a) => ({ ...a, highlights: [...a.highlights, h] }))
@@ -544,12 +553,17 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
                     <button
                       key={h.id}
                       className="reader-side-item reader-note-item"
-                      onClick={(e) => {
+                      onClick={() => {
                         handle?.showHighlight(h)
+                        // The highlight lands a third of the way down: open its note below it,
+                        // not over it.
+                        const rb = root.current!.getBoundingClientRect()
+                        const doc = root.current!.querySelector('.reader-doc')!
+                        const db = doc.getBoundingClientRect()
                         setNote({
                           id: h.id,
                           x: 260,
-                          y: e.clientY - root.current!.getBoundingClientRect().top
+                          y: Math.min(db.top - rb.top + db.height * 0.62, rb.height - 240)
                         })
                       }}
                     >

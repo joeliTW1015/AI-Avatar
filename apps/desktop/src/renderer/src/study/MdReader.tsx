@@ -6,7 +6,7 @@ import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import type { StudyHighlight } from '../../../shared/types'
 import type { OutlineItem, ReaderHandle } from './reader'
-import { chunk, findRange, paint, type ReadChunk } from './text'
+import { chunk, findRange, flatten, locate, paint, type ReadChunk } from './text'
 
 /** Blocks that are read aloud one after another */
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,figcaption'
@@ -65,8 +65,9 @@ export function MdReader({
   useEffect(() => {
     const root = body.current
     if (!root) return
+    const flat = flatten(root)
     ranges.current = highlights
-      .map((h) => ({ id: h.id, range: findRange(root, h.text)?.range }))
+      .map((h) => ({ id: h.id, range: locate(flat, h) ?? undefined }))
       .filter((x): x is { id: string; range: Range } => !!x.range)
     paint(
       'study-hl',
@@ -133,9 +134,9 @@ export function MdReader({
           container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
       },
       showHighlight: (h) => {
-        const f = findRange(root, h.text)
-        if (!f) return
-        const r = f.range.getBoundingClientRect()
+        const range = locate(flatten(root), h)
+        if (!range) return
+        const r = range.getBoundingClientRect()
         const cr = container.getBoundingClientRect()
         container.scrollBy({ top: r.top - cr.top - cr.height / 3, behavior: 'smooth' })
       },
