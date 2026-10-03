@@ -98,30 +98,44 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
 
   // Annotations are saved shortly after each change.
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef<{ path: string; ann: StudyAnnotations } | null>(null)
+  const flush = useCallback((): void => {
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    if (pending.current)
+      void window.api.studySaveAnnotations(pending.current.path, pending.current.ann)
+    pending.current = null
+  }, [])
+  // Leaving the page (another tab) saves the reading position at once, before it is reopened.
+  useEffect(() => flush, [flush])
   const update = useCallback(
     (fn: (a: StudyAnnotations) => StudyAnnotations): void => {
       setAnn((a) => {
         if (!a || !doc) return a
         const next = fn(a)
         if (saveTimer.current) clearTimeout(saveTimer.current)
-        saveTimer.current = setTimeout(
-          () => void window.api.studySaveAnnotations(doc.path, next),
-          400
-        )
+        pending.current = { path: doc.path, ann: next }
+        saveTimer.current = setTimeout(flush, 400)
         return next
       })
     },
-    [doc]
+    [doc, flush]
   )
 
-  const onPos = useCallback(
-    (p: number, n: number) => {
-      useStore.getState().setStudyPos({ page: p, pages: n })
-      setPageInput(String(p))
-      if (n > 1) update((a) => (a.lastPage === p ? a : { ...a, lastPage: p }))
-    },
+  const onView = useCallback(
+    (p: number, left: number, top: number) =>
+      update((a) => ({ ...a, lastPage: p, lastLeft: left, lastTop: top })),
     [update]
   )
+  const onScroll = useCallback(
+    (f: number) => update((a) => (a.lastScroll === f ? a : { ...a, lastScroll: f })),
+    [update]
+  )
+
+  const onPos = useCallback((p: number, n: number) => {
+    useStore.getState().setStudyPos({ page: p, pages: n })
+    setPageInput(String(p))
+  }, [])
 
   // Reading aloud: main says which chunk is playing.
   useEffect(
@@ -175,10 +189,17 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
       const n = Number(pageEl?.dataset.pageNumber ?? 0)
       const rects: Selection['rects'] = []
       if (pageEl) {
-        const pr = pageEl.getBoundingClientRect()
+        // The highlight layer is positioned in the page's padding box (pdf.js pages have a border).
+        const bb = pageEl.getBoundingClientRect()
+        const pr = {
+          left: bb.left + pageEl.clientLeft,
+          top: bb.top + pageEl.clientTop,
+          width: pageEl.clientWidth,
+          height: pageEl.clientHeight
+        }
         for (const r of range.getClientRects()) {
           if (r.width < 1 || r.height < 1) continue
-          if (r.bottom < pr.top || r.top > pr.bottom) continue
+          if (r.bottom < pr.top || r.top > pr.top + pr.height) continue
           rects.push([
             (r.left - pr.left) / pr.width,
             (r.top - pr.top) / pr.height,
@@ -538,9 +559,15 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
             <PdfReader
               data={doc.data as ArrayBuffer}
               startPage={doc.annotations.lastPage}
+              startAt={
+                doc.annotations.lastTop !== undefined
+                  ? { left: doc.annotations.lastLeft ?? 0, top: doc.annotations.lastTop }
+                  : undefined
+              }
               highlights={ann.highlights}
               onReady={setHandle}
               onPos={onPos}
+              onView={onView}
               onText={
                 doc.indexed
                   ? undefined
@@ -557,6 +584,7 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
               text={doc.data as string}
               session={page.appSessionId}
               startScroll={doc.annotations.lastScroll}
+              onScroll={onScroll}
               highlights={ann.highlights}
               onReady={setHandle}
               onPos={onPos}

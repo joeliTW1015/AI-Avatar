@@ -551,6 +551,9 @@ export interface StudyAnnotations {
   highlights: StudyHighlight[]
   /** Where the reader was last (PDF page, or Markdown scroll fraction) */
   lastPage?: number
+  /** PDF: the view's top-left within that page, in PDF units */
+  lastTop?: number
+  lastLeft?: number
   lastScroll?: number
 }
 

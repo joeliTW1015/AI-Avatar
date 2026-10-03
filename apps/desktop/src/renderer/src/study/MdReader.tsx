@@ -36,6 +36,7 @@ export function MdReader({
   text,
   session,
   startScroll,
+  onScroll,
   highlights,
   onReady,
   onPos,
@@ -45,6 +46,8 @@ export function MdReader({
   /** The study session (for the document-relative image URLs) */
   session: string
   startScroll?: number
+  /** The scroll position (fraction of the document) changed */
+  onScroll: (fraction: number) => void
   highlights: StudyHighlight[]
   onReady: (h: ReaderHandle) => void
   onPos: (page: number, pages: number) => void
@@ -53,9 +56,9 @@ export function MdReader({
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const ranges = useRef<{ id: string; range: Range }[]>([])
-  const cb = useRef({ onReady, onPos, onHighlightClick })
+  const cb = useRef({ onReady, onPos, onScroll, onHighlightClick })
   useEffect(() => {
-    cb.current = { onReady, onPos, onHighlightClick }
+    cb.current = { onReady, onPos, onScroll, onHighlightClick }
   })
 
   // Stored highlights → ranges in the rendered text.
@@ -141,11 +144,15 @@ export function MdReader({
         container.scrollTop = f * (container.scrollHeight - container.clientHeight)
       }
     }
+    const onScrolled = (): void =>
+      cb.current.onScroll(Math.round(handle.scrollFraction() * 1e4) / 1e4)
     // Let the math and images lay out before restoring the position.
     requestAnimationFrame(() => {
       if (startScroll) handle.scrollTo(startScroll)
       cb.current.onReady(handle)
       cb.current.onPos(1, 1)
+      // Remember where the reader is (only after the saved spot was restored).
+      container.addEventListener('scroll', onScrolled, { passive: true })
     })
 
     // A click on highlighted text opens its note.

@@ -32,17 +32,23 @@ interface RawOutline {
 export function PdfReader({
   data,
   startPage,
+  startAt,
   highlights,
   onReady,
   onPos,
+  onView,
   onText,
   onHighlightClick
 }: {
   data: ArrayBuffer
   startPage?: number
+  /** Where in that page the view was (PDF units from the page's top-left) */
+  startAt?: { left: number; top: number }
   highlights: StudyHighlight[]
   onReady: (h: ReaderHandle) => void
   onPos: (page: number, pages: number) => void
+  /** The view moved: its page and top-left in PDF units */
+  onView: (page: number, left: number, top: number) => void
   /** The text of every page, once (for the tutor's index) */
   onText?: (pages: string[]) => void
   onHighlightClick: (id: string, at: { x: number; y: number }) => void
@@ -53,9 +59,9 @@ export function PdfReader({
   const pdfDoc = useRef<PDFDocumentProxy | null>(null)
   const hl = useRef(highlights)
   const [error, setError] = useState<string | null>(null)
-  const cb = useRef({ onReady, onPos, onText, onHighlightClick })
+  const cb = useRef({ onReady, onPos, onView, onText, onHighlightClick })
   useEffect(() => {
-    cb.current = { onReady, onPos, onText, onHighlightClick }
+    cb.current = { onReady, onPos, onView, onText, onHighlightClick }
   })
 
   /** Boxes for the stored highlights on every rendered page */
@@ -111,8 +117,26 @@ export function PdfReader({
 
     eventBus.on('pagesinit', () => {
       v.currentScaleValue = 'page-width'
-      if (startPage && startPage > 1) v.currentPageNumber = startPage
+      if (startPage && startPage > 1) {
+        // Back to the exact spot, not just the top of the page.
+        if (startAt)
+          v.scrollPageIntoView({
+            pageNumber: startPage,
+            destArray: [null, { name: 'XYZ' }, startAt.left, startAt.top, null]
+          })
+        else v.currentPageNumber = startPage
+      }
+      // The view events while the document settles must not overwrite the saved spot.
+      setTimeout(() => (tracking = true), 600)
     })
+    let tracking = false
+    eventBus.on(
+      'updateviewarea',
+      (e: { location?: { pageNumber: number; left: number; top: number } }) => {
+        if (tracking && e.location)
+          cb.current.onView(e.location.pageNumber, e.location.left, e.location.top)
+      }
+    )
     eventBus.on('pagechanging', (e: { pageNumber: number }) =>
       cb.current.onPos(e.pageNumber, v.pagesCount)
     )
