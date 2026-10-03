@@ -27,6 +27,7 @@ docs/BACKLOG.md        ideas discussed but not built yet — check it before pro
 npm run dev                          # app (dev server)
 npm run voice                        # TTS :9880 + STT :9881 by hand (the app also starts them itself)
 services/desktop/install.sh          # package as AppImage → ~/Applications + app launcher
+services/desktop/ship.sh "msg"        # check + commit + push + install (after every finished change)
 cd apps/desktop && npm run typecheck && npm run lint && npx electron-vite build
 services/avatar/convert-xps.sh chloe # rebuild Chloe's VRM (Blender at ~/.local/opt/blender)
 ```
@@ -44,7 +45,7 @@ No test suite: verify behaviour by driving the built app (skill `avatar-app-veri
 
 - Design: Detroit-Become-Human **light** UI (white/grey, 1px lines, one blue accent; amber = working, red = alert). No XP/levels/achievements; DBH-style narrative feedback (relationship ▲▼, software instability, chapter cards) is fine. Nav top-left, Objective top-right, permission modes in English (Ask / Accept Edits / Plan).
 - Game-ripped assets and extracted voice data are personal use only and gitignored (`characters/*/source/`, `characters/*/voice/`, `characters/*/voice_ref.wav`, `characters/chloe/model.vrm`). Never commit or redistribute them.
-- Don't commit unless asked. Git features are tested in throwaway repos, never this one.
+- A finished feature or fix is shipped right away, without asking: `services/desktop/ship.sh "subject" ["body"…]` (typecheck + lint → commit → push → install; set `SHIP_TRAILER` to the commit trailer). Verify it first (skill `avatar-app-verify`). Anything else (experiments, half-done work) is not committed unless asked. Git features are tested in throwaway repos, never this one.
 - Tests change `~/.config/ai-avatar/{settings.json,usage.jsonl}` and start servers on 9880/9881 (the app stops its own on quit) — clean up afterwards.
 - Save tokens: crop screenshots, prefer `eval` over screenshots, read only the files a skill points to.
 
