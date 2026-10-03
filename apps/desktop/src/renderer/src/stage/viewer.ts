@@ -57,6 +57,7 @@ const LED_NORMAL = new THREE.Vector3(-0.75, 0.05, 0.65).normalize()
  */
 export class Viewer {
   private renderer: THREE.WebGLRenderer
+  private modelVisible = true
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(22, 1, 0.1, 20)
   private timer = new THREE.Timer()
@@ -217,6 +218,7 @@ export class Viewer {
         if (m.alphaTest > 0) m.alphaToCoverage = true
     })
     this.scene.add(vrm.scene)
+    vrm.scene.visible = this.modelVisible
     this.vrm = vrm
     this.mixer = new THREE.AnimationMixer(vrm.scene)
     this.mixer.addEventListener('finished', this.onMotionFinished)
@@ -317,6 +319,12 @@ export class Viewer {
 
   setBusy(b: boolean): void {
     this.busy = b
+  }
+
+  /** Hide or show the model (and its LED); voice, backdrop and everything else keep running. */
+  setModelVisible(on: boolean): void {
+    this.modelVisible = on
+    if (this.vrm) this.vrm.scene.visible = on
   }
 
   setFollowCursor(on: boolean): void {

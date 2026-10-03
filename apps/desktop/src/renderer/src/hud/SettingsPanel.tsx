@@ -816,6 +816,11 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         </Field>
       </div>
       <Toggle
+        checked={settings.ui.showModel}
+        onChange={(showModel) => set('ui', { showModel })}
+        label="顯示 3D 模型（關閉後桌面和 Pet 都不顯示她；場景、語音、字幕和其他介面照常）"
+      />
+      <Toggle
         checked={settings.ui.followCursor}
         onChange={(followCursor) => set('ui', { followCursor })}
         label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"

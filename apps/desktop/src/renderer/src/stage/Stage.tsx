@@ -60,6 +60,8 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const setSpeaking = useStore((s) => s.setSpeaking)
   const volume = useStore((s) => s.settings?.voice.volume ?? 1)
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
+  // Off hides her in the pet window too (the pet is then an empty transparent window).
+  const showModel = useStore((s) => s.settings?.ui.showModel ?? true)
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
   // The menu look paints the scene behind her; the pet window needs to stay see-through.
   const stageLook = pet ? 'studio' : 'menu'
@@ -76,6 +78,10 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     viewerRef.current?.setLipSync(lipSync)
   }, [lipSync])
+
+  useEffect(() => {
+    viewerRef.current?.setModelVisible(showModel)
+  }, [showModel, progress])
 
   useEffect(() => {
     viewerRef.current?.setFollowCursor(followCursor)

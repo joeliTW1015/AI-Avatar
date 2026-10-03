@@ -233,6 +233,8 @@ export interface AppSettings {
     /** Slash command names (without "/") shown as one-click chips */
     pinnedCommands: string[]
     /** Eyes and head follow the mouse while idle */
+    /** Show the 3D model (off: scene, voice, subtitles and HUD stay, in the pet window too) */
+    showModel: boolean
     followCursor: boolean
     /** The stage background (a 3D place or a colour); the pet is always transparent */
     scene: SceneId

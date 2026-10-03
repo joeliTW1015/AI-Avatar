@@ -65,6 +65,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   ui: {
     pinnedCommands: ['compact', 'clear', 'review'],
+    showModel: true,
     followCursor: true,
     scene: 'window-light',
     notifications: { permission: true, done: true },
