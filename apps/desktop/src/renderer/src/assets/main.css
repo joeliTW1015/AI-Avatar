@@ -667,22 +667,37 @@ body[data-resizing='1'] canvas {
   gap: 0;
   padding: 0 12px;
   border-bottom: 1px solid var(--hairline-soft);
+}
+/* The pages shrink with the panel (names get cut with an ellipsis, down to a floor); past that
+   the list scrolls on its own, so the + never leaves the strip. */
+.tab-list {
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .tab-item {
   display: flex;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 104px;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
 .tab-item[data-active='1'] {
   border-bottom-color: var(--signal);
+  /* The page you are on shrinks last */
+  flex-shrink: 0.25;
+  min-width: 120px;
 }
 .tab {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
   max-width: 180px;
   padding: 10px 4px 9px 10px;
   border: 0;
@@ -740,6 +755,7 @@ body[data-resizing='1'] canvas {
   border-color: var(--signal);
 }
 .tab-close {
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--mist);
@@ -747,6 +763,12 @@ body[data-resizing='1'] canvas {
   font-size: 14px;
   cursor: pointer;
   opacity: 0;
+}
+.tab-item:not([data-active='1']):not(:hover) .tab-close {
+  /* A background page shows no × until the pointer is over it, and gives the name the room */
+  width: 0;
+  padding: 0;
+  overflow: hidden;
 }
 .tab-item:hover .tab-close,
 .tab-item[data-active='1'] .tab-close,
@@ -757,6 +779,7 @@ body[data-resizing='1'] canvas {
   color: var(--alert);
 }
 .tab-new {
+  flex: none;
   border: 0;
   background: transparent;
   color: var(--graphite);

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { logOf, switchTab, useStore } from '../store/store'
 import { MODE_MARK, MODE_NAME } from './sessionText'
 import { closeTab } from './tabs'
@@ -30,36 +31,46 @@ export function TabStrip(): React.JSX.Element | null {
       .join(',')
   ).split(',') as TabState[]
 
+  // Too many pages for the width: the list scrolls, and the active one stays in view.
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    list.current
+      ?.querySelector('[data-active="1"]')
+      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [active, tabs.length])
+
   return (
     <div className="tab-strip" role="tablist" aria-label="Pages">
-      {tabs.map((t, i) => (
-        <div className="tab-item" key={t.id} data-active={t.id === active ? '1' : '0'}>
-          <button
-            role="tab"
-            aria-selected={t.id === active}
-            className="tab"
-            data-mode={t.mode}
-            title={`${MODE_NAME[t.mode]} · ${t.name}\n${t.doc ?? t.cwd}${
-              STATE_TEXT[states[i]] ? `\n${STATE_TEXT[states[i]]}` : ''
-            }\nCtrl+${i + 1}`}
-            onClick={() => switchTab(t.id)}
-          >
-            <span className="tab-mode" aria-hidden="true">
-              {MODE_MARK[t.mode]}
-            </span>
-            <span className="tab-dot" data-state={states[i]} aria-hidden="true" />
-            <span className="tab-name">{t.name}</span>
-          </button>
-          <button
-            className="tab-close"
-            aria-label={`Close ${t.name}`}
-            title="Close page (Ctrl+W) · the session stays in Sessions"
-            onClick={() => void closeTab(t.id)}
-          >
-            ×
-          </button>
-        </div>
-      ))}
+      <div className="tab-list" ref={list}>
+        {tabs.map((t, i) => (
+          <div className="tab-item" key={t.id} data-active={t.id === active ? '1' : '0'}>
+            <button
+              role="tab"
+              aria-selected={t.id === active}
+              className="tab"
+              data-mode={t.mode}
+              title={`${MODE_NAME[t.mode]} · ${t.name}\n${t.doc ?? t.cwd}${
+                STATE_TEXT[states[i]] ? `\n${STATE_TEXT[states[i]]}` : ''
+              }\nCtrl+${i + 1}`}
+              onClick={() => switchTab(t.id)}
+            >
+              <span className="tab-mode" aria-hidden="true">
+                {MODE_MARK[t.mode]}
+              </span>
+              <span className="tab-dot" data-state={states[i]} aria-hidden="true" />
+              <span className="tab-name">{t.name}</span>
+            </button>
+            <button
+              className="tab-close"
+              aria-label={`Close ${t.name}`}
+              title="Close page (Ctrl+W) · the session stays in Sessions"
+              onClick={() => void closeTab(t.id)}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
       <button
         className="tab-new"
         aria-label="New page"
