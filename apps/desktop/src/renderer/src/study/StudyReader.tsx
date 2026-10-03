@@ -10,6 +10,7 @@ import { ask } from './ask'
 import { StudyViewSwitch } from './StudyViewSwitch'
 import { activePage, useStore } from '../store/store'
 import { errText } from '../hud/tabs'
+import { Markdown } from '../hud/Markdown'
 import { MdReader } from './MdReader'
 import { PdfReader } from './PdfReader'
 import type { OutlineItem, ReaderHandle } from './reader'
@@ -49,6 +50,11 @@ interface Selection {
   /** Toolbar position (relative to the reader) */
   x: number
   y: number
+}
+
+/** A highlighted passage: Markdown documents keep their formulas as $…$, shown as math. */
+function Quoted({ text, math }: { text: string; math: boolean }): React.JSX.Element {
+  return math && text.includes('$') ? <Markdown text={text} /> : <>{text}</>
 }
 
 /** The study page's reader (PDF or Markdown) — shown in place of the stage on study pages. */
@@ -568,7 +574,9 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
                       }}
                     >
                       {h.page > 0 && <span className="label">p.{h.page}</span>}
-                      <span className="reader-note-quote">{h.text}</span>
+                      <span className="reader-note-quote">
+                        <Quoted text={h.text} math={doc?.kind === 'md'} />
+                      </span>
                       {h.note && <span className="reader-note-text">{h.note}</span>}
                     </button>
                   ))
@@ -714,7 +722,9 @@ function Reader({ page }: { page: TabInfo }): React.JSX.Element {
               ×
             </button>
           </header>
-          <blockquote className="note-quote">{editing.text}</blockquote>
+          <blockquote className="note-quote">
+            <Quoted text={editing.text} math={doc?.kind === 'md'} />
+          </blockquote>
           <textarea
             className="note-text"
             autoFocus

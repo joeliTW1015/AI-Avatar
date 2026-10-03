@@ -3960,6 +3960,13 @@ html.pet body {
   color: inherit;
   outline: none;
 }
+.reader-note-quote p,
+.note-quote p {
+  margin: 0;
+}
+.reader-note-quote .katex-display {
+  margin: 2px 0;
+}
 .reader-note-quote {
   display: -webkit-box;
   -webkit-line-clamp: 3;
