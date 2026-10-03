@@ -8,6 +8,7 @@ import rehypeHighlight from 'rehype-highlight'
 import 'highlight.js/styles/github.css'
 import { LINKS, keepFileLinks } from './mdLinks'
 import { copyText } from './copy'
+import { prepareMath } from './mathText'
 
 export function CopyButton({
   text,
@@ -71,24 +72,6 @@ const COMPONENTS: Components = {
       <table>{children}</table>
     </div>
   )
-}
-
-/**
- * Math the way Claude writes it, without eating prices: \( \) and \[ \] become $ / $$, and a
- * dollar sign before an amount ("$5", "$1,200.50") stays a dollar sign. Code is left alone.
- */
-function prepareMath(md: string): string {
-  return md
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part
-            .replace(/\\\[([\s\S]+?)\\\]/g, (_, m: string) => `\n$$\n${m.trim()}\n$$\n`)
-            .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => `$${m.trim()}$`)
-            .replace(/(^|[^\\$])\$(?=\d[\d,]*(?:\.\d+)?(?:[KkMmBb])?(?:[\s,.;:!?)/]|$))/gm, '$1\\$')
-    )
-    .join('')
 }
 
 /**

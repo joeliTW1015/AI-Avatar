@@ -251,10 +251,39 @@ export function LogPanel(): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
+  const toBottom = (): void => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
+  useEffect(() => {
+    if (stick.current) toBottom()
+  }, [items])
+
+  // Coming back to a page starts at the latest message, whatever the last page's scroll said.
+  const pageId = useStore((s) => s.activeTab)
+  useEffect(() => {
+    stick.current = true
+    toBottom()
+  }, [pageId])
+
+  // Rendered Markdown, code highlighting and images settle after the entries mount, growing the
+  // log below the view: while following, keep following.
   useEffect(() => {
     const el = ref.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [items])
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => stick.current && toBottom())
+    const watch = (): void => {
+      ro.disconnect()
+      for (const child of el.children) ro.observe(child)
+    }
+    watch()
+    const mo = new MutationObserver(watch)
+    mo.observe(el, { childList: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [])
 
   return (
     <div

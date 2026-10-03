@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
+import { prepareMath } from '../hud/mathText'
 import type { StudyHighlight } from '../../../shared/types'
 import type { OutlineItem, ReaderHandle } from './reader'
 import { chunk, findRange, flatten, locate, paint, type ReadChunk } from './text'
@@ -23,7 +24,7 @@ const Body = memo(function Body({ text, session }: { text: string; session: stri
       rehypePlugins={[rehypeKatex]}
       urlTransform={urlTransform}
     >
-      {text}
+      {prepareMath(text)}
     </ReactMarkdown>
   )
 })
