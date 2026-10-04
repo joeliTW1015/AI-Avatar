@@ -69,6 +69,19 @@ export class TodoService {
     }
   }
 
+  /** New order of the open items (`ids`); finished ones stay where they are */
+  reorder(ids: string[]): void {
+    const open = new Map(this.open().map((t) => [t.id, t]))
+    const next = ids.flatMap((id) => open.get(id) ?? [])
+    // Anything the caller left out keeps its relative place at the end
+    const rest = this.open().filter((t) => !ids.includes(t.id))
+    const order = [...next, ...rest]
+    if (order.every((t, i) => t.id === this.open()[i].id)) return
+    let i = 0
+    this.items = this.items.map((t) => (t.doneAt ? t : order[i++]))
+    this.save()
+  }
+
   remove(id: string): void {
     const n = this.items.length
     this.items = this.items.filter((t) => t.id !== id)

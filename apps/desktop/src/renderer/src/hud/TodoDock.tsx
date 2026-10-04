@@ -14,6 +14,10 @@ export function TodoDock(): React.JSX.Element {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
 
+  // Drag a row to reorder: `drag` is the row being moved, `over` the row it hovers (+ which half)
+  const [drag, setDrag] = useState<string | null>(null)
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null)
+
   const open = todos.filter((t) => !t.doneAt)
   const done = todos.filter((t) => t.doneAt).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
 
@@ -27,6 +31,26 @@ export function TodoDock(): React.JSX.Element {
     } catch (err) {
       setError(errText(err))
     }
+  }
+
+  /** Move `id` next to `target` (before it, or after it) */
+  const move = (id: string, target: string, after: boolean): void => {
+    if (id === target) return
+    const ids = open.map((t) => t.id).filter((x) => x !== id)
+    ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id)
+    if (ids.some((x, i) => x !== open[i].id)) {
+      play('tab')
+      void window.api.todosReorder(ids)
+    }
+  }
+
+  /** Alt+↑ / Alt+↓ on a row moves it one place */
+  const nudge = (e: React.KeyboardEvent, id: string): void => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+    e.preventDefault()
+    const i = open.findIndex((t) => t.id === id)
+    const to = open[e.key === 'ArrowUp' ? i - 1 : i + 1]
+    if (to) move(id, to.id, e.key === 'ArrowDown')
   }
 
   const toggle = (id: string, wasDone: boolean): void => {
@@ -66,13 +90,46 @@ export function TodoDock(): React.JSX.Element {
           {open.length > 0 && (
             <ul className="todo-list">
               {open.map((t) => (
-                <li key={t.id}>
+                <li
+                  key={t.id}
+                  draggable={open.length > 1}
+                  data-dragging={drag === t.id ? '1' : undefined}
+                  data-over={
+                    over?.id === t.id && drag !== t.id
+                      ? over.after
+                        ? 'after'
+                        : 'before'
+                      : undefined
+                  }
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', t.text)
+                    setDrag(t.id)
+                  }}
+                  onDragOver={(e) => {
+                    if (!drag) return
+                    e.preventDefault()
+                    const r = e.currentTarget.getBoundingClientRect()
+                    const after = e.clientY > r.top + r.height / 2
+                    if (over?.id !== t.id || over.after !== after) setOver({ id: t.id, after })
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (drag && over) move(drag, over.id, over.after)
+                  }}
+                  onDragEnd={() => {
+                    setDrag(null)
+                    setOver(null)
+                  }}
+                >
                   <button
                     className="todo-box"
                     role="checkbox"
                     aria-checked="false"
                     aria-label={`Done: ${t.text}`}
+                    title="Alt+↑ / Alt+↓ or drag to reorder"
                     onClick={() => toggle(t.id, false)}
+                    onKeyDown={(e) => nudge(e, t.id)}
                   />
                   <span className="todo-text">{t.text}</span>
                   <button

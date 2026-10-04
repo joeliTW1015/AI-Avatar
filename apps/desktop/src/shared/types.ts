@@ -881,6 +881,8 @@ export interface AppApi {
   todosList(): Promise<TodoEntry[]>
   todosAdd(text: string): Promise<TodoEntry>
   todosToggle(id: string): Promise<void>
+  /** New order of the open items */
+  todosReorder(ids: string[]): Promise<void>
   todosRemove(id: string): Promise<void>
   todosClearDone(): Promise<void>
   onTodos(cb: (list: TodoEntry[]) => void): () => void

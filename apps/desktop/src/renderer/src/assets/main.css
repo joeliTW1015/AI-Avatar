@@ -4625,6 +4625,18 @@ html.pet body {
   border-bottom: 1px solid var(--hairline-soft);
   animation: todo-in 260ms var(--ease) both;
 }
+.todo-list li[draggable='true'] {
+  cursor: grab;
+}
+.todo-list li[data-dragging] {
+  opacity: 0.4;
+}
+.todo-list li[data-over='before'] {
+  box-shadow: 0 -2px 0 var(--signal);
+}
+.todo-list li[data-over='after'] {
+  box-shadow: 0 2px 0 var(--signal);
+}
 @keyframes todo-in {
   from {
     opacity: 0;
