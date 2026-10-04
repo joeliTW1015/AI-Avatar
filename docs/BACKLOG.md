@@ -49,6 +49,50 @@
   - 備案：yt-dlp 抽音訊走現有 `music://` 管線，整合最完整（ducking、音量、MCP 工具全部沿用），但違反 YouTube ToS、直連網址會過期、yt-dlp 要常更新，僅限個人使用。
   - 利：官方嵌入合規；弊：廣告、部分影片禁止嵌入（錯誤 101/150）、要有 fallback 提示。
 
+## 遠端使用（2026-10-04 研究）
+
+目標：用手機或筆電打開這個 APP 的介面，模型、TTS、STT、Claude Code 都還是跑在這台 PC 上。
+
+**現況事實**
+- 這台 PC 已經裝了 Tailscale 和 Sunshine（Sunshine 服務正在跑），所以「網路可達」和「遠端桌面」兩件事都不用從零開始。
+- 渲染層（React + three.js）和主程序之間只有一條 IPC：`preload/index.ts` 約 122 個 `ipcRenderer` 呼叫、`main/index.ts` 約 117 個 `ipcMain.handle`，加上主程序主動推送的事件（`claude:event`、`avatar:event`、`music:state` 等，由 `send()` 扇出到每個視窗）。
+- 檔案類資源走自訂協定：`avatar:`（角色與場景素材）、`music:`、`scene:`、`pdfjs:`、`studydoc:`。
+- 3D 在渲染層的 WebGL 跑，語音由主程序合成後以 PCM 片段推給渲染層播放，口型和表情在渲染層算。
+
+**三條路線**
+
+1. **串流整個視窗（S，最快）**：Moonlight 連 Sunshine（已在跑），手機或筆電就是 PC 螢幕的遙控。
+   - 利：幾乎零開發；3D 和語音都在 PC 上，手機不需要 GPU。
+   - 弊：畫面是整個桌面或視窗的影像，不是為觸控設計的介面；Sunshine 要有一個真的視窗在畫面上（桌寵或主視窗）；延遲和畫質取決於網路；聲音走串流音訊（會和 PC 本機同時出聲，除非 PC 靜音）；輸入法與麥克風要另外處理。
+   - 做法：Tailscale 讓手機在外網也連得到，Sunshine 設定檔限制只開給自己的裝置，必要時給 app 做一個「遠端模式」（固定視窗大小、隱藏不適用的介面）。
+
+2. **Web 客戶端（M–L，正解）**：PC 上的主程序多開一個 HTTP + WebSocket 伺服器，同一份 React 介面在手機或筆電的瀏覽器上跑，WebSocket 取代 Electron IPC。
+   - 工作項目：
+     - 傳輸層：`window.api` 做成可替換的實作（Electron preload 或 WebSocket 轉接），`invoke` 對應請求回應，`on*` 對應訂閱；事件由 `send()` 同步送給遠端連線。
+     - 主程序：HTTP 提供打包後的 renderer 靜態檔，並把 `avatar:` / `music:` / `scene:` / `pdfjs:` / `studydoc:` 對應到 HTTP 路由（`music:` 與 `studydoc:` 要保留 Range 支援）。
+     - 驗證：必須有。這個 app 能執行 Claude Code、改檔案、核准權限，等於遠端 shell；至少要有高熵 token 或 Tailscale 身分，只綁 Tailscale 介面（不要綁 0.0.0.0），並做 Origin 檢查，防止別的網頁偷連本機。
+     - 只能在 PC 上做的功能要隱藏或換掉：選資料夾對話框（`dialog`）、開檔案（`openFileSafely`）、截圖（`capturePage`）、桌寵、系統匣、開機畫面的服務啟動、`see_screen`、本機通知。
+     - 麥克風（聽寫、對話模式）：瀏覽器要求 HTTPS 才給麥克風，Tailscale 有 `tailscale serve` / MagicDNS 憑證可用；錄音在手機端做，音訊傳回 PC 的 STT。
+     - 語音播放：PC 合成後把 PCM 片段透過 WebSocket 送到手機播放，口型時間軸（phoneme track）隨片段一起送，維持現有格式即可；PC 本機要靜音或只播給有焦點的客戶端（現有的「只有顯示她的視窗播放」機制可延伸成「只有一個客戶端播放」）。
+     - 音樂播放：同理，只有被選為「播放端」的裝置出聲。
+   - 利：介面可以針對手機重排（單欄、觸控）；網路只傳 JSON 與音訊，不用傳影像；可以多裝置同時看。
+   - 弊：工作量最大；每個新功能都要同時考慮遠端；3D 在手機上跑有風險（見下）。
+   - 3D 的取捨：Chloe 是 448 根骨頭、多張 2048 貼圖（眼睛 4096×2048）的寫實 VRM，加上泛光、模糊背景、陰影；手機的 WebGL 可能吃力（發熱、掉幀）。可行的降階：手機版預設不顯示 3D（設定已有 `ui.showModel`），只留字幕、聲音和 LED 動畫；或載入較小的貼圖與較少的後處理；筆電通常沒問題。
+
+3. **混合（M）**：手機上的介面只做「控制與對話」（Web 客戶端，不含 3D），需要看她時再用路線 1 的串流。工作量比路線 2 少，因為不用處理 WebGL 和口型。
+
+**建議順序**
+1. 先試路線 1（半天內可驗證）：Tailscale + Moonlight，確認網路、延遲和觸控操作的實際感受，決定值不值得做路線 2。
+2. 路線 2 先做「唯讀 + 對話」的最小版本：WebSocket 傳輸層、token 驗證、文字對話、權限核准、待辦與提醒；再補語音、音樂和 3D。
+3. 在傳輸層做好之前，不要新增只依賴 Electron 特有 API 的功能，至少把它們集中在少數幾個 `ipcMain.handle` 裡，之後才好隱藏。
+
+**限制與風險**
+- 安全是最大風險：遠端能核准 Claude Code 的權限請求，等於遠端執行指令。預設只允許 Tailscale 介面，不開公網，不做無驗證的模式；高風險請求（`isRisky()`）在遠端仍要明確確認。
+- PC 要開機、app 要開著；睡眠或鎖定會中斷（Wayland 下 Sunshine 擷取也受鎖定畫面影響）。可以考慮常駐模式（無視窗的主程序）。
+- 同時兩個客戶端控制同一個 session 時要決定誰的操作優先，以及事件、權限請求、`unread` 狀態怎麼同步。
+- 單一實例鎖（`requestSingleInstanceLock`）與「只有顯示她的視窗播放」目前假設只有一兩個本機視窗。
+- 手機瀏覽器的背景限制：切到別的 app 後音訊與 WebSocket 可能被暫停，提醒鈴聲不能只靠手機端播放。
+
 ## 對嘴與表情
 
 - **NVIDIA Audio2Face-3D（L）**：開源模型，從聲音直接產生 52 個 ARKit 表情權重。要替 Chloe 做 52 個表情，並在本機多跑一個 GPU 服務（要確認 VRAM 夠不夠）。
