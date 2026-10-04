@@ -1,68 +1,216 @@
 import { useRef, useState } from 'react'
 import { useStore } from '../store/store'
+import type { TodoEntry } from '../../../shared/types'
 import { errText } from './tabs'
 import { play } from './sfx'
 import { MicButton } from './MicButton'
 
-/** The user's own to-do list, always on the stage (top-left): add items, tick them off. Chloe
- *  comments on both; clearing the list is the mission-successful moment. */
+/** The pointer must travel this far before a press becomes a drag (a click stays a click) */
+const DRAG_PX = 4
+/** How near the list's edge the pointer scrolls it, and how fast (px per frame) */
+const EDGE_PX = 28
+const SCROLL_PX = 7
+/** The dragged row eases into its slot for this long before the new order is saved */
+const SETTLE_MS = 160
+/** More tasks than this and the progress strip is one bar instead of one segment per task */
+const MAX_SEGMENTS = 24
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/** What a drag in progress looks like: the row follows the pointer by `dy`, the rows it passes
+ *  make room (`to` = the place it would land) */
+interface Drag {
+  id: string
+  from: number
+  to: number
+  dy: number
+  /** Its own height: how far the rows it passes move */
+  h: number
+  settling: boolean
+}
+
+/** Row geometry measured when the drag starts (list coordinates, so scrolling does not matter) */
+interface Geo {
+  ids: string[]
+  tops: number[]
+  heights: number[]
+  y0: number
+  scroll0: number
+}
+
+/**
+ * The user's own to-do list, always on the stage (top-left): add items (typed or dictated), tick
+ * them off, drag any row (finished ones too) to reorder. Chloe comments on adding and finishing;
+ * clearing the list is the mission-successful moment. Finished tasks stay on the list, struck
+ * through, until they are cleared (or 14 days pass).
+ */
 export function TodoDock(): React.JSX.Element {
   const todos = useStore((s) => s.userTodos)
   const wantOpen = useStore((s) => s.todosOpen)
+  const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   // The briefing card lists the same items: fold the dock while it is up.
   const briefing = useStore((s) => !!s.briefing)
   const expanded = wantOpen && !briefing
   const [text, setText] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const rowEls = useRef(new Map<string, HTMLLIElement>())
 
-  // Drag a row to reorder: `drag` is the row being moved, `over` the row it hovers (+ which half)
-  const [drag, setDrag] = useState<string | null>(null)
-  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null)
+  // The order the user just made, shown until the saved list arrives (it is for `base` only)
+  const [local, setLocal] = useState<{ base: TodoEntry[]; ids: string[] } | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [fresh, setFresh] = useState<{ id: string; kind: 'added' | 'done' } | null>(null)
+  const press = useRef<{ id: string; pointerId: number; x: number; y: number } | null>(null)
+  const geo = useRef<Geo | null>(null)
+  const lastY = useRef(0)
+  const raf = useRef(0)
 
+  const byId = new Map(todos.map((t) => [t.id, t]))
+  const rows = local && local.base === todos ? local.ids.flatMap((id) => byId.get(id) ?? []) : todos
   const open = todos.filter((t) => !t.doneAt)
-  const done = todos.filter((t) => t.doneAt).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
+  const doneCount = todos.length - open.length
 
-  const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
+  const flash = (id: string, kind: 'added' | 'done'): void => {
+    setFresh({ id, kind })
+    setTimeout(() => setFresh((f) => (f?.id === id ? null : f)), 900)
+  }
 
   const add = async (value = text): Promise<void> => {
     if (!value.trim()) return
     setError(null)
     try {
-      await window.api.todosAdd(value)
+      const item = await window.api.todosAdd(value)
       setText('')
+      flash(item.id, 'added')
       play('tab')
     } catch (err) {
       setError(errText(err))
     }
   }
 
-  /** Move `id` next to `target` (before it, or after it) */
-  const move = (id: string, target: string, after: boolean): void => {
-    if (id === target) return
-    const ids = open.map((t) => t.id).filter((x) => x !== id)
-    ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, id)
-    if (ids.some((x, i) => x !== open[i].id)) {
-      play('tab')
-      void window.api.todosReorder(ids)
-    }
-  }
-
-  /** Alt+↑ / Alt+↓ on a row moves it one place */
-  const nudge = (e: React.KeyboardEvent, id: string): void => {
-    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-    e.preventDefault()
-    const i = open.findIndex((t) => t.id === id)
-    const to = open[e.key === 'ArrowUp' ? i - 1 : i + 1]
-    if (to) move(id, to.id, e.key === 'ArrowDown')
-  }
-
   const toggle = (id: string, wasDone: boolean): void => {
     // Ticking the last open item plays the mission result instead of the tick.
     const last = !wasDone && open.length === 1
     if (!last) play(wasDone ? 'unlisten' : 'objective')
+    if (!wasDone) flash(id, 'done')
     void window.api.todosToggle(id)
   }
+
+  /** Save a new order (shown at once; the saved list replaces it when it arrives) */
+  const commit = (ids: string[]): void => {
+    if (ids.every((id, i) => id === rows[i]?.id)) return
+    setLocal({ base: todos, ids })
+    play('tab')
+    void window.api.todosReorder(ids)
+  }
+
+  /** Alt+↑ / Alt+↓ on a row moves it one place */
+  const nudge = (e: React.KeyboardEvent, i: number): void => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+    e.preventDefault()
+    const j = e.key === 'ArrowUp' ? i - 1 : i + 1
+    if (j < 0 || j >= rows.length) return
+    const ids = rows.map((t) => t.id)
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    commit(ids)
+  }
+
+  /** Where the dragged row is now, and which place it would land in */
+  const track = (): void => {
+    const g = geo.current
+    const list = listRef.current
+    const p = press.current
+    if (!g || !list || !p) return
+    const from = g.ids.indexOf(p.id)
+    const last = g.ids.length - 1
+    // The row stays inside the list (a row dragged past the end would stretch the scroll area)
+    const min = -g.tops[from]
+    const max = g.tops[last] + g.heights[last] - g.tops[from] - g.heights[from]
+    const dy = Math.min(max, Math.max(min, lastY.current - g.y0 + list.scrollTop - g.scroll0))
+    const mid = g.tops[from] + g.heights[from] / 2 + dy
+    let to = 0
+    g.ids.forEach((_, j) => {
+      if (j !== from && g.tops[j] + g.heights[j] / 2 < mid) to++
+    })
+    setDrag((d) => (d && !d.settling ? { ...d, dy, to } : d))
+  }
+
+  /** While the pointer rests near an edge of the list, it scrolls */
+  const edgeScroll = (): void => {
+    const list = listRef.current
+    if (list && press.current) {
+      const r = list.getBoundingClientRect()
+      const y = lastY.current
+      if (y < r.top + EDGE_PX) list.scrollTop -= SCROLL_PX
+      else if (y > r.bottom - EDGE_PX) list.scrollTop += SCROLL_PX
+      track()
+      raf.current = requestAnimationFrame(edgeScroll)
+    }
+  }
+
+  const onDown = (e: React.PointerEvent<HTMLLIElement>, id: string): void => {
+    if (e.button !== 0 || rows.length < 2 || (e.target as Element).closest('button, input')) return
+    press.current = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+    lastY.current = e.clientY
+  }
+
+  const onMove = (e: React.PointerEvent<HTMLLIElement>): void => {
+    const p = press.current
+    if (!p || p.pointerId !== e.pointerId) return
+    lastY.current = e.clientY
+    if (!geo.current) {
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_PX) return
+      const list = listRef.current
+      const ids = rows.map((t) => t.id)
+      const els = ids.map((x) => rowEls.current.get(x))
+      if (!list || els.some((el) => !el)) return
+      geo.current = {
+        ids,
+        tops: els.map((el) => el!.offsetTop),
+        heights: els.map((el) => el!.offsetHeight),
+        y0: p.y,
+        scroll0: list.scrollTop
+      }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      const from = ids.indexOf(p.id)
+      setDrag({ id: p.id, from, to: from, dy: 0, h: geo.current.heights[from], settling: false })
+      raf.current = requestAnimationFrame(edgeScroll)
+    }
+    track()
+  }
+
+  const onUp = (e: React.PointerEvent<HTMLLIElement>): void => {
+    const p = press.current
+    if (!p || p.pointerId !== e.pointerId) return
+    const g = geo.current
+    press.current = null
+    geo.current = null
+    cancelAnimationFrame(raf.current)
+    if (!g || !drag) return
+    // Ease into the slot, then save: the row lands exactly where the list will put it
+    const { from, to } = drag
+    const [lo, hi] = from < to ? [from + 1, to] : [to, from - 1]
+    const span = g.heights.slice(lo, hi + 1).reduce((a, b) => a + b, 0)
+    setDrag({ ...drag, dy: from < to ? span : -span, settling: true })
+    const ids = g.ids.filter((x) => x !== p.id)
+    ids.splice(to, 0, p.id)
+    setTimeout(() => {
+      commit(ids)
+      setDrag(null)
+    }, SETTLE_MS)
+  }
+
+  /** How far row `i` is pushed to make room for the dragged one */
+  const shift = (i: number): number => {
+    if (!drag) return 0
+    if (i === drag.from) return drag.dy
+    if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.h
+    if (drag.from > drag.to && i >= drag.to && i < drag.from) return drag.h
+    return 0
+  }
+
+  const status = todos.length === 0 ? 'EMPTY' : open.length === 0 ? 'ALL CLEAR' : null
 
   return (
     <section
@@ -71,9 +219,18 @@ export function TodoDock(): React.JSX.Element {
       aria-label="To-do list"
     >
       <header className="todo-head">
+        <span className="todo-glyph" aria-hidden="true" />
         <span className="label">To-do</span>
-        <span className="todo-count" data-clear={open.length ? undefined : '1'}>
-          {open.length ? `${open.length} open` : 'all clear'}
+        <span
+          className="todo-count"
+          data-clear={status ? (todos.length ? 'done' : 'empty') : undefined}
+          title={`${open.length} open, ${doneCount} done`}
+        >
+          {status ?? (
+            <>
+              <b>{pad(doneCount)}</b>/{pad(todos.length)}
+            </>
+          )}
         </span>
         {!briefing && (
           <button
@@ -89,65 +246,74 @@ export function TodoDock(): React.JSX.Element {
           </button>
         )}
       </header>
+      {todos.length > 0 && (
+        <div className="todo-progress" aria-hidden="true">
+          {todos.length <= MAX_SEGMENTS ? (
+            // Finished first: the strip fills from the left however the list is ordered
+            todos.map((_, i) => <span key={i} data-on={i < doneCount ? '1' : undefined} />)
+          ) : (
+            <span className="todo-bar" style={{ width: `${(doneCount / todos.length) * 100}%` }} />
+          )}
+        </div>
+      )}
       {expanded && (
         <div className="todo-body">
-          {open.length > 0 && (
-            <ul className="todo-list">
-              {open.map((t) => (
-                <li
-                  key={t.id}
-                  draggable={open.length > 1}
-                  data-dragging={drag === t.id ? '1' : undefined}
-                  data-over={
-                    over?.id === t.id && drag !== t.id
-                      ? over.after
-                        ? 'after'
-                        : 'before'
-                      : undefined
-                  }
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move'
-                    e.dataTransfer.setData('text/plain', t.text)
-                    setDrag(t.id)
-                  }}
-                  onDragOver={(e) => {
-                    if (!drag) return
-                    e.preventDefault()
-                    const r = e.currentTarget.getBoundingClientRect()
-                    const after = e.clientY > r.top + r.height / 2
-                    if (over?.id !== t.id || over.after !== after) setOver({ id: t.id, after })
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    if (drag && over) move(drag, over.id, over.after)
-                  }}
-                  onDragEnd={() => {
-                    setDrag(null)
-                    setOver(null)
-                  }}
-                >
-                  <button
-                    className="todo-box"
-                    role="checkbox"
-                    aria-checked="false"
-                    aria-label={`Done: ${t.text}`}
-                    title="Alt+↑ / Alt+↓ or drag to reorder"
-                    onClick={() => toggle(t.id, false)}
-                    onKeyDown={(e) => nudge(e, t.id)}
-                  />
-                  <span className="todo-text">{t.text}</span>
-                  <button
-                    className="float-x"
-                    title="Remove"
-                    onClick={() => {
-                      play('close')
-                      void window.api.todosRemove(t.id)
+          {rows.length > 0 && (
+            <ul className="todo-list" ref={listRef} data-sorting={drag ? '1' : undefined}>
+              {rows.map((t, i) => {
+                const dy = shift(i)
+                return (
+                  <li
+                    key={t.id}
+                    ref={(el) => {
+                      if (el) rowEls.current.set(t.id, el)
+                      else rowEls.current.delete(t.id)
                     }}
+                    data-done={t.doneAt ? '1' : undefined}
+                    data-fresh={fresh?.id === t.id ? fresh.kind : undefined}
+                    data-sortable={rows.length > 1 ? '1' : undefined}
+                    data-dragging={
+                      drag?.id === t.id ? (drag.settling ? 'settling' : '1') : undefined
+                    }
+                    style={dy ? { transform: `translateY(${dy}px)` } : undefined}
+                    onPointerDown={(e) => onDown(e, t.id)}
+                    onPointerMove={onMove}
+                    onPointerUp={onUp}
+                    onPointerCancel={onUp}
                   >
-                    ×
-                  </button>
-                </li>
-              ))}
+                    <span className="todo-idx" aria-hidden="true">
+                      <span className="todo-no">{pad(i + 1)}</span>
+                      <svg className="todo-grip" viewBox="0 0 8 12" width="8" height="12">
+                        <path
+                          d="M1 1h2M5 1h2M1 4h2M5 4h2M1 7h2M5 7h2M1 10h2M5 10h2"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                        />
+                      </svg>
+                    </span>
+                    <button
+                      className="todo-box"
+                      role="checkbox"
+                      aria-checked={!!t.doneAt}
+                      aria-label={`${t.doneAt ? 'Not done' : 'Done'}: ${t.text}`}
+                      title="Alt+↑ / Alt+↓ or drag to reorder"
+                      onClick={() => toggle(t.id, !!t.doneAt)}
+                      onKeyDown={(e) => nudge(e, i)}
+                    />
+                    <span className="todo-text">{t.text}</span>
+                    <button
+                      className="float-x"
+                      title="Remove"
+                      onClick={() => {
+                        play('close')
+                        void window.api.todosRemove(t.id)
+                      }}
+                    >
+                      ×
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
           {todos.length === 0 && <div className="todo-empty">Nothing on the list yet.</div>}
@@ -186,35 +352,10 @@ export function TodoDock(): React.JSX.Element {
             </button>
           </form>
           {error && <div className="timer-error">{error}</div>}
-          {done.length > 0 && (
-            <details className="todo-done">
-              <summary>
-                <span className="label">Done {done.length}</span>
-                <button
-                  className="btn-quiet"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    void window.api.todosClearDone()
-                  }}
-                >
-                  Clear
-                </button>
-              </summary>
-              <ul className="todo-list" data-done="1">
-                {done.map((t) => (
-                  <li key={t.id}>
-                    <button
-                      className="todo-box"
-                      role="checkbox"
-                      aria-checked="true"
-                      aria-label={`Not done: ${t.text}`}
-                      onClick={() => toggle(t.id, true)}
-                    />
-                    <span className="todo-text">{t.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
+          {doneCount > 0 && (
+            <button className="todo-clear" onClick={() => void window.api.todosClearDone()}>
+              Clear {doneCount} done
+            </button>
           )}
         </div>
       )}

@@ -4525,29 +4525,42 @@ html.pet body {
 .timer-add {
   justify-self: start;
 }
+/* To-do list: DBH interface language — hex glyphs, segmented progress, mono numerals, scan sweep */
 .dbh-card.todo-dock {
   padding: 0;
 }
 .todo-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 8px 8px 8px 14px;
 }
-.todo-dock[data-open] .todo-head {
-  border-bottom: 1px solid var(--hairline-soft);
+.todo-glyph {
+  width: 9px;
+  height: 10px;
+  background: var(--signal);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
 }
 .todo-head .label {
+  flex: 1;
   color: var(--signal);
 }
 .todo-count {
-  flex: 1;
   font-family: var(--font-mono);
   font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--graphite);
+}
+.todo-count b {
+  font-weight: 400;
   color: var(--signal);
 }
 .todo-count[data-clear] {
-  color: var(--graphite);
+  font-size: 10px;
+  color: var(--mist);
+}
+.todo-count[data-clear='done'] {
+  color: var(--signal);
 }
 .todo-fold {
   display: grid;
@@ -4563,11 +4576,45 @@ html.pet body {
 .todo-fold[aria-expanded='false'] {
   transform: rotate(90deg);
 }
+/* One segment per task: lit when it is done */
+.todo-progress {
+  display: flex;
+  gap: 2px;
+  height: 3px;
+  margin: 0 14px 8px;
+}
+.todo-progress span {
+  flex: 1;
+  background: var(--hairline-soft);
+  transition:
+    background 300ms var(--ease),
+    box-shadow 300ms var(--ease);
+}
+.todo-progress span[data-on] {
+  background: var(--signal);
+  box-shadow: 0 0 6px rgba(47, 143, 216, 0.55);
+}
+.todo-progress .todo-bar {
+  flex: none;
+  background: var(--signal);
+  box-shadow: 0 0 6px rgba(47, 143, 216, 0.55);
+  transition: width 300ms var(--ease);
+}
+.todo-dock[data-open] .todo-progress {
+  margin-bottom: 0;
+}
 .todo-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-  padding: 6px 14px 12px;
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--hairline-soft);
+  /* Corner ticks, bottom */
+  background:
+    linear-gradient(var(--signal), var(--signal)) left bottom / 8px 1px no-repeat,
+    linear-gradient(var(--signal), var(--signal)) left bottom / 1px 8px no-repeat,
+    linear-gradient(var(--signal), var(--signal)) right bottom / 8px 1px no-repeat,
+    linear-gradient(var(--signal), var(--signal)) right bottom / 1px 8px no-repeat;
 }
 .todo-add {
   display: flex;
@@ -4579,14 +4626,19 @@ html.pet body {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--hairline);
+  border-left: 2px solid var(--signal);
   background: rgba(255, 255, 255, 0.6);
   color: var(--ink);
   font: inherit;
   font-size: 13px;
   outline: none;
+  transition:
+    border-color 160ms var(--ease),
+    background 160ms var(--ease);
 }
 .todo-input:focus {
   border-color: var(--signal);
+  background: #fff;
 }
 .todo-add .tool-btn {
   width: 28px;
@@ -4612,65 +4664,147 @@ html.pet body {
   font-size: 13px;
   padding: 4px 0;
 }
+.todo-clear {
+  justify-self: end;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--graphite);
+}
+.todo-clear:hover {
+  color: var(--signal);
+}
 .todo-list {
+  position: relative;
   list-style: none;
   margin: 0;
   padding: 0;
-  /* About five rows, then it scrolls */
-  max-height: 200px;
+  /* About six rows, then it scrolls */
+  max-height: 240px;
   overflow-y: auto;
 }
 .todo-list li {
+  position: relative;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: 20px 18px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 7px 0;
+  gap: 8px;
+  padding: 7px 4px;
   border-bottom: 1px solid var(--hairline-soft);
-  animation: todo-in 260ms var(--ease) both;
+  user-select: none;
 }
-.todo-list li[draggable='true'] {
+.todo-list li[data-sortable] {
   cursor: grab;
 }
+/* Rows slide aside while one is dragged; nothing eases otherwise (a saved order must not replay it) */
+.todo-list[data-sorting] li {
+  transition: transform 180ms var(--ease);
+}
 .todo-list li[data-dragging] {
-  opacity: 0.4;
+  z-index: 2;
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 2px 0 0 var(--signal),
+    0 8px 18px rgba(28, 36, 48, 0.2);
+  transition: none;
 }
-.todo-list li[data-over='before'] {
-  box-shadow: 0 -2px 0 var(--signal);
+.todo-list[data-sorting] li[data-dragging='settling'] {
+  transition: transform 150ms var(--ease);
 }
-.todo-list li[data-over='after'] {
-  box-shadow: 0 2px 0 var(--signal);
+.todo-list li[data-fresh='added'] {
+  animation: todo-in 320ms var(--ease);
 }
 @keyframes todo-in {
   from {
     opacity: 0;
-    transform: translateX(-6px);
+    transform: translateX(-8px);
   }
 }
-.todo-box {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 1px solid var(--graphite);
-  background: transparent;
+/* Ticked: a scan sweeps across the row */
+.todo-list li[data-fresh='done']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(47, 143, 216, 0.32), transparent);
+  animation: todo-sweep 720ms var(--ease) both;
+}
+@keyframes todo-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+/* Position number; the grip takes its place under the pointer */
+.todo-idx {
   position: relative;
-  transition:
-    background 160ms var(--ease),
-    border-color 160ms var(--ease);
+  display: grid;
+  place-items: center;
+  height: 16px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--mist);
+}
+.todo-grip {
+  position: absolute;
+  opacity: 0;
+  color: var(--signal);
+  transition: opacity 120ms var(--ease);
+}
+.todo-list li[data-sortable]:hover .todo-grip,
+.todo-list li[data-dragging] .todo-grip {
+  opacity: 1;
+}
+.todo-list li[data-sortable]:hover .todo-no,
+.todo-list li[data-dragging] .todo-no {
+  opacity: 0;
+}
+.todo-no {
+  transition: opacity 120ms var(--ease);
+}
+/* A hexagon (outline = the button, fill = its ::before) */
+.todo-box {
+  position: relative;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: var(--graphite);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  transition: background 160ms var(--ease);
+}
+.todo-box::before {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  background: #fff;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  transition: background 160ms var(--ease);
 }
 .todo-box:hover {
-  border-color: var(--signal);
+  background: var(--signal);
+}
+.todo-box:hover::before {
   background: var(--signal-soft);
 }
 .todo-box[aria-checked='true'] {
-  border-color: var(--signal);
+  background: var(--signal);
+}
+.todo-box[aria-checked='true']::before {
   background: var(--signal);
 }
 .todo-box[aria-checked='true']::after {
   content: '';
   position: absolute;
-  left: 4px;
-  top: 1px;
+  left: 6px;
+  top: 4px;
   width: 4px;
   height: 8px;
   border: solid #fff;
@@ -4681,26 +4815,22 @@ html.pet body {
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 14px;
-}
-.todo-list[data-done] .todo-text {
-  color: var(--mist);
   text-decoration: line-through;
+  text-decoration-color: transparent;
+  transition:
+    color 300ms var(--ease),
+    text-decoration-color 300ms var(--ease);
 }
-.todo-done summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  list-style: none;
+.todo-list li[data-done] .todo-text {
+  color: var(--mist);
+  text-decoration-color: var(--graphite);
 }
-.todo-done summary::-webkit-details-marker {
-  display: none;
-}
-.todo-done summary .label {
-  color: var(--graphite);
-}
-.todo-done[open] summary {
-  margin-bottom: 4px;
+@media (prefers-reduced-motion: reduce) {
+  .todo-list li,
+  .todo-list li::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 .timer-list {
   list-style: none;

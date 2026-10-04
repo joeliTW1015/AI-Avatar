@@ -881,7 +881,7 @@ export interface AppApi {
   todosList(): Promise<TodoEntry[]>
   todosAdd(text: string): Promise<TodoEntry>
   todosToggle(id: string): Promise<void>
-  /** New order of the open items */
+  /** New order of the whole list, finished items included */
   todosReorder(ids: string[]): Promise<void>
   todosRemove(id: string): Promise<void>
   todosClearDone(): Promise<void>
