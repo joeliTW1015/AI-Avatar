@@ -26,9 +26,10 @@ export class TodoService {
 
   constructor(
     private onChange: (list: TodoEntry[]) => void,
-    private onAdded: (t: TodoEntry) => void,
+    /** `quiet`: Chloe did it herself, so she has already said what she wanted to */
+    private onAdded: (t: TodoEntry, quiet: boolean) => void,
     /** `cleared`: it was the last open item (and the list is not empty) */
-    private onDone: (t: TodoEntry, open: TodoEntry[], cleared: boolean) => void
+    private onDone: (t: TodoEntry, open: TodoEntry[], cleared: boolean, quiet: boolean) => void
   ) {
     try {
       if (existsSync(this.file)) this.items = JSON.parse(readFileSync(this.file, 'utf8'))
@@ -51,12 +52,12 @@ export class TodoService {
     return this.items.filter((t) => t.doneAt && t.doneAt >= since)
   }
 
-  add(text: string): TodoEntry {
+  add(text: string, quiet = false): TodoEntry {
     const t = clean(text)
     const item: TodoEntry = { id: randomUUID().slice(0, 8), text: t, createdAt: Date.now() }
     this.items = [...this.items, item].slice(-MAX_ITEMS)
     this.save()
-    this.onAdded(item)
+    this.onAdded(item, quiet)
     return item
   }
 
@@ -69,7 +70,7 @@ export class TodoService {
   }
 
   /** Tick an item (or untick it); finishing the last open one clears the list */
-  toggle(id: string): void {
+  toggle(id: string, quiet = false): void {
     const cur = this.items.find((t) => t.id === id)
     if (!cur) return
     const item: TodoEntry = { ...cur }
@@ -79,7 +80,7 @@ export class TodoService {
     this.save()
     if (item.doneAt) {
       const open = this.open()
-      this.onDone(item, open, open.length === 0)
+      this.onDone(item, open, open.length === 0, quiet)
     }
   }
 

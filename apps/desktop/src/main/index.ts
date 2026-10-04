@@ -983,10 +983,12 @@ app.whenReady().then(() => {
   // list is the mission-successful moment.
   const todos = new TodoService(
     (list) => send('todos:changed', list),
-    (t) => void rt.narrator.todoAdded(t.text, todos.open().length),
-    (t, open, cleared) => {
+    (t, quiet) => {
+      if (!quiet) void rt.narrator.todoAdded(t.text, todos.open().length)
+    },
+    (t, open, cleared, quiet) => {
       if (cleared && settings().ui.dbh.notices) send('avatar:event', { t: 'mission', ok: true })
-      void rt.narrator.todoDone(t.text, open.length, cleared)
+      if (!quiet) void rt.narrator.todoDone(t.text, open.length, cleared)
     }
   )
   ipcMain.handle('todos:list', () => todos.list())
@@ -1030,6 +1032,8 @@ app.whenReady().then(() => {
     music,
     setScene,
     scene: () => settings().ui.scene,
+    todos,
+    timers,
     remember: (fact) => rt.memory.remember(fact)
   })
   ipcMain.handle('music:library', () => music.library())

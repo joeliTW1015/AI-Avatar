@@ -43,7 +43,14 @@ const AVATAR_LABELS: Record<string, string> = {
   music_search: 'Music search',
   music_play: 'Play music',
   music_control: 'Music',
-  set_scene: 'Scene'
+  set_scene: 'Scene',
+  todo_list: 'To-do list',
+  todo_add: 'Add to-do',
+  todo_done: 'Tick to-do',
+  todo_rename: 'Rename to-do',
+  timer_list: 'Reminders',
+  timer_set: 'Set reminder',
+  timer_cancel: 'Cancel reminder'
 }
 
 /** A tool's name as the UI shows it: MCP tools without the mcp__server__ prefix. */

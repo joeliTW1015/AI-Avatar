@@ -3,19 +3,28 @@ import { z } from 'zod'
 import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
 import type { MusicState } from '../../shared/types'
 import { folderName, type MusicService } from '../music'
+import type { TimerService } from '../timers'
+import type { TodoService } from '../todos'
 import { seeScreenTool } from './screenTool'
 
 /** The app's own MCP server and its tools, as Claude Code names them */
 export const AVATAR_MCP = 'avatar'
 const name = (t: string): string => `mcp__${AVATAR_MCP}__${t}`
 export const SCREEN_TOOL = name('see_screen')
-/** Music and the stage background: the user gave her these, so they never ask */
+/** Music, the stage background, the to-do list and reminders: the user gave her these, so they never ask */
 export const AVATAR_AUTO_TOOLS = [
   'music_library',
   'music_search',
   'music_play',
   'music_control',
   'set_scene',
+  'todo_list',
+  'todo_add',
+  'todo_done',
+  'todo_rename',
+  'timer_list',
+  'timer_set',
+  'timer_cancel',
   'remember'
 ].map(name)
 
@@ -23,6 +32,9 @@ interface Deps {
   music: MusicService
   setScene: (id: SceneId) => void
   scene: () => SceneId
+  /** The user's own to-do list and reminders */
+  todos: TodoService
+  timers: TimerService
   /** Keep a fact long-term; the stored fact, or null when it was already known (or memory off) */
   remember: (fact: string) => string | null
 }
@@ -70,6 +82,7 @@ export function avatarMcpServer(opts: {
     tools: [
       ...(opts.remember ? [rememberTool()] : []),
       seeScreenTool(),
+      ...listTools(),
       tool(
         'music_library',
         "List the user's music library as a folder tree (categories, then artists / albums, with track counts; the titles of small folders) and what is playing now.",
@@ -204,4 +217,159 @@ function rememberTool(): SdkMcpToolDefinition<{ fact: z.ZodString }> {
     },
     { alwaysLoad: true }
   )
+}
+
+const clockTime = (ms: number): string =>
+  new Date(ms).toLocaleString('en-US', {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(ms - Date.now() > 20 * 3_600_000 ? { month: 'short', day: 'numeric' } : {})
+  })
+
+/** "15:30" / "3:30 pm" → the next time the clock shows it (epoch ms), or null */
+function nextClock(spec: string): number | null {
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s*$/i.exec(spec)
+  if (!m) return null
+  let h = Number(m[1])
+  const min = Number(m[2] ?? 0)
+  if (m[3]) {
+    if (h < 1 || h > 12) return null
+    h = (h % 12) + (m[3][0].toLowerCase() === 'p' ? 12 : 0)
+  }
+  if (h > 23 || min > 59) return null
+  const d = new Date()
+  d.setHours(h, min, 0, 0)
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1)
+  return d.getTime()
+}
+
+/** The user's to-do list and reminders: she adds and ticks items, sets and cancels timers. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SDK types its tool list the same way
+function listTools(): SdkMcpToolDefinition<any>[] {
+  const todoLine = (t: { id: string; text: string; doneAt?: number }): string =>
+    `[${t.id}] ${t.doneAt ? '(done) ' : ''}${t.text}`
+  const tools = [
+    tool(
+      'todo_list',
+      "List the user's own to-do list (not your task list): every item with its id, in the user's order, finished ones marked (done).",
+      {},
+      async () => {
+        try {
+          const list = need().todos.list()
+          return text(list.length ? list.map(todoLine).join('\n') : 'The to-do list is empty.')
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'todo_add',
+      'Add one item to the user\'s to-do list when they ask you to ("add … to my to-do list", "remind me to … sometime" without a time). One short task per call, in the user\'s own words and language, under 200 characters. Skip it if the list already has the same item.',
+      { text: z.string().min(1).max(200) },
+      async ({ text: task }) => {
+        try {
+          const item = need().todos.add(task, true)
+          return text(`Added: ${todoLine(item)}`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'todo_done',
+      "Tick an item off the user's to-do list (or untick it with done: false). Get the id from todo_list.",
+      { id: z.string(), done: z.boolean().optional().describe('default true') },
+      async ({ id, done }) => {
+        try {
+          const { todos } = need()
+          const cur = todos.list().find((t) => t.id === id)
+          if (!cur) return fail(`No item with id ${id}. Use todo_list.`)
+          if (!!cur.doneAt === (done ?? true))
+            return text(`Already ${cur.doneAt ? 'done' : 'open'}.`)
+          todos.toggle(id, true)
+          return text(`${done === false ? 'Reopened' : 'Done'}: ${cur.text}`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'todo_rename',
+      "Reword an item on the user's to-do list. Get the id from todo_list.",
+      { id: z.string(), text: z.string().min(1).max(200) },
+      async ({ id, text: task }) => {
+        try {
+          const { todos } = need()
+          if (!todos.list().some((t) => t.id === id))
+            return fail(`No item with id ${id}. Use todo_list.`)
+          todos.rename(id, task)
+          return text('Renamed.')
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'timer_list',
+      "List the user's reminders (timers) that have not rung yet, with ids and when they ring.",
+      {},
+      async () => {
+        try {
+          const list = need().timers.list()
+          return text(
+            list.length
+              ? list.map((t) => `[${t.id}] ${t.label} — ${clockTime(t.at)}`).join('\n')
+              : 'No reminders are set.'
+          )
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'timer_set',
+      'Set a reminder: at the time it rings, the app plays the alarm and you tell the user it is time for `label`. Give either `minutes` from now (up to 10080) or `at`, a clock time ("15:30" or "3:30 pm", the next time the clock shows it, so tomorrow if it has passed). label: short, in the user\'s own words.',
+      {
+        label: z.string().min(1).max(80),
+        minutes: z.number().min(0.1).max(10080).optional(),
+        at: z.string().optional().describe('Clock time, e.g. "15:30" or "3:30 pm"')
+      },
+      async ({ label, minutes, at }) => {
+        try {
+          if ((minutes === undefined) === (at === undefined))
+            return fail('Give exactly one of minutes or at.')
+          const when = at !== undefined ? nextClock(at) : undefined
+          if (at !== undefined && when === null) return fail(`Cannot read the time "${at}".`)
+          const t = need().timers.add({ label, ...(when ? { at: when } : { minutes }) })
+          return text(`Reminder set: ${t.label} — rings ${clockTime(t.at)}. [${t.id}]`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'timer_cancel',
+      'Cancel a reminder that has not rung yet. Get the id from timer_list.',
+      { id: z.string() },
+      async ({ id }) => {
+        try {
+          const { timers } = need()
+          if (!timers.list().some((t) => t.id === id)) return fail(`No reminder with id ${id}.`)
+          timers.cancel(id)
+          return text('Reminder cancelled.')
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    )
+  ]
+  return tools
 }
