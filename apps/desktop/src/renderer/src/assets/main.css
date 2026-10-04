@@ -6545,3 +6545,76 @@ html.pet body {
     transform: translateY(-16%) rotate(-30deg);
   }
 }
+
+/* Next reminder: a slim line on the stage */
+.timer-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  overflow: hidden;
+  background: var(--panel);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--signal);
+  color: var(--signal);
+  text-align: left;
+  animation: dbh-hex 420ms var(--ease) both;
+}
+.timer-chip:hover,
+.timer-chip[aria-pressed='true'] {
+  background: #fff;
+}
+.timer-chip-left {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.timer-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.timer-chip-more {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--graphite);
+}
+.timer-chip-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--signal);
+  box-shadow: 0 0 6px rgba(47, 143, 216, 0.55);
+  transition: width 1s linear;
+}
+.timer-chip[data-soon] {
+  border-left-color: var(--amber);
+  color: var(--amber);
+  animation:
+    dbh-hex 420ms var(--ease) both,
+    timer-chip-pulse 1.2s ease-in-out 420ms infinite;
+}
+.timer-chip[data-soon] .timer-chip-bar {
+  background: var(--amber);
+  box-shadow: 0 0 6px rgba(224, 160, 28, 0.6);
+}
+@keyframes timer-chip-pulse {
+  50% {
+    background: rgba(224, 160, 28, 0.14);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-chip,
+  .timer-chip-bar {
+    animation: none !important;
+    transition: none !important;
+  }
+}

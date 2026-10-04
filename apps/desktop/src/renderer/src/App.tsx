@@ -23,6 +23,7 @@ import { NewPageDialog, NoPage } from './hud/NewPageDialog'
 import { StudyReader } from './study/StudyReader'
 import { TimerPanel } from './hud/TimerPanel'
 import { TodoDock } from './hud/TodoDock'
+import { TimerChip } from './hud/TimerChip'
 import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
 import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
@@ -133,6 +134,7 @@ function App(): React.JSX.Element {
         <NavBar />
         <div className="stage-left">
           <MusicBar />
+          <TimerChip />
           <TodoDock />
           <BriefingCard />
         </div>
