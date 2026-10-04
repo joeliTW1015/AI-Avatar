@@ -36,12 +36,32 @@
   - 弊：判斷錯時想得不夠深，可能要重做。
 - 討論過但不採用：模型分流、簡潔輸出與少用子代理、快取改 5 分鐘、圖片縮小、旁白減量、記憶整併降頻。
 
+## 媒體（2026-10-04 討論）
+
+- **YouTube 播放器（M，先做 PoC）**：
+  - 路線：渲染層放官方 embed（`youtube.com/embed/ID?enablejsapi=1`），用 postMessage 控制，不載入 IFrame API 腳本；貼網址或播放清單即可播。
+  - **最大風險是 Error 153**：YouTube 的 embed 要求 Referer，正式版用 `file://` 載入不會帶。先做 PoC：用 `session.webRequest.onBeforeSendHeaders` 補 Referer（或改由本機 `http://localhost` 提供頁面），在打包後的 AppImage 實測能不能播。這步決定方案成不成立。
+  - CSP 要加 `frame-src https://www.youtube-nocookie.com https://www.youtube.com`，照 CLAUDE.md 的規則只放行這兩個，不放寬其他項目。
+  - 音訊拿不到 WebAudio 節點（跨來源 iframe），所以沒有統一的 gain：ducking 改用 `setVolume()` 自己做平滑；也做不了頻譜或隨音樂律動。
+  - 要統一「現在播放」的來源，本地音樂和 YouTube 互斥，否則會同時出聲；播放器要放在常駐的主視窗，桌寵模式下 iframe 不能被暫停。
+  - 之後再加：Music 面板的 YouTube 分頁、Chloe 的 `youtube_play/search/control` 工具（要同步放進 `avatarTools.ts` 白名單）、語音意圖（`musicIntent.ts`）、稍後再看／收藏、迷你視窗、學習模式的時間戳記書籤。
+  - 搜尋：官方 Data API 要金鑰且有配額，先用貼網址；想要搜尋再用 yt-dlp 的 `ytsearch`。
+  - 備案：yt-dlp 抽音訊走現有 `music://` 管線，整合最完整（ducking、音量、MCP 工具全部沿用），但違反 YouTube ToS、直連網址會過期、yt-dlp 要常更新，僅限個人使用。
+  - 利：官方嵌入合規；弊：廣告、部分影片禁止嵌入（錯誤 101/150）、要有 fallback 提示。
+
 ## 對嘴與表情
 
 - **NVIDIA Audio2Face-3D（L）**：開源模型，從聲音直接產生 52 個 ARKit 表情權重。要替 Chloe 做 52 個表情，並在本機多跑一個 GPU 服務（要確認 VRAM 夠不夠）。
 
 ## 渲染
 
+- **貼圖增強（S → M）**：
+  - 現況：臉、身體、手臂、洋裝的漫反射都是 2048²，眼睛 4096×2048，睫毛只有 128×512；轉檔流程沒有縮圖，2048 就是原始解析度，且以 JPEG 存放（`head_d` 只有 649 KB，壓縮痕跡可能比解析度更傷畫質）。臉大特寫時貼圖已接近 1:1，單純放大的收益有限。
+  - **先做零成本的（S）**：`viewer.ts` 沒設 `anisotropy`，改成 `renderer.capabilities.getMaxAnisotropy()`，斜視角（側臉、頭髮）會清楚很多；順便檢查貼圖色彩空間與 mipmap。
+  - **放大模型（M）**：新增 `services/avatar/upscale-textures.py`，漫反射（`*_d`）用 Real-ESRGAN／4x-UltraSharp（去 JPEG 噪點、邊緣更銳），輸出接回 `glb_to_vrm.mjs`，用 `chloe-avatar-pipeline` 的臉部對照圖比前後。只需 1–2 GB VRAM，可以和 app 同時跑。
+  - 處理原則：法線（`*_n`）不能直接用 ESRGAN，會破壞向量，用雙三次放大後重新正規化，想加細節就疊一張毛孔 detail normal；粗糙度用雙三次；`hair_d`、`lashes_d`、`eyebrows_d` 的 RGB 與 alpha 分開處理；放大前先做 UV 島邊緣延伸，避免接縫光暈。
+  - **擴散式細節（L，最後才試）**：SUPIR／StableSR／SDXL + ControlNet Tile，只對 `head_d`，denoise 約 0.2。能補毛孔和髮絲，但會身份漂移、UV 左右不一定對稱、不認得 3D 接縫；SDXL 需要約 8–10 GB VRAM，要先關 TTS 和 STT。
+  - 注意：PyTorch 要 CUDA 12.8 以上（RTX 5060 Ti 是 Blackwell），目前沒有 `torch`／`realesrgan`／`diffusers`，要另建環境；輸出貼圖照樣是遊戲素材，只供個人使用、要 gitignore；4096 貼圖會讓 VRM 檔和載入時間變大，渲染端每張約多 85 MB VRAM。
 - **下排牙齒偏棕（S）**：張嘴時下排牙齒和牙齦看起來又暗又黃，原作貼圖就是這樣；可以在 `glb_to_vrm.mjs` 調整 `mouth` 材質，或另外調亮下排牙齒的貼圖。
 - **虹膜視差（M）**：Chloe 的 `eyes_d` 是極座標展開（上面眼白、中間虹膜、下面瞳孔），簡單的 UV 偏移做不出深度感，需要依眼球的 UV 投影另外寫 shader。
 - **手臂和身體交界的接縫（S–M）**：上臂中段有一條淡淡的接縫（`arms` 和 `body` 兩個網格），可以在 Blender 轉換時合併法線，或把交界處的顏色做淡化。
