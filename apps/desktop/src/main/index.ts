@@ -993,6 +993,7 @@ app.whenReady().then(() => {
   ipcMain.handle('todos:add', (_e, text: string) => todos.add(text))
   ipcMain.handle('todos:toggle', (_e, id: string) => todos.toggle(id))
   ipcMain.handle('todos:reorder', (_e, ids: string[]) => todos.reorder(ids))
+  ipcMain.handle('todos:rename', (_e, id: string, text: string) => todos.rename(id, text))
   ipcMain.handle('todos:remove', (_e, id: string) => todos.remove(id))
   ipcMain.handle('todos:clear-done', () => todos.clearDone())
   ipcMain.handle('timers:list', () => timers.list())

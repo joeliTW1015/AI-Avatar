@@ -60,6 +60,9 @@ export function TodoDock(): React.JSX.Element {
   // The order the user just made, shown until the saved list arrives (it is for `base` only)
   const [local, setLocal] = useState<{ base: TodoEntry[]; ids: string[] } | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  // Double-click a task to reword it in place
+  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null)
+  const skipBlur = useRef(false)
   const [fresh, setFresh] = useState<{ id: string; kind: 'added' | 'done' } | null>(null)
   const press = useRef<{ id: string; pointerId: number; x: number; y: number } | null>(null)
   const geo = useRef<Geo | null>(null)
@@ -83,6 +86,21 @@ export function TodoDock(): React.JSX.Element {
       const item = await window.api.todosAdd(value)
       setText('')
       flash(item.id, 'added')
+      play('tab')
+    } catch (err) {
+      setError(errText(err))
+    }
+  }
+
+  const finishEdit = async (save: boolean): Promise<void> => {
+    const e = editing
+    setEditing(null)
+    if (!save || !e) return
+    const was = todos.find((t) => t.id === e.id)?.text
+    if (!e.value.trim() || e.value.trim() === was) return
+    setError(null)
+    try {
+      await window.api.todosRename(e.id, e.value)
       play('tab')
     } catch (err) {
       setError(errText(err))
@@ -300,7 +318,39 @@ export function TodoDock(): React.JSX.Element {
                       onClick={() => toggle(t.id, !!t.doneAt)}
                       onKeyDown={(e) => nudge(e, i)}
                     />
-                    <span className="todo-text">{t.text}</span>
+                    {editing?.id === t.id ? (
+                      <input
+                        className="todo-edit"
+                        value={editing.value}
+                        maxLength={200}
+                        autoFocus
+                        aria-label="Task name"
+                        onFocus={(e) => {
+                          skipBlur.current = false
+                          e.currentTarget.select()
+                        }}
+                        onChange={(e) => setEditing({ id: t.id, value: e.target.value })}
+                        onBlur={() => {
+                          if (skipBlur.current) skipBlur.current = false
+                          else void finishEdit(true)
+                        }}
+                        onKeyDown={(e) => {
+                          e.stopPropagation()
+                          if (e.key === 'Enter' || e.key === 'Escape') {
+                            skipBlur.current = true
+                            void finishEdit(e.key === 'Enter')
+                          }
+                        }}
+                      />
+                    ) : (
+                      <span
+                        className="todo-text"
+                        title="Double-click to rename"
+                        onDoubleClick={() => setEditing({ id: t.id, value: t.text })}
+                      >
+                        {t.text}
+                      </span>
+                    )}
                     <button
                       className="float-x"
                       title="Remove"

@@ -8,6 +8,13 @@ import type { TodoEntry } from '../shared/types'
 const KEEP_DONE_MS = 14 * 86_400_000
 const MAX_ITEMS = 200
 
+/** One line, at most 200 characters; empty is refused */
+function clean(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (!t) throw new Error('Write what needs doing')
+  return t
+}
+
 /**
  * The user's own to-do list (not Claude's task list): kept in userData/todos.json. Adding and
  * finishing items is reported so Chloe can comment, and completing the last open item is the
@@ -45,13 +52,20 @@ export class TodoService {
   }
 
   add(text: string): TodoEntry {
-    const t = text.replace(/\s+/g, ' ').trim().slice(0, 200)
-    if (!t) throw new Error('Write what needs doing')
+    const t = clean(text)
     const item: TodoEntry = { id: randomUUID().slice(0, 8), text: t, createdAt: Date.now() }
     this.items = [...this.items, item].slice(-MAX_ITEMS)
     this.save()
     this.onAdded(item)
     return item
+  }
+
+  /** Change an item's wording (its place, state and dates stay) */
+  rename(id: string, text: string): void {
+    const t = clean(text)
+    if (!this.items.some((x) => x.id === id)) return
+    this.items = this.items.map((x) => (x.id === id ? { ...x, text: t } : x))
+    this.save()
   }
 
   /** Tick an item (or untick it); finishing the last open one clears the list */

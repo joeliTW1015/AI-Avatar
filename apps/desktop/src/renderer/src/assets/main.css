@@ -4811,6 +4811,19 @@ html.pet body {
   border-width: 0 2px 2px 0;
   transform: rotate(40deg);
 }
+.todo-edit {
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--signal);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  cursor: text;
+}
 .todo-text {
   min-width: 0;
   overflow-wrap: anywhere;

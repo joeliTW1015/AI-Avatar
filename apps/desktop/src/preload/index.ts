@@ -64,6 +64,7 @@ const api: AppApi = {
   todosAdd: (text) => ipcRenderer.invoke('todos:add', text),
   todosToggle: (id) => ipcRenderer.invoke('todos:toggle', id),
   todosReorder: (ids) => ipcRenderer.invoke('todos:reorder', ids),
+  todosRename: (id, text) => ipcRenderer.invoke('todos:rename', id, text),
   todosRemove: (id) => ipcRenderer.invoke('todos:remove', id),
   todosClearDone: () => ipcRenderer.invoke('todos:clear-done'),
   onTodos: (cb) => subscribe<TodoEntry[]>('todos:changed', cb),
