@@ -11,11 +11,15 @@ const NOTHING_HEARD_S = 8
 /**
  * Dictation: click (or Ctrl+M) to start recording, again to stop. The audio goes to the local STT
  * service, gets cleaned up by a small model, and lands in the input box via onText.
+ * `shortcut={false}`: a secondary field's button that only reacts to clicks (Ctrl+M belongs to
+ * the main input, and two listeners would start two recordings).
  */
 export function MicButton({
-  onText
+  onText,
+  shortcut = true
 }: {
   onText: (text: string) => void
+  shortcut?: boolean
 }): React.JSX.Element | null {
   const enabled = useStore((s) => s.settings?.dictation.enabled ?? false)
   const listening = useStore((s) => s.listening)
@@ -128,6 +132,7 @@ export function MicButton({
   })
 
   useEffect(() => {
+    if (!shortcut) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() === 'm' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         e.preventDefault()
@@ -135,11 +140,11 @@ export function MicButton({
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      rec.current?.mr.stop()
-    }
-  }, [])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shortcut])
+
+  // Unmounting (e.g. the card folds) while recording ends the recording.
+  useEffect(() => () => rec.current?.mr.stop(), [])
 
   if (!enabled) return null
   return (
@@ -148,7 +153,11 @@ export function MicButton({
       data-state={listening}
       onClick={toggle}
       disabled={listening === 'transcribing'}
-      title={listening === 'recording' ? 'Stop and transcribe (Ctrl+M)' : 'Dictate (Ctrl+M)'}
+      title={
+        listening === 'recording'
+          ? `Stop and transcribe${shortcut ? ' (Ctrl+M)' : ''}`
+          : `Dictate${shortcut ? ' (Ctrl+M)' : ''}`
+      }
       aria-label="Dictation"
     >
       {listening === 'recording' ? (

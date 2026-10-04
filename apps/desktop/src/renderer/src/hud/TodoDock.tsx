@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useStore } from '../store/store'
 import { errText } from './tabs'
 import { play } from './sfx'
+import { MicButton } from './MicButton'
 
 /** The user's own to-do list, always on the stage (top-left): add items, tick them off. Chloe
  *  comments on both; clearing the list is the mission-successful moment. */
@@ -12,6 +13,7 @@ export function TodoDock(): React.JSX.Element {
   const briefing = useStore((s) => !!s.briefing)
   const expanded = wantOpen && !briefing
   const [text, setText] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
 
   // Drag a row to reorder: `drag` is the row being moved, `over` the row it hovers (+ which half)
@@ -21,11 +23,13 @@ export function TodoDock(): React.JSX.Element {
   const open = todos.filter((t) => !t.doneAt)
   const done = todos.filter((t) => t.doneAt).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
 
-  const add = async (): Promise<void> => {
-    if (!text.trim()) return
+  const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
+
+  const add = async (value = text): Promise<void> => {
+    if (!value.trim()) return
     setError(null)
     try {
-      await window.api.todosAdd(text)
+      await window.api.todosAdd(value)
       setText('')
       play('tab')
     } catch (err) {
@@ -155,6 +159,7 @@ export function TodoDock(): React.JSX.Element {
             }}
           >
             <input
+              ref={inputRef}
               className="todo-input"
               value={text}
               maxLength={200}
@@ -162,6 +167,19 @@ export function TodoDock(): React.JSX.Element {
               aria-label="New task"
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
+            />
+            <MicButton
+              shortcut={false}
+              onText={(t) => {
+                // Dictation ends a sentence with a full stop: not part of a task
+                const spoken = t.replace(/[.。!！\s]+$/, '')
+                const next = text.trim() ? `${text.trimEnd()} ${spoken}` : spoken
+                if (autoSend) void add(next)
+                else {
+                  setText(next)
+                  inputRef.current?.focus()
+                }
+              }}
             />
             <button className="todo-add-btn" disabled={!text.trim()} type="submit" title="Add">
               +

@@ -4588,6 +4588,10 @@ html.pet body {
 .todo-input:focus {
   border-color: var(--signal);
 }
+.todo-add .tool-btn {
+  width: 28px;
+  height: 28px;
+}
 .todo-add-btn {
   width: 28px;
   height: 28px;
