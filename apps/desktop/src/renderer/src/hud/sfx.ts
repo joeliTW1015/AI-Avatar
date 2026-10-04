@@ -4,6 +4,8 @@
  * beeps. Everything is synthesized here (no game audio). Quiet by design; see settings.ui.sfx.
  */
 
+import { ALARM_SOUNDS, DEFAULT_ALARM_SOUND } from '../../../shared/alarms'
+
 export type Sfx =
   | 'hover'
   | 'click'
@@ -75,6 +77,7 @@ function audio(): { c: AudioContext; dry: GainNode; wet: AudioNode } | null {
  * interface sounds), through a limiter so it can be loud without clipping.
  */
 let alarmVolume = 0.85
+let alarmSound: string = DEFAULT_ALARM_SOUND
 let alarmBus: { gain: GainNode; wet: AudioNode } | null = null
 function alarmAudio(): { c: AudioContext; dry: GainNode; wet: AudioNode } {
   const c = context()
@@ -98,8 +101,9 @@ function alarmAudio(): { c: AudioContext; dry: GainNode; wet: AudioNode } {
   return { c, dry: alarmBus.gain, wet: alarmBus.wet }
 }
 
-export function configureAlarm(opts: { volume: number }): void {
+export function configureAlarm(opts: { volume: number; sound?: string }): void {
   alarmVolume = opts.volume
+  alarmSound = opts.sound ?? DEFAULT_ALARM_SOUND
   if (alarmBus) alarmBus.gain.gain.value = alarmVolume
 }
 
@@ -315,6 +319,10 @@ export type Clip =
   | 'ui-complete'
   | 'ui-warn'
   | 'ui-alert'
+  // recorded reminder alarms (shared/alarms.ts)
+  | 'alarm-ringtone'
+  | 'alarm-phone'
+  | 'alarm-rapid'
 
 const clips = new Map<Clip, Promise<AudioBuffer | null>>()
 /** Clips already decoded, for sounds that can't wait (play) */
@@ -390,61 +398,219 @@ export function preloadClips(): void {
 
 /* ---------- reminder alarm ---------- */
 
-/** Seconds between two rounds of the alarm */
-const ALARM_EVERY = 1.6
-/** The alarm grows from this share of full loudness to full over ALARM_SWELL seconds */
+/** The alarm rises from this share of full loudness to full over ALARM_SWELL seconds */
 const ALARM_START = 0.6
 const ALARM_SWELL = 30
-let alarm: { timer: ReturnType<typeof setInterval>; startedAt: number } | null = null
+/** Gap after a recorded alarm before it rings again (s) */
+const FILE_GAP = 0.6
 
-/** One round: two rising chirps, then a glassy high pulse ringing out in the reverb. */
-function alarmRound(level: number): void {
-  const g = (x: number): number => x * level
-  tone({ freq: 880, to: 1318, dur: 0.16, gain: g(0.42), detune: 9, alarm: true, wet: 0.5 })
-  tone({
-    freq: 1046,
-    to: 1568,
-    dur: 0.18,
-    gain: g(0.42),
-    detune: 9,
-    at: 0.18,
-    alarm: true,
-    wet: 0.5
-  })
-  tone({ freq: 2637, dur: 0.5, gain: g(0.2), at: 0.42, alarm: true, wet: 0.95 })
-  tone({ freq: 2637, dur: 0.6, gain: g(0.16), at: 0.62, alarm: true, wet: 0.95 })
-  tone({ freq: 659, dur: 0.7, gain: g(0.2), type: 'triangle', at: 0.42, detune: 14, alarm: true })
+/** One round of a synthesized alarm at `level`, and how long until the next one (s) */
+interface SynthAlarm {
+  every: number
+  round: (g: (x: number) => number) => void
 }
 
-/** Two rounds of the alarm at full level (Settings → Sound preview). */
-export function previewAlarm(): void {
-  try {
-    alarmRound(1)
-    setTimeout(() => alarmRound(1), ALARM_EVERY * 1000)
-  } catch {
-    // audio unavailable
+const SYNTH_ALARMS: Record<string, SynthAlarm> = {
+  // Two rising chirps, then a glassy high pulse ringing out in the reverb
+  chime: {
+    every: 1.6,
+    round: (g) => {
+      tone({ freq: 880, to: 1318, dur: 0.16, gain: g(0.42), detune: 9, alarm: true, wet: 0.5 })
+      tone({
+        freq: 1046,
+        to: 1568,
+        dur: 0.18,
+        gain: g(0.42),
+        detune: 9,
+        at: 0.18,
+        alarm: true,
+        wet: 0.5
+      })
+      tone({ freq: 2637, dur: 0.5, gain: g(0.2), at: 0.42, alarm: true, wet: 0.95 })
+      tone({ freq: 2637, dur: 0.6, gain: g(0.16), at: 0.62, alarm: true, wet: 0.95 })
+      tone({
+        freq: 659,
+        dur: 0.7,
+        gain: g(0.2),
+        type: 'triangle',
+        at: 0.42,
+        detune: 14,
+        alarm: true
+      })
+    }
+  },
+  // A bedside clock: four dry square beeps
+  digital: {
+    every: 1.3,
+    round: (g) => {
+      for (let i = 0; i < 4; i++)
+        tone({
+          freq: 1760,
+          dur: 0.09,
+          gain: g(0.26),
+          type: 'square',
+          at: i * 0.15,
+          attack: 0.002,
+          alarm: true,
+          wet: 0.08
+        })
+    }
+  },
+  // A struck bell: inharmonic partials, the high ones dying first, struck twice
+  bell: {
+    every: 2.8,
+    round: (g) => {
+      const partials: [number, number, number][] = [
+        [1, 0.5, 1.7],
+        [2.01, 0.26, 1.2],
+        [2.76, 0.22, 0.9],
+        [5.4, 0.1, 0.5],
+        [8.93, 0.06, 0.3]
+      ]
+      for (const at of [0, 1.1])
+        for (const [r, gain, dur] of partials)
+          tone({ freq: 523 * r, dur, gain: g(gain), at, attack: 0.003, alarm: true, wet: 0.55 })
+    }
+  },
+  // A soft marimba-like run up and back down
+  arpeggio: {
+    every: 1.7,
+    round: (g) => {
+      const notes = [523, 659, 784, 1046, 1318, 1046, 784, 659]
+      notes.forEach((freq, i) =>
+        tone({
+          freq,
+          dur: 0.4,
+          gain: g(0.3),
+          type: 'triangle',
+          at: i * 0.11,
+          detune: 6,
+          alarm: true,
+          wet: 0.5
+        })
+      )
+    }
+  },
+  // A sweeping scan, then a ping — the interface's own language
+  scanner: {
+    every: 1.5,
+    round: (g) => {
+      tone({
+        freq: 360,
+        to: 2200,
+        dur: 0.55,
+        gain: g(0.16),
+        type: 'sawtooth',
+        attack: 0.05,
+        alarm: true,
+        wet: 0.6
+      })
+      tone({ freq: 2349, dur: 0.5, gain: g(0.26), at: 0.52, alarm: true, wet: 0.9 })
+      tone({ freq: 3136, dur: 0.6, gain: g(0.18), at: 0.7, alarm: true, wet: 0.95 })
+    }
+  },
+  // Two alternating tones, urgent
+  klaxon: {
+    every: 1.4,
+    round: (g) => {
+      for (let i = 0; i < 4; i++)
+        tone({
+          freq: i % 2 ? 988 : 740,
+          dur: 0.2,
+          gain: g(0.22),
+          type: 'square',
+          at: i * 0.22,
+          attack: 0.01,
+          alarm: true,
+          wet: 0.15
+        })
+    }
   }
+}
+
+/** The recorded alarm for `id` (a file under characters/_shared/sfx), or null when it isn't there */
+function alarmClip(id: string): Promise<AudioBuffer | null> {
+  const info = ALARM_SOUNDS.find((s) => s.id === id)
+  return info?.file ? loadClip(alarmAudio().c, `alarm-${id}` as Clip) : Promise.resolve(null)
+}
+
+/** Which of the alarm sounds can be played here (recorded ones need their file) */
+export async function availableAlarmSounds(): Promise<string[]> {
+  const ok = await Promise.all(
+    ALARM_SOUNDS.map(async (s) => (s.file ? !!(await alarmClip(s.id).catch(() => null)) : true))
+  )
+  return ALARM_SOUNDS.filter((_, i) => ok[i]).map((s) => s.id)
+}
+
+/** What one ring of `id` does, and its length: a synthesized round or a recorded clip */
+async function alarmPlan(id: string): Promise<{ every: number; ring: (level: number) => void }> {
+  const buf = await alarmClip(id).catch(() => null)
+  if (buf) {
+    return {
+      every: buf.duration + FILE_GAP,
+      ring: (level) => {
+        const { c, dry } = alarmAudio()
+        const gain = c.createGain()
+        gain.gain.value = level
+        const src = c.createBufferSource()
+        src.buffer = buf
+        src.connect(gain).connect(dry)
+        src.start()
+      }
+    }
+  }
+  const synth = SYNTH_ALARMS[id] ?? SYNTH_ALARMS[DEFAULT_ALARM_SOUND]
+  return { every: synth.every, ring: (level) => synth.round((x) => x * level) }
+}
+
+interface AlarmRun {
+  timer?: ReturnType<typeof setInterval>
+  startedAt: number
+}
+let alarm: AlarmRun | null = null
+let previewTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Two rings of an alarm at full level (Settings → Sound → Reminder alarm preview). */
+export function previewAlarm(id: string = alarmSound): void {
+  if (previewTimer) clearTimeout(previewTimer)
+  void alarmPlan(id)
+    .then(({ every, ring }) => {
+      ring(1)
+      // A long recording is heard once; short ones twice
+      if (every < 3.5) previewTimer = setTimeout(() => ring(1), every * 1000)
+    })
+    .catch(() => {
+      // audio unavailable
+    })
 }
 
 /** Start the reminder alarm (loops, slowly getting louder, until stopAlarm). */
 export function startAlarm(): void {
   if (alarm) return
-  const startedAt = performance.now()
-  const round = (): void => {
-    const t = (performance.now() - startedAt) / 1000
-    try {
-      alarmRound(Math.min(1, ALARM_START + ((1 - ALARM_START) * t) / ALARM_SWELL))
-    } catch {
-      // audio unavailable
-    }
-  }
-  round()
-  alarm = { timer: setInterval(round, ALARM_EVERY * 1000), startedAt }
+  const mine: AlarmRun = { startedAt: performance.now() }
+  alarm = mine
+  void alarmPlan(alarmSound)
+    .then(({ every, ring }) => {
+      if (alarm !== mine) return // stopped while the sound loaded
+      const round = (): void => {
+        const t = (performance.now() - mine.startedAt) / 1000
+        try {
+          ring(Math.min(1, ALARM_START + ((1 - ALARM_START) * t) / ALARM_SWELL))
+        } catch {
+          // audio unavailable
+        }
+      }
+      round()
+      mine.timer = setInterval(round, every * 1000)
+    })
+    .catch(() => {
+      if (alarm === mine) alarm = null
+    })
 }
 
 export function stopAlarm(): void {
   if (!alarm) return
-  clearInterval(alarm.timer)
+  if (alarm.timer) clearInterval(alarm.timer)
   alarm = null
 }
 

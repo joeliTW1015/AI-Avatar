@@ -245,7 +245,7 @@ export interface AppSettings {
     /** Interface sound effects (synthesized, game-menu style) */
     sfx: { enabled: boolean; volume: number }
     /** Reminder alarm (its own loudness, independent of the interface sounds) */
-    alarm: { volume: number }
+    alarm: { volume: number; /** An id from shared/alarms.ts */ sound: string }
     /** DBH touches: boot / shutdown sequence, chapter cards, ▲▼ notices */
     dbh: { boot: boolean; chapterCards: boolean; notices: boolean }
   }
@@ -1038,6 +1038,8 @@ export interface AppApi {
   answerQuestion(id: string, answer: string | null): Promise<void>
   /** The boot screen is done (or skipped) */
   bootDone(): Promise<void>
+  /** Her opening line is written and voiced (the boot screen waits for it) */
+  greetingReady(): Promise<boolean>
   /** A spending / plan-usage threshold was crossed */
   onBudget(cb: (b: { over: boolean; what: string }) => void): () => void
   memorySaveFacts(facts: string[]): Promise<MemoryState>

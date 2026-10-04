@@ -1172,9 +1172,13 @@ app.whenReady().then(() => {
   const bootDone = new Promise<void>((r) => {
     markBootDone = r
     // Boot screen off (or the renderer never reports): don't hold the greeting back.
-    setTimeout(r, settings().ui.dbh.boot ? 6000 : 0)
+    setTimeout(r, settings().ui.dbh.boot ? 14_000 : 0)
   })
   ipcMain.handle('app:boot-done', () => markBootDone())
+  // Her opening line is written and voiced while the boot screen plays (greetingIsReady); the
+  // boot screen waits for it (up to its own limit) so she can speak the moment it fades.
+  let greetingIsReady = false
+  ipcMain.handle('app:greeting-ready', () => greetingIsReady)
 
   let pendingQuestion: Question | null = null
 
@@ -1250,7 +1254,7 @@ app.whenReady().then(() => {
   attachQuestions()
 
   /** The first moments after launch: briefing (first open of the day) or welcome. The daily question comes later, in an idle moment. */
-  const greet = async (): Promise<void> => {
+  const prepareGreeting = async (voiceReady: Promise<unknown>): Promise<() => Promise<void>> => {
     rt.bond.opened()
     if (
       rt.bond.briefingDue() &&
@@ -1258,10 +1262,15 @@ app.whenReady().then(() => {
       settings().narrator.speakOn.welcome
     ) {
       const b = await buildBriefing()
-      rt.bond.briefed()
-      send('avatar:event', { t: 'briefing', briefing: b })
-      await rt.narrator.briefing(b)
-    } else await rt.narrator.welcome(await usage.lastTurnAt())
+      const ready = await rt.narrator.prepareBriefing(b, voiceReady)
+      return async () => {
+        rt.bond.briefed()
+        send('avatar:event', { t: 'briefing', briefing: b })
+        await ready?.play()
+      }
+    }
+    const ready = await rt.narrator.prepareWelcome(await usage.lastTurnAt(), voiceReady)
+    return async () => void (await ready?.play())
   }
 
   ipcMain.handle('question:answer', async (_e, id: string, answer: string | null) => {
@@ -1387,12 +1396,20 @@ app.whenReady().then(() => {
   tray.on('click', showMain)
   updateTray()
   const servicesReady = services.init()
-  // Greet like the game's main menu once the page is up, the boot screen is done and the voice
-  // server had its chance: the morning briefing on the first open of the day, then a question.
+  // Greet like the game's main menu: the morning briefing on the first open of the day, else a
+  // welcome. The line is written and voiced while the boot screen plays; it is said the moment
+  // the boot screen is done, so there is hardly a pause between the model appearing and her voice.
   mainWindow!.webContents.once('did-finish-load', () => {
-    void Promise.all([servicesReady, bootDone])
-      .then(() => new Promise((r) => setTimeout(r, 800)))
-      .then(greet)
+    const prepared = prepareGreeting(servicesReady).catch((err) => {
+      console.error('[greeting] could not prepare:', err)
+      return async () => undefined
+    })
+    void prepared.then(() => (greetingIsReady = true))
+    void Promise.all([prepared, bootDone])
+      .then(
+        ([deliver]) => new Promise<() => Promise<void>>((r) => setTimeout(() => r(deliver), 150))
+      )
+      .then((deliver) => deliver())
   })
   // Once: fill the usage history with the turns from before the app kept it (from transcripts).
   mainWindow!.webContents.once('did-finish-load', () =>

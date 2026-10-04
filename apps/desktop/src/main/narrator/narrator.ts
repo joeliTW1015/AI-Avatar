@@ -134,6 +134,12 @@ const LEARN_RULE =
  * Decides when the avatar speaks and what it says. Cheap canned lines cover in-turn events;
  * the end of a turn gets a model-written summary line.
  */
+/** A line written and voiced ahead of time (see Narrator.prepare) */
+export interface Prepared {
+  /** Say it now; resolves with what was said (null: the canned fallback) */
+  play: () => Promise<string | null>
+}
+
 export class Narrator {
   private summarizer: Summarizer
   /** The running turn of each work tab */
@@ -221,8 +227,13 @@ export class Narrator {
    * today's reminders) instead of the usual welcome.
    */
   async briefing(b: Briefing): Promise<void> {
+    await (await this.prepareBriefing(b))?.play()
+  }
+
+  /** The briefing written and its voice rendered ahead of time; null when she doesn't greet. */
+  async prepareBriefing(b: Briefing, voiceReady?: Promise<unknown>): Promise<Prepared | null> {
     const n = this.settings().narrator
-    if (!n.enabled || !n.speakOn.welcome) return
+    if (!n.enabled || !n.speakOn.welcome) return null
     this.touch()
     const projects = b.projects
       .map(
@@ -248,7 +259,7 @@ export class Narrator {
     ]
       .filter(Boolean)
       .join('\n')
-    await this.remark(event, 'welcome', 'happy', true, 'work', 2)
+    return this.prepare(event, 'welcome', 'happy', true, 'work', 2, voiceReady)
   }
 
   /**
@@ -342,8 +353,16 @@ export class Narrator {
 
   /** Greet the user as the app opens, like the game's main menu does. */
   async welcome(lastSeenAt: number | null): Promise<void> {
+    await (await this.prepareWelcome(lastSeenAt))?.play()
+  }
+
+  /** The welcome written and its voice rendered ahead of time; null when she doesn't greet. */
+  async prepareWelcome(
+    lastSeenAt: number | null,
+    voiceReady?: Promise<unknown>
+  ): Promise<Prepared | null> {
     const n = this.settings().narrator
-    if (!n.enabled || !n.speakOn.welcome) return
+    if (!n.enabled || !n.speakOn.welcome) return null
     this.touch()
     const event = [
       '[Opening] The user just opened this app and you appear on screen to greet them.',
@@ -354,7 +373,7 @@ export class Narrator {
       "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak proudly as CyberLife's host, or share one brief thought about being an android. Output one line of JSON only."
     ].join('\n')
     // Always open with a smile, whatever the model picked.
-    await this.remark(event, 'welcome', 'happy', true)
+    return this.prepare(event, 'welcome', 'happy', true, 'work', Infinity, voiceReady)
   }
 
   private async checkIdle(): Promise<void> {
@@ -401,6 +420,40 @@ export class Narrator {
     const said = await this.remark(event, 'idle', 'pensive')
     if (said) this.recentIdle = [...this.recentIdle, said].slice(-IDLE_RECENT)
     if (said && topic === DOUBT_TOPIC) this.bond?.nudgeInstability(6)
+  }
+
+  /**
+   * Write a line now and render its voice into the cache (once `voiceReady` settles), so that
+   * `play()` — at a moment of the caller's choosing, e.g. when the boot screen ends — starts
+   * speaking at once instead of after a model call and a synthesis.
+   */
+  private async prepare(
+    event: string,
+    fallbackKey: string,
+    emotion: Emotion,
+    forceEmotion: boolean,
+    mode: SessionMode,
+    maxSegments: number,
+    voiceReady?: Promise<unknown>
+  ): Promise<Prepared> {
+    const line = await this.ask(event)
+    // A forced emotion (the welcome smile) applies to the opening sentence only.
+    const segs =
+      line?.segments
+        .slice(0, maxSegments)
+        .map((sg, i) => (forceEmotion && i === 0 ? { ...sg, emotion } : sg)) ?? null
+    await voiceReady?.catch(() => undefined)
+    if (this.tts.enabled) for (const sg of segs ?? []) await this.tts.synthesize(sg.speech, true)
+    return {
+      play: async () => {
+        if (!segs) {
+          this.sayCanned(fallbackKey, emotion)
+          return null
+        }
+        await this.saySegments(segs, 'none', mode)
+        return segs.map((sg) => sg.speech).join(' ')
+      }
+    }
   }
 
   /** A model-written line for a moment with no turn to summarize; canned line as fallback. */

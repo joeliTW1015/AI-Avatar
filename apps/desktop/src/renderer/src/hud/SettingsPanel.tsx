@@ -10,7 +10,8 @@ import type {
   VoiceCandidate
 } from '../../../shared/types'
 import { useStore } from '../store/store'
-import { play, previewAlarm } from './sfx'
+import { availableAlarmSounds, play, previewAlarm } from './sfx'
+import { ALARM_SOUNDS } from '../../../shared/alarms'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
 import { BondSection } from './BondSection'
@@ -19,17 +20,6 @@ import { errText } from './tabs'
 import { SCENES, type SceneId } from '../../../shared/scenes'
 import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
 import { Decode } from './Decode'
-
-type Tab = 'character' | 'voice' | 'sound' | 'scene' | 'narrator' | 'claude'
-
-const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'character', label: 'Character', hint: '角色、個性、聲線' },
-  { id: 'voice', label: 'Voice', hint: '語音與字幕' },
-  { id: 'sound', label: 'Sound', hint: '語音、音樂、音效、提醒鈴聲的音量' },
-  { id: 'scene', label: 'Scene', hint: '背景場景與音樂庫' },
-  { id: 'narrator', label: 'Narrator', hint: '旁白與 prompt' },
-  { id: 'claude', label: 'Claude Code', hint: '模型與附加 prompt' }
-]
 
 const LANGS: { value: Lang; label: string }[] = [
   { value: 'en', label: '英文' },
@@ -167,6 +157,228 @@ function Segmented<T extends string>(props: {
   )
 }
 
+/* ---------- pages ---------- */
+
+type Page =
+  | 'profile'
+  | 'memory'
+  | 'voiceref'
+  | 'lines'
+  | 'speaking'
+  | 'dictation'
+  | 'talk'
+  | 'services'
+  | 'volume'
+  | 'alarm'
+  | 'background'
+  | 'library'
+  | 'avatar'
+  | 'cyberlife'
+  | 'pet'
+  | 'claude'
+  | 'chatstudy'
+  | 'narrator'
+  | 'prompt'
+  | 'notify'
+  | 'budget'
+
+interface PageDef {
+  id: Page
+  label: string
+  /** One line saying what is on it (zh) */
+  hint: string
+  /** Extra words the search matches */
+  keys: string
+}
+
+interface GroupDef {
+  id: string
+  label: string
+  zh: string
+  pages: PageDef[]
+}
+
+const GROUPS: GroupDef[] = [
+  {
+    id: 'character',
+    label: 'Character',
+    zh: '角色',
+    pages: [
+      {
+        id: 'profile',
+        label: 'Profile',
+        hint: '角色、名字、個性',
+        keys: 'persona 切換角色 character name'
+      },
+      {
+        id: 'memory',
+        label: 'Memory & bond',
+        hint: '她記得的事、關係與不穩定度',
+        keys: '記憶 memory bond relationship instability 忘記'
+      },
+      {
+        id: 'voiceref',
+        label: 'Voice clone',
+        hint: '聲線的參考音檔',
+        keys: '參考音 reference gpt-sovits 候選 試聽 clone'
+      },
+      {
+        id: 'lines',
+        label: 'Canned lines',
+        hint: '不經過 AI 的固定短句',
+        keys: '罐頭台詞 ack welcome idle interrupt 歡迎'
+      }
+    ]
+  },
+  {
+    id: 'speech',
+    label: 'Speech',
+    zh: '語音',
+    pages: [
+      {
+        id: 'speaking',
+        label: 'Speaking',
+        hint: '語言、字幕、語速、串流',
+        keys: 'tts 說話 字幕 subtitle 語速 speed 串流 streaming 位址 endpoint'
+      },
+      {
+        id: 'dictation',
+        label: 'Dictation',
+        hint: '語音輸入（麥克風）',
+        keys: 'stt 麥克風 辨識 whisper ctrl+m 潤飾 自動送出'
+      },
+      {
+        id: 'talk',
+        label: 'Talk mode',
+        hint: '連續對話、插話、語音批准',
+        keys: '對話模式 barge 插話 停頓 語音批准'
+      },
+      {
+        id: 'services',
+        label: 'Services',
+        hint: 'TTS / STT 服務的啟動',
+        keys: '服務 自動啟動 start stop vram 啟動'
+      }
+    ]
+  },
+  {
+    id: 'sound',
+    label: 'Sound',
+    zh: '聲音',
+    pages: [
+      {
+        id: 'volume',
+        label: 'Volume',
+        hint: '語音、音樂、介面音效的音量',
+        keys: '音量 音樂 duck 降低 介面音效 sfx 靜音'
+      },
+      {
+        id: 'alarm',
+        label: 'Reminder alarm',
+        hint: '提醒鈴聲與音量',
+        keys: '鬧鐘 鈴聲 提醒 timer reminder ringtone 響鈴'
+      }
+    ]
+  },
+  {
+    id: 'display',
+    label: 'Display',
+    zh: '畫面',
+    pages: [
+      {
+        id: 'background',
+        label: 'Background',
+        hint: '舞台背景場景',
+        keys: '場景 scene 背景 咖啡廳 森林 顏色'
+      },
+      {
+        id: 'library',
+        label: 'Music library',
+        hint: '音樂資料夾與播放',
+        keys: '音樂庫 music 資料夾 播放 隨機'
+      },
+      {
+        id: 'avatar',
+        label: 'Avatar',
+        hint: '嘴型、顯示模型、視線',
+        keys: '3d 模型 lip sync 嘴型 視線 游標 看'
+      },
+      {
+        id: 'cyberlife',
+        label: 'CyberLife',
+        hint: '開機畫面、章節卡、▲▼ 提示',
+        keys: 'boot 開機 關機 章節 chapter 關係 提示 notices dbh'
+      },
+      {
+        id: 'pet',
+        label: 'Pet mode',
+        hint: '桌寵大小與說明',
+        keys: '桌寵 pet 視窗 置頂 sticky ctrl+p'
+      }
+    ]
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    zh: 'Claude',
+    pages: [
+      {
+        id: 'claude',
+        label: 'Claude Code',
+        hint: '模型、權限模式、資料夾、system prompt',
+        keys: 'work model 模型 權限 permission 資料夾 cwd system prompt'
+      },
+      {
+        id: 'chatstudy',
+        label: 'Chat & Study',
+        hint: '對話與研讀頁的模型與 effort',
+        keys: 'chat study 對話 研讀 effort haiku'
+      },
+      {
+        id: 'narrator',
+        label: 'Narrator',
+        hint: '旁白開關、長度、什麼時候說話',
+        keys: '旁白 narrator 工具播報 閒置 主動說話 長度'
+      },
+      {
+        id: 'prompt',
+        label: 'Narrator prompt',
+        hint: '旁白的 prompt 模板',
+        keys: 'prompt 模板 template placeholder 還原'
+      },
+      {
+        id: 'notify',
+        label: 'Notifications',
+        hint: '視窗在背景時的通知',
+        keys: '通知 notification 批准 完成'
+      },
+      {
+        id: 'budget',
+        label: 'Budget',
+        hint: '費用與用量提醒',
+        keys: '預算 費用 usd 用量 limit 5 小時 週 昂貴'
+      }
+    ]
+  }
+]
+
+const ALL_PAGES = GROUPS.flatMap((g) => g.pages.map((p) => ({ ...p, group: g })))
+const PAGE_KEY = 'settings-page'
+
+const isPage = (v: string | null): v is Page => ALL_PAGES.some((p) => p.id === v)
+
+/** Title and one-line description at the top of a page */
+function PageHead({ page }: { page: Page }): React.JSX.Element {
+  const p = ALL_PAGES.find((x) => x.id === page)!
+  return (
+    <div className="settings-page-head">
+      <span className="label">{p.group.label}</span>
+      <h2 className="settings-page-title">{p.label}</h2>
+      <p className="field-hint">{p.hint}</p>
+    </div>
+  )
+}
+
 /* ---------- panel ---------- */
 
 export function SettingsPanel(): React.JSX.Element | null {
@@ -177,12 +389,22 @@ export function SettingsPanel(): React.JSX.Element | null {
 }
 
 function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Element {
-  const [tab, setTab] = useState<Tab>('character')
+  const [page, setPageRaw] = useState<Page>(() => {
+    const saved = localStorage.getItem(PAGE_KEY)
+    return isPage(saved) ? saved : 'profile'
+  })
+  const [query, setQuery] = useState('')
+  const setPage = (p: Page): void => {
+    setPageRaw(p)
+    localStorage.setItem(PAGE_KEY, p)
+  }
   // Local draft keeps typing responsive; changes are saved (debounced) as patches.
   const [draft, setDraft] = useState<AppSettings>(initial)
   const pending = useRef<SettingsPatch>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const close = (): void => useStore.getState().setSettingsOpen(false)
+  // The character being edited lives here, so unsaved edits survive moving between its pages.
+  const ce = useCharacterEditor(draft.character)
 
   const flush = (): void => {
     if (timer.current) clearTimeout(timer.current)
@@ -224,6 +446,32 @@ function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Elemen
     }
   }, [])
 
+  const q = query.trim().toLowerCase()
+  const hits = q
+    ? ALL_PAGES.filter((p) =>
+        `${p.label} ${p.hint} ${p.keys} ${p.group.label} ${p.group.zh}`.toLowerCase().includes(q)
+      )
+    : []
+  const current = ALL_PAGES.find((p) => p.id === page)!
+  const tabProps = { settings: draft, set }
+
+  const entry = (p: PageDef, group?: GroupDef): React.JSX.Element => (
+    <button
+      key={p.id}
+      aria-current={page === p.id}
+      onClick={() => {
+        setPage(p.id)
+        setQuery('')
+      }}
+    >
+      <span className="settings-nav-label">{p.label}</span>
+      <span className="settings-nav-hint">
+        {group ? `${group.zh} · ` : ''}
+        {p.hint}
+      </span>
+    </button>
+  )
+
   return (
     <div className="settings-backdrop" role="dialog" aria-modal="true" aria-label="設定">
       <div className="settings">
@@ -242,20 +490,75 @@ function SettingsDialog({ initial }: { initial: AppSettings }): React.JSX.Elemen
           </button>
         </header>
         <nav className="settings-nav" aria-label="設定分類">
-          {TABS.map((t) => (
-            <button key={t.id} aria-current={tab === t.id} onClick={() => setTab(t.id)}>
-              <span className="settings-nav-label">{t.label}</span>
-              <span className="settings-nav-hint">{t.hint}</span>
-            </button>
-          ))}
+          <input
+            className="settings-search"
+            type="search"
+            value={query}
+            placeholder="搜尋設定…"
+            aria-label="搜尋設定"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && hits[0]) {
+                setPage(hits[0].id)
+                setQuery('')
+              }
+            }}
+          />
+          {q ? (
+            <div className="settings-nav-list">
+              {hits.length ? (
+                hits.map((p) => entry(p, p.group))
+              ) : (
+                <p className="field-hint settings-nav-empty">沒有符合的設定頁。</p>
+              )}
+            </div>
+          ) : (
+            <div className="settings-nav-list">
+              {GROUPS.map((g) => {
+                const active = g.id === current.group.id
+                return (
+                  <div className="settings-group" key={g.id} data-open={active ? '1' : undefined}>
+                    <button
+                      className="settings-group-head"
+                      aria-expanded={active}
+                      onClick={() => !active && setPage(g.pages[0].id)}
+                    >
+                      <span className="label">{g.label}</span>
+                      <span className="settings-group-zh">{g.zh}</span>
+                      <span className="settings-group-count">{g.pages.length}</span>
+                    </button>
+                    {active && g.pages.map((p) => entry(p))}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </nav>
         <div className="settings-body">
-          {tab === 'character' && <CharacterTab settings={draft} set={set} />}
-          {tab === 'voice' && <VoiceTab settings={draft} set={set} />}
-          {tab === 'sound' && <SoundTab settings={draft} set={set} />}
-          {tab === 'scene' && <SceneTab settings={draft} set={set} />}
-          {tab === 'narrator' && <NarratorTab settings={draft} set={set} />}
-          {tab === 'claude' && <ClaudeTab settings={draft} set={set} />}
+          <div className="settings-section" key={page}>
+            <PageHead page={page} />
+            {page === 'profile' && <ProfilePage ce={ce} set={set} settings={draft} />}
+            {page === 'memory' && <MemoryPage {...tabProps} />}
+            {page === 'voiceref' && <VoiceRefPage ce={ce} set={set} settings={draft} />}
+            {page === 'lines' && <LinesPage ce={ce} set={set} settings={draft} />}
+            {page === 'speaking' && <SpeakingPage {...tabProps} />}
+            {page === 'dictation' && <DictationPage {...tabProps} />}
+            {page === 'talk' && <TalkPage {...tabProps} />}
+            {page === 'services' && <ServicesPage {...tabProps} />}
+            {page === 'volume' && <VolumePage {...tabProps} />}
+            {page === 'alarm' && <AlarmPage {...tabProps} />}
+            {page === 'background' && <BackgroundPage {...tabProps} />}
+            {page === 'library' && <LibraryPage {...tabProps} />}
+            {page === 'avatar' && <AvatarPage {...tabProps} />}
+            {page === 'cyberlife' && <CyberLifePage {...tabProps} />}
+            {page === 'pet' && <PetPage {...tabProps} />}
+            {page === 'claude' && <ClaudePage {...tabProps} />}
+            {page === 'chatstudy' && <ChatStudyPage {...tabProps} />}
+            {page === 'narrator' && <NarratorPage {...tabProps} />}
+            {page === 'prompt' && <PromptPage {...tabProps} />}
+            {page === 'notify' && <NotifyPage {...tabProps} />}
+            {page === 'budget' && <BudgetPage {...tabProps} />}
+          </div>
         </div>
       </div>
     </div>
@@ -272,9 +575,25 @@ interface TabProps {
 
 /* ---------- character ---------- */
 
-function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
+/** The character being edited (several pages share it, and its unsaved edits) */
+interface CharacterEditor {
+  list: { id: string; name: string }[]
+  id: string
+  setId: (id: string) => void
+  bundle: CharacterBundle | null
+  candidates: VoiceCandidate[]
+  dirty: boolean
+  status: string
+  reload: (target: string) => void
+  edit: (patch: Partial<CharacterBundle>) => void
+  editVoice: (patch: Partial<CharacterBundle['config']['voice']>) => void
+  editLines: (key: string, lines: SpokenLine[]) => void
+  save: () => Promise<void>
+}
+
+function useCharacterEditor(active: string): CharacterEditor {
   const [list, setList] = useState<{ id: string; name: string }[]>([])
-  const [id, setId] = useState(settings.character)
+  const [id, setId] = useState(active)
   const [bundle, setBundle] = useState<CharacterBundle | null>(null)
   const [candidates, setCandidates] = useState<VoiceCandidate[]>([])
   const [dirty, setDirty] = useState(false)
@@ -293,51 +612,83 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
   }
   useEffect(() => reload(id), [id])
 
-  if (!bundle) return <div className="label">Loading…</div>
-  const c = bundle.config
   const edit = (patch: Partial<CharacterBundle>): void => {
+    if (!bundle) return
     setBundle({ ...bundle, ...patch })
     setDirty(true)
   }
-  const editVoice = (patch: Partial<typeof c.voice>): void =>
-    edit({ config: { ...c, voice: { ...c.voice, ...patch } } })
-  const editLines = (key: string, lines: SpokenLine[]): void =>
-    edit({ config: { ...c, lines: { ...c.lines, [key]: lines } } })
-
+  const editVoice = (patch: Partial<CharacterBundle['config']['voice']>): void => {
+    if (bundle) edit({ config: { ...bundle.config, voice: { ...bundle.config.voice, ...patch } } })
+  }
+  const editLines = (key: string, lines: SpokenLine[]): void => {
+    if (bundle)
+      edit({ config: { ...bundle.config, lines: { ...bundle.config.lines, [key]: lines } } })
+  }
   const save = async (): Promise<void> => {
+    if (!bundle) return
     await window.api.saveCharacter(id, { config: bundle.config, persona: bundle.persona })
     setDirty(false)
     setStatus('已儲存')
   }
+  return {
+    list,
+    id,
+    setId,
+    bundle,
+    candidates,
+    dirty,
+    status,
+    reload,
+    edit,
+    editVoice,
+    editLines,
+    save
+  }
+}
+
+interface CharacterProps extends TabProps {
+  ce: CharacterEditor
+}
+
+/** Which character is being edited, switching to it, and saving (on every page that edits it) */
+function CharacterBar({ ce, settings, set }: CharacterProps): React.JSX.Element {
+  const { list, id, setId, dirty, status, save } = ce
   const active = settings.character === id
-
   return (
-    <div className="settings-section">
-      <div className="settings-row">
-        <Field label="角色">
-          <select value={id} onChange={(e) => setId(e.target.value)}>
-            {list.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}（{x.id}）
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="settings-actions">
-          {active ? (
-            <span className="badge">目前使用中</span>
-          ) : (
-            <button className="btn" onClick={() => set('character', id)}>
-              切換成這個角色
-            </button>
-          )}
-          <button className="btn btn-primary" disabled={!dirty} onClick={save}>
-            儲存角色
+    <div className="settings-row">
+      <Field label="角色">
+        <select value={id} onChange={(e) => setId(e.target.value)}>
+          {list.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}（{x.id}）
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="settings-actions">
+        {active ? (
+          <span className="badge">目前使用中</span>
+        ) : (
+          <button className="btn" onClick={() => set('character', id)}>
+            切換成這個角色
           </button>
-          {status && !dirty && <span className="field-hint">{status}</span>}
-        </div>
+        )}
+        <button className="btn btn-primary" disabled={!dirty} onClick={save}>
+          儲存角色
+        </button>
+        {status && !dirty && <span className="field-hint">{status}</span>}
       </div>
+    </div>
+  )
+}
 
+function ProfilePage(props: CharacterProps): React.JSX.Element {
+  const { bundle, edit } = props.ce
+  if (!bundle) return <div className="label">Loading…</div>
+  const c = bundle.config
+  return (
+    <>
+      <CharacterBar {...props} />
       <Field label="名字">
         <input value={c.name} onChange={(e) => edit({ config: { ...c, name: e.target.value } })} />
       </Field>
@@ -348,14 +699,31 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
           onChange={(e) => edit({ persona: e.target.value })}
         />
       </Field>
+    </>
+  )
+}
 
+function MemoryPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
       <MemorySection
         enabled={settings.memory.enabled}
         onToggle={(enabled) => set('memory', { enabled })}
       />
       <BondSection />
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Voice reference</h2>
+function VoiceRefPage(props: CharacterProps): React.JSX.Element {
+  const { bundle, candidates, editVoice, id, reload } = props.ce
+  const { settings } = props
+  if (!bundle) return <div className="label">Loading…</div>
+  const c = bundle.config
+  const active = settings.character === id
+  return (
+    <>
+      <CharacterBar {...props} />
       <div className="settings-grid">
         <Field label="參考音檔" hint="相對於角色資料夾，3–10 秒">
           <input
@@ -416,8 +784,17 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
           試聽目前聲線
         </button>
       )}
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Canned lines</h2>
+function LinesPage(props: CharacterProps): React.JSX.Element {
+  const { bundle, editLines } = props.ce
+  if (!bundle) return <div className="label">Loading…</div>
+  const c = bundle.config
+  return (
+    <>
+      <CharacterBar {...props} />
       <p className="field-hint">
         不經過 AI、立即播放的短句。每個時機可放多句，隨機挑一句。「字幕」留空時直接顯示語音文字。
       </p>
@@ -429,7 +806,7 @@ function CharacterTab({ settings, set }: TabProps): React.JSX.Element {
           onChange={(l) => editLines(key, l)}
         />
       ))}
-    </div>
+    </>
   )
 }
 
@@ -474,17 +851,206 @@ function LinesEditor(props: {
   )
 }
 
-/* ---------- voice ---------- */
+/* ---------- speech ---------- */
 
-/** Every volume in one place: her voice, the interface sounds and the reminder alarm. */
-function SoundTab({ settings, set }: TabProps): React.JSX.Element {
+function SpeakingPage({ settings, set }: TabProps): React.JSX.Element {
+  const v = settings.voice
+  const tts = useStore((s) => s.tts)
+  return (
+    <>
+      <Toggle
+        checked={v.enabled}
+        onChange={(enabled) => set('voice', { enabled })}
+        label="播放語音（關閉時只顯示字幕）"
+      />
+      <div className="settings-grid">
+        <Field label="說話語言">
+          <Segmented
+            label="說話語言"
+            value={v.speechLang}
+            options={LANGS}
+            onChange={(speechLang) => set('voice', { speechLang })}
+          />
+        </Field>
+        <Field label="字幕語言">
+          <Segmented
+            label="字幕語言"
+            value={v.subtitleLang}
+            options={[...LANGS, { value: 'off' as const, label: '關閉' }]}
+            onChange={(subtitleLang) => set('voice', { subtitleLang })}
+          />
+        </Field>
+        <Field label="字幕內容">
+          <Segmented
+            label="字幕內容"
+            value={v.subtitleMode}
+            options={[
+              { value: 'translated', label: '只顯示翻譯' },
+              { value: 'both', label: '翻譯＋原文' }
+            ]}
+            onChange={(subtitleMode) => set('voice', { subtitleMode })}
+          />
+        </Field>
+      </div>
+      <div className="settings-grid">
+        <Field label={`語速 ${v.speedFactor.toFixed(2)}×`}>
+          <input
+            type="range"
+            min={0.6}
+            max={1.5}
+            step={0.05}
+            value={v.speedFactor}
+            onChange={(e) => set('voice', { speedFactor: Number(e.target.value) })}
+          />
+        </Field>
+      </div>
+      <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
+        <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
+      </Field>
+      <div className="toggle-row">
+        <Toggle
+          checked={v.streaming}
+          onChange={(streaming) => set('voice', { streaming })}
+          label="串流播放（邊生成邊說，開口更快）"
+        />
+      </div>
+      <button className="btn" onClick={() => void window.api.previewVoice()}>
+        試聽
+      </button>
+    </>
+  )
+}
+
+function DictationPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <Toggle
+        checked={settings.dictation.enabled}
+        onChange={(enabled) => set('dictation', { enabled })}
+        label="語音輸入（輸入框的麥克風鈕，Ctrl+M）"
+      />
+      <div className="settings-grid">
+        <Field label="辨識語言">
+          <Segmented
+            label="辨識語言"
+            value={settings.dictation.language}
+            options={[
+              { value: 'auto', label: '自動' },
+              { value: 'zh', label: '中文' },
+              { value: 'en', label: '英文' }
+            ]}
+            onChange={(language) => set('dictation', { language })}
+          />
+        </Field>
+        <Field label="STT 服務位址" hint="本機位址會自動啟動（見 Services）">
+          <input
+            value={settings.dictation.endpoint}
+            onChange={(e) => set('dictation', { endpoint: e.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.dictation.polish}
+          onChange={(polish) => set('dictation', { polish })}
+          label="用小模型潤飾（去贅字、加標點）"
+        />
+        <Toggle
+          checked={settings.dictation.autoSend}
+          onChange={(autoSend) => set('dictation', { autoSend })}
+          label="辨識完直接送出"
+        />
+      </div>
+    </>
+  )
+}
+
+function TalkPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <p className="field-hint">
+        對話模式（Ctrl+Shift+M 或輸入列的
+        Talk）：說完停頓就送出，她回答完會繼續聽；可以直接插話打斷她。只在 app
+        或桌寵有焦點時能開關。
+      </p>
+      <div className="settings-grid">
+        <Field label="停頓多久算說完">
+          <Segmented
+            label="停頓多久算說完"
+            value={String(settings.voice.talk.silenceMs)}
+            options={[
+              { value: '800', label: '0.8 秒' },
+              { value: '1000', label: '1.0 秒' },
+              { value: '1400', label: '1.4 秒' }
+            ]}
+            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, silenceMs: +v } })}
+          />
+        </Field>
+        <Field label="沒聲音多久自動關閉">
+          <Segmented
+            label="沒聲音多久自動關閉"
+            value={String(settings.voice.talk.idleOffSec)}
+            options={[
+              { value: '30', label: '30 秒' },
+              { value: '60', label: '1 分' },
+              { value: '180', label: '3 分' }
+            ]}
+            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, idleOffSec: +v } })}
+          />
+        </Field>
+      </div>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.voice.talk.bargeIn}
+          onChange={(bargeIn) => set('voice', { talk: { ...settings.voice.talk, bargeIn } })}
+          label="可以插話打斷她（用喇叭時若常被自己的聲音打斷，請關掉或改用耳機）"
+        />
+        <Toggle
+          checked={settings.voice.talk.voiceApprovals}
+          onChange={(voiceApprovals) =>
+            set('voice', { talk: { ...settings.voice.talk, voiceApprovals } })
+          }
+          label="用語音回答權限請求（allow／deny／explain、可以／不要；刪除、git push、sudo 等仍要點擊）"
+        />
+      </div>
+    </>
+  )
+}
+
+function ServicesPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <ServicesControl />
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.services.autoStart.tts}
+          onChange={(tts) =>
+            set('services', { autoStart: { ...settings.services.autoStart, tts } })
+          }
+          label="開啟 app 時自動啟動 TTS"
+        />
+        <Toggle
+          checked={settings.services.autoStart.stt}
+          onChange={(stt) =>
+            set('services', { autoStart: { ...settings.services.autoStart, stt } })
+          }
+          label="開啟 app 時自動啟動 STT（否則第一次語音輸入時才啟動）"
+        />
+      </div>
+    </>
+  )
+}
+
+/* ---------- sound ---------- */
+
+/** Every volume in one place: her voice, the music and the interface sounds. */
+function VolumePage({ settings, set }: TabProps): React.JSX.Element {
   const music = useStore((s) => s.music)
   const v = settings.voice
   const sfx = settings.ui.sfx
-  const alarm = settings.ui.alarm
   const pct = (x: number): string => `${Math.round(x * 100)}%`
   return (
-    <div className="settings-section">
+    <>
       <h2 className="settings-h2">Chloe</h2>
       <div className="settings-grid sound-row">
         <Field label={`語音音量 ${pct(v.volume)}`} hint="她說話、旁白、朗讀">
@@ -552,12 +1118,25 @@ function SoundTab({ settings, set }: TabProps): React.JSX.Element {
         onChange={(enabled) => set('ui', { sfx: { ...sfx, enabled } })}
         label="播放介面音效（仿遊戲選單）"
       />
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Reminder alarm</h2>
+/** The reminder alarm: its loudness and which sound it is */
+function AlarmPage({ settings, set }: TabProps): React.JSX.Element {
+  const alarm = settings.ui.alarm
+  const [available, setAvailable] = useState<string[] | null>(null)
+  useEffect(() => {
+    void availableAlarmSounds().then(setAvailable)
+  }, [])
+  const sounds = ALARM_SOUNDS.filter((s) => !available || available.includes(s.id))
+  const current = ALARM_SOUNDS.some((s) => s.id === alarm.sound) ? alarm.sound : 'chime'
+  return (
+    <>
       <div className="settings-grid sound-row">
         <Field
-          label={`提醒鈴聲音量 ${pct(alarm.volume)}`}
-          hint="獨立於介面音效；關掉介面音效時鈴聲照樣會響"
+          label={`提醒鈴聲音量 ${Math.round(alarm.volume * 100)}%`}
+          hint="獨立於介面音效；關掉介面音效時鈴聲照樣會響。響鈴後約 30 秒內會逐漸變大"
         >
           <input
             type="range"
@@ -565,16 +1144,42 @@ function SoundTab({ settings, set }: TabProps): React.JSX.Element {
             max={1}
             step={0.05}
             value={alarm.volume}
-            onChange={(e) => set('ui', { alarm: { volume: +e.target.value } })}
+            onChange={(e) => set('ui', { alarm: { ...alarm, volume: +e.target.value } })}
           />
         </Field>
-        <button className="btn sound-test" onClick={previewAlarm}>
-          試聽
-        </button>
       </div>
-    </div>
+      <div className="alarm-list" role="radiogroup" aria-label="提醒鈴聲">
+        {sounds.map((s) => (
+          <div className="alarm-row" key={s.id} data-current={current === s.id ? '1' : undefined}>
+            <button
+              className="alarm-pick"
+              role="radio"
+              aria-checked={current === s.id}
+              onClick={() => {
+                set('ui', { alarm: { ...alarm, sound: s.id } })
+                previewAlarm(s.id)
+              }}
+            >
+              <span className="alarm-dot" aria-hidden="true" />
+              <span className="alarm-name">{s.name}</span>
+              <span className="field-hint">{s.zh}</span>
+              {s.file && <span className="label alarm-tag">Recorded</span>}
+            </button>
+            <button className="btn sound-test" onClick={() => previewAlarm(s.id)}>
+              試聽
+            </button>
+          </div>
+        ))}
+      </div>
+      <p className="field-hint">
+        想加自己的鈴聲：用 services/sfx/import-alarms.sh 轉成 ogg 放進 characters/_shared/sfx（檔名
+        alarm-ringtone / alarm-phone / alarm-rapid）。
+      </p>
+    </>
   )
 }
+
+/* ---------- display ---------- */
 
 /** Thumbnail of a scene: its photo, or the colours it paints */
 function sceneThumb(id: SceneId): React.CSSProperties {
@@ -595,20 +1200,7 @@ function sceneThumb(id: SceneId): React.CSSProperties {
   return { backgroundImage: `url(${sceneUrl(id, 'thumb.jpg')})` }
 }
 
-function SceneTab({ settings, set }: TabProps): React.JSX.Element {
-  const music = useStore((s) => s.music)
-  const [lib, setLib] = useState<MusicLibrary | null>(null)
-  const [cat, setCat] = useState<string>('')
-  const folder = settings.music.folder
-  const rescan = (): void => void window.api.musicLibrary().then(setLib)
-  useEffect(rescan, [folder])
-  const tracks = (lib?.tracks ?? []).filter((t) => !cat || t.category === cat)
-  const playTrack = (track: string): void =>
-    void window.api
-      .musicPlay({ track })
-      .catch((err) =>
-        useStore.getState().pushToast({ label: 'MUSIC', detail: errText(err), tone: 'alert' })
-      )
+function BackgroundPage({ settings, set }: TabProps): React.JSX.Element {
   const group = (g: 'place' | 'color'): React.JSX.Element => (
     <div className="scene-grid">
       {SCENES.filter((x) => x.group === g).map((x) => (
@@ -627,16 +1219,33 @@ function SceneTab({ settings, set }: TabProps): React.JSX.Element {
     </div>
   )
   return (
-    <div className="settings-section">
-      <h2 className="settings-h2">Places</h2>
+    <>
       <p className="field-hint">
         Chloe 身後的場景，切換時有掃描轉場；也可以直接跟她說「換到咖啡廳」。
       </p>
       {group('place')}
       <h2 className="settings-h2">Colours</h2>
       {group('color')}
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Music library</h2>
+function LibraryPage({ settings }: TabProps): React.JSX.Element {
+  const music = useStore((s) => s.music)
+  const [lib, setLib] = useState<MusicLibrary | null>(null)
+  const [cat, setCat] = useState<string>('')
+  const folder = settings.music.folder
+  const rescan = (): void => void window.api.musicLibrary().then(setLib)
+  useEffect(rescan, [folder])
+  const tracks = (lib?.tracks ?? []).filter((t) => !cat || t.category === cat)
+  const playTrack = (track: string): void =>
+    void window.api
+      .musicPlay({ track })
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'MUSIC', detail: errText(err), tone: 'alert' })
+      )
+  return (
+    <>
       <div className="music-folder">
         <span className="path-value">{folder}</span>
         <button
@@ -728,76 +1337,14 @@ function SceneTab({ settings, set }: TabProps): React.JSX.Element {
           Stop
         </button>
       </div>
-    </div>
+    </>
   )
 }
 
-function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
+function AvatarPage({ settings, set }: TabProps): React.JSX.Element {
   const v = settings.voice
-  const tts = useStore((s) => s.tts)
   return (
-    <div className="settings-section">
-      <Toggle
-        checked={v.enabled}
-        onChange={(enabled) => set('voice', { enabled })}
-        label="播放語音（關閉時只顯示字幕）"
-      />
-      <div className="settings-grid">
-        <Field label="說話語言">
-          <Segmented
-            label="說話語言"
-            value={v.speechLang}
-            options={LANGS}
-            onChange={(speechLang) => set('voice', { speechLang })}
-          />
-        </Field>
-        <Field label="字幕語言">
-          <Segmented
-            label="字幕語言"
-            value={v.subtitleLang}
-            options={[...LANGS, { value: 'off' as const, label: '關閉' }]}
-            onChange={(subtitleLang) => set('voice', { subtitleLang })}
-          />
-        </Field>
-        <Field label="字幕內容">
-          <Segmented
-            label="字幕內容"
-            value={v.subtitleMode}
-            options={[
-              { value: 'translated', label: '只顯示翻譯' },
-              { value: 'both', label: '翻譯＋原文' }
-            ]}
-            onChange={(subtitleMode) => set('voice', { subtitleMode })}
-          />
-        </Field>
-      </div>
-      <div className="settings-grid">
-        <Field label={`語速 ${v.speedFactor.toFixed(2)}×`}>
-          <input
-            type="range"
-            min={0.6}
-            max={1.5}
-            step={0.05}
-            value={v.speedFactor}
-            onChange={(e) => set('voice', { speedFactor: Number(e.target.value) })}
-          />
-        </Field>
-      </div>
-      <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
-        <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
-      </Field>
-      <div className="toggle-row">
-        <Toggle
-          checked={v.streaming}
-          onChange={(streaming) => set('voice', { streaming })}
-          label="串流播放（邊生成邊說，開口更快）"
-        />
-      </div>
-      <button className="btn" onClick={() => void window.api.previewVoice()}>
-        試聽
-      </button>
-
-      <h2 className="settings-h2">Avatar</h2>
+    <>
       <div className="settings-grid">
         <Field
           label="嘴型"
@@ -825,8 +1372,13 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         onChange={(followCursor) => set('ui', { followCursor })}
         label="視線跟隨滑鼠（閒置時眼睛和頭會看向游標）"
       />
+    </>
+  )
+}
 
-      <h2 className="settings-h2">CyberLife</h2>
+function CyberLifePage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
       <Toggle
         checked={settings.ui.dbh.boot}
         onChange={(boot) => set('ui', { dbh: { ...settings.ui.dbh, boot } })}
@@ -842,8 +1394,13 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         onChange={(notices) => set('ui', { dbh: { ...settings.ui.dbh, notices } })}
         label="關係與軟體不穩定度的 ▲▼ 提示"
       />
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Pet mode</h2>
+function PetPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
       <div className="settings-grid">
         <Field label="桌寵大小" hint="固定大小的視窗，平鋪視窗管理員才會讓它浮動">
           <Segmented
@@ -867,122 +1424,252 @@ function VoiceTab({ settings, set }: TabProps): React.JSX.Element {
         app 自己置頂：在 COSMIC 對桌寵上方那條橫列按右鍵，勾選「Sticky
         window」（每次開桌寵都要重設）。
       </p>
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Services</h2>
-      <ServicesControl />
-      <div className="toggle-row">
-        <Toggle
-          checked={settings.services.autoStart.tts}
-          onChange={(tts) =>
-            set('services', { autoStart: { ...settings.services.autoStart, tts } })
-          }
-          label="開啟 app 時自動啟動 TTS"
-        />
-        <Toggle
-          checked={settings.services.autoStart.stt}
-          onChange={(stt) =>
-            set('services', { autoStart: { ...settings.services.autoStart, stt } })
-          }
-          label="開啟 app 時自動啟動 STT（否則第一次語音輸入時才啟動）"
-        />
+/* ---------- claude ---------- */
+
+/** Applies the Claude Code / chat / study settings to the open page (they only act on a new session) */
+function ApplyBar(): React.JSX.Element {
+  const busy = useStore((s) => s.busy)
+  const [restarted, setRestarted] = useState(false)
+  return (
+    <>
+      <p className="notice">這一頁的變更在「開始新對話」後生效。</p>
+      <div className="settings-actions">
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={async () => {
+            // Let the debounced save land first so the new session reads it.
+            await new Promise((r) => setTimeout(r, 450))
+            await window.api.applyExtensions()
+            setRestarted(true)
+          }}
+        >
+          套用到目前頁面
+        </button>
+        {restarted && <span className="field-hint">已用新設定重新啟動目前頁面（對話保留）</span>}
       </div>
+    </>
+  )
+}
 
-      <h2 className="settings-h2">Dictation</h2>
-      <Toggle
-        checked={settings.dictation.enabled}
-        onChange={(enabled) => set('dictation', { enabled })}
-        label="語音輸入（輸入框的麥克風鈕，Ctrl+M）"
-      />
+function ClaudePage({ settings, set }: TabProps): React.JSX.Element {
+  const c = settings.claude
+  return (
+    <>
+      <ApplyBar />
       <div className="settings-grid">
-        <Field label="辨識語言">
-          <Segmented
-            label="辨識語言"
-            value={settings.dictation.language}
-            options={[
-              { value: 'auto', label: '自動' },
-              { value: 'zh', label: '中文' },
-              { value: 'en', label: '英文' }
-            ]}
-            onChange={(language) => set('dictation', { language })}
+        <Field label="模型" hint="留空使用 Claude Code 預設">
+          <ModelSelect
+            value={c.model}
+            empty="Claude Code 預設"
+            onChange={(model) => set('claude', { model })}
           />
         </Field>
-        <Field label="STT 服務位址" hint="本機位址會自動啟動（見 Services）">
-          <input
-            value={settings.dictation.endpoint}
-            onChange={(e) => set('dictation', { endpoint: e.target.value })}
-          />
+        <Field label="預設權限模式">
+          <select
+            value={c.defaultPermissionMode}
+            onChange={(e) =>
+              set('claude', { defaultPermissionMode: e.target.value as PermissionMode })
+            }
+          >
+            <option value="default">逐步確認</option>
+            <option value="acceptEdits">自動接受編輯</option>
+            <option value="plan">只做規劃</option>
+            <option value="auto">自動判斷（Auto）</option>
+          </select>
         </Field>
       </div>
-      <div className="toggle-row">
-        <Toggle
-          checked={settings.dictation.polish}
-          onChange={(polish) => set('dictation', { polish })}
-          label="用小模型潤飾（去贅字、加標點）"
+      <Field label="預設專案資料夾" hint="留空時用 AVATAR_CWD 或家目錄">
+        <div className="input-with-button">
+          <input
+            value={c.defaultCwd}
+            onChange={(e) => set('claude', { defaultCwd: e.target.value })}
+          />
+          <button
+            className="btn"
+            onClick={async () => {
+              const dir = await window.api.pickDirectory()
+              if (dir) set('claude', { defaultCwd: dir })
+            }}
+          >
+            選擇…
+          </button>
+        </div>
+      </Field>
+      <Field
+        label="附加 system prompt"
+        hint="接在 Claude Code 內建 system prompt 之後，例如語言、回覆風格、專案慣例"
+        wide
+      >
+        <textarea
+          className="mono"
+          rows={10}
+          value={c.appendSystemPrompt}
+          onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
         />
-        <Toggle
-          checked={settings.dictation.autoSend}
-          onChange={(autoSend) => set('dictation', { autoSend })}
-          label="辨識完直接送出"
-        />
+      </Field>
+    </>
+  )
+}
+
+function ChatStudyPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <ApplyBar />
+      <h2 className="settings-h2">Chat mode</h2>
+      <div className="settings-grid">
+        <Field
+          label="對話模式的模型 Chat model"
+          hint="留空＝和上面的 Claude Code 模型相同；對話建議用快的模型"
+        >
+          <ModelSelect
+            value={settings.chat.model}
+            empty="同 Claude Code"
+            onChange={(model) => set('chat', { model })}
+          />
+        </Field>
+        <Field label="對話模式的 effort Chat effort">
+          <Segmented
+            label="Chat effort"
+            value={settings.chat.effort || 'same'}
+            options={[
+              { value: 'same', label: 'Same' },
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Med' },
+              { value: 'high', label: 'High' }
+            ]}
+            onChange={(v) =>
+              set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
+            }
+          />
+        </Field>
       </div>
 
-      <h2 className="settings-h2">Talk mode</h2>
+      <h2 className="settings-h2">Study mode</h2>
+      <div className="settings-grid">
+        <Field label="研讀模式的模型 Study model" hint="留空＝和上面的 Claude Code 模型相同">
+          <ModelSelect
+            value={settings.study.model}
+            empty="同 Claude Code"
+            onChange={(model) => set('study', { model })}
+          />
+        </Field>
+        <Field label="研讀模式的 effort Study effort">
+          <Segmented
+            label="Study effort"
+            value={settings.study.effort || 'same'}
+            options={[
+              { value: 'same', label: 'Same' },
+              { value: 'low', label: 'Low' },
+              { value: 'medium', label: 'Med' },
+              { value: 'high', label: 'High' }
+            ]}
+            onChange={(v) =>
+              set('study', { effort: v === 'same' ? '' : (v as AppSettings['study']['effort']) })
+            }
+          />
+        </Field>
+      </div>
+    </>
+  )
+}
+
+function NotifyPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <div className="toggle-row">
+        <Toggle
+          checked={settings.ui.notifications.permission}
+          onChange={(permission) =>
+            set('ui', { notifications: { ...settings.ui.notifications, permission } })
+          }
+          label="視窗在背景時，需要批准就通知"
+        />
+        <Toggle
+          checked={settings.ui.notifications.done}
+          onChange={(done) => set('ui', { notifications: { ...settings.ui.notifications, done } })}
+          label="視窗在背景時，工作完成（超過 10 秒）就通知"
+        />
+      </div>
+    </>
+  )
+}
+
+function BudgetPage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
       <p className="field-hint">
-        對話模式（Ctrl+Shift+M 或輸入列的
-        Talk）：說完停頓就送出，她回答完會繼續聽；可以直接插話打斷她。只在 app
-        或桌寵有焦點時能開關。
+        費用是 Claude Code 回報的 API 等價金額（訂閱方案實際扣的是用量）。接近 80% 時 Chloe
+        會提醒並建議換便宜的模型，超過時跳紅色提示；每個門檻每期只提醒一次。0 代表不限。
       </p>
       <div className="settings-grid">
-        <Field label="停頓多久算說完">
-          <Segmented
-            label="停頓多久算說完"
-            value={String(settings.voice.talk.silenceMs)}
-            options={[
-              { value: '800', label: '0.8 秒' },
-              { value: '1000', label: '1.0 秒' },
-              { value: '1400', label: '1.4 秒' }
-            ]}
-            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, silenceMs: +v } })}
+        <Field label="每日上限（USD）">
+          <input
+            type="number"
+            min={0}
+            step={1}
+            value={settings.budget.dailyUsd}
+            onChange={(e) => set('budget', { dailyUsd: Math.max(0, +e.target.value || 0) })}
           />
         </Field>
-        <Field label="沒聲音多久自動關閉">
-          <Segmented
-            label="沒聲音多久自動關閉"
-            value={String(settings.voice.talk.idleOffSec)}
-            options={[
-              { value: '30', label: '30 秒' },
-              { value: '60', label: '1 分' },
-              { value: '180', label: '3 分' }
-            ]}
-            onChange={(v) => set('voice', { talk: { ...settings.voice.talk, idleOffSec: +v } })}
+        <Field label="每週上限（USD）">
+          <input
+            type="number"
+            min={0}
+            step={5}
+            value={settings.budget.weeklyUsd}
+            onChange={(e) => set('budget', { weeklyUsd: Math.max(0, +e.target.value || 0) })}
+          />
+        </Field>
+        <Field label="5 小時用量提醒（%）">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={settings.budget.fiveHourPct}
+            onChange={(e) =>
+              set('budget', { fiveHourPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
+            }
+          />
+        </Field>
+        <Field label="每週用量提醒（%）">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={settings.budget.weekPct}
+            onChange={(e) =>
+              set('budget', { weekPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
+            }
+          />
+        </Field>
+        <Field label="昂貴回合（USD）" hint="單一回合超過這個金額時，對話紀錄的結果列標成橘色">
+          <input
+            type="number"
+            min={0}
+            step={0.5}
+            value={settings.budget.expensiveTurnUsd}
+            onChange={(e) => set('budget', { expensiveTurnUsd: Math.max(0, +e.target.value || 0) })}
           />
         </Field>
       </div>
-      <div className="toggle-row">
-        <Toggle
-          checked={settings.voice.talk.bargeIn}
-          onChange={(bargeIn) => set('voice', { talk: { ...settings.voice.talk, bargeIn } })}
-          label="可以插話打斷她（用喇叭時若常被自己的聲音打斷，請關掉或改用耳機）"
-        />
-        <Toggle
-          checked={settings.voice.talk.voiceApprovals}
-          onChange={(voiceApprovals) =>
-            set('voice', { talk: { ...settings.voice.talk, voiceApprovals } })
-          }
-          label="用語音回答權限請求（allow／deny／explain、可以／不要；刪除、git push、sudo 等仍要點擊）"
-        />
-      </div>
-    </div>
+    </>
   )
 }
 
 /* ---------- narrator ---------- */
 
-function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
+function NarratorPage({ settings, set }: TabProps): React.JSX.Element {
   const n = settings.narrator
   const unit = settings.voice.speechLang === 'en' ? '個英文單字' : '字'
   return (
-    <div className="settings-section">
+    <>
       <Toggle
         checked={n.enabled}
         onChange={(enabled) => set('narrator', { enabled })}
@@ -1051,6 +1738,14 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
           ))}
         </div>
       </div>
+    </>
+  )
+}
+
+function PromptPage({ settings, set }: TabProps): React.JSX.Element {
+  const n = settings.narrator
+  return (
+    <>
       <Field label="旁白 prompt 模板" wide>
         <textarea
           className="mono"
@@ -1074,213 +1769,6 @@ function NarratorTab({ settings, set }: TabProps): React.JSX.Element {
       >
         還原預設模板
       </button>
-    </div>
-  )
-}
-
-/* ---------- claude ---------- */
-
-function ClaudeTab({ settings, set }: TabProps): React.JSX.Element {
-  const c = settings.claude
-  const busy = useStore((s) => s.busy)
-  const [restarted, setRestarted] = useState(false)
-  return (
-    <div className="settings-section">
-      <p className="notice">這一頁的變更在「開始新對話」後生效。</p>
-      <div className="settings-grid">
-        <Field label="模型" hint="留空使用 Claude Code 預設">
-          <ModelSelect
-            value={c.model}
-            empty="Claude Code 預設"
-            onChange={(model) => set('claude', { model })}
-          />
-        </Field>
-        <Field label="預設權限模式">
-          <select
-            value={c.defaultPermissionMode}
-            onChange={(e) =>
-              set('claude', { defaultPermissionMode: e.target.value as PermissionMode })
-            }
-          >
-            <option value="default">逐步確認</option>
-            <option value="acceptEdits">自動接受編輯</option>
-            <option value="plan">只做規劃</option>
-            <option value="auto">自動判斷（Auto）</option>
-          </select>
-        </Field>
-      </div>
-      <Field label="預設專案資料夾" hint="留空時用 AVATAR_CWD 或家目錄">
-        <div className="input-with-button">
-          <input
-            value={c.defaultCwd}
-            onChange={(e) => set('claude', { defaultCwd: e.target.value })}
-          />
-          <button
-            className="btn"
-            onClick={async () => {
-              const dir = await window.api.pickDirectory()
-              if (dir) set('claude', { defaultCwd: dir })
-            }}
-          >
-            選擇…
-          </button>
-        </div>
-      </Field>
-      <Field
-        label="附加 system prompt"
-        hint="接在 Claude Code 內建 system prompt 之後，例如語言、回覆風格、專案慣例"
-        wide
-      >
-        <textarea
-          className="mono"
-          rows={10}
-          value={c.appendSystemPrompt}
-          onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
-        />
-      </Field>
-      <h2 className="settings-h2">Chat mode</h2>
-      <div className="settings-grid">
-        <Field
-          label="對話模式的模型 Chat model"
-          hint="留空＝和上面的 Claude Code 模型相同；對話建議用快的模型"
-        >
-          <ModelSelect
-            value={settings.chat.model}
-            empty="同 Claude Code"
-            onChange={(model) => set('chat', { model })}
-          />
-        </Field>
-        <Field label="對話模式的 effort Chat effort">
-          <Segmented
-            label="Chat effort"
-            value={settings.chat.effort || 'same'}
-            options={[
-              { value: 'same', label: 'Same' },
-              { value: 'low', label: 'Low' },
-              { value: 'medium', label: 'Med' },
-              { value: 'high', label: 'High' }
-            ]}
-            onChange={(v) =>
-              set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
-            }
-          />
-        </Field>
-      </div>
-
-      <h2 className="settings-h2">Study mode</h2>
-      <div className="settings-grid">
-        <Field label="研讀模式的模型 Study model" hint="留空＝和上面的 Claude Code 模型相同">
-          <ModelSelect
-            value={settings.study.model}
-            empty="同 Claude Code"
-            onChange={(model) => set('study', { model })}
-          />
-        </Field>
-        <Field label="研讀模式的 effort Study effort">
-          <Segmented
-            label="Study effort"
-            value={settings.study.effort || 'same'}
-            options={[
-              { value: 'same', label: 'Same' },
-              { value: 'low', label: 'Low' },
-              { value: 'medium', label: 'Med' },
-              { value: 'high', label: 'High' }
-            ]}
-            onChange={(v) =>
-              set('study', { effort: v === 'same' ? '' : (v as AppSettings['study']['effort']) })
-            }
-          />
-        </Field>
-      </div>
-
-      <h2 className="settings-h2">Notifications</h2>
-      <div className="toggle-row">
-        <Toggle
-          checked={settings.ui.notifications.permission}
-          onChange={(permission) =>
-            set('ui', { notifications: { ...settings.ui.notifications, permission } })
-          }
-          label="視窗在背景時，需要批准就通知"
-        />
-        <Toggle
-          checked={settings.ui.notifications.done}
-          onChange={(done) => set('ui', { notifications: { ...settings.ui.notifications, done } })}
-          label="視窗在背景時，工作完成（超過 10 秒）就通知"
-        />
-      </div>
-      <div className="settings-actions">
-        <button
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={async () => {
-            // Let the debounced save land first so the new session reads it.
-            await new Promise((r) => setTimeout(r, 450))
-            await window.api.applyExtensions()
-            setRestarted(true)
-          }}
-        >
-          套用到目前頁面
-        </button>
-        {restarted && <span className="field-hint">已用新設定重新啟動目前頁面（對話保留）</span>}
-      </div>
-      <h2 className="settings-h2">Budget</h2>
-      <p className="field-hint">
-        費用是 Claude Code 回報的 API 等價金額（訂閱方案實際扣的是用量）。接近 80% 時 Chloe
-        會提醒並建議換便宜的模型，超過時跳紅色提示；每個門檻每期只提醒一次。0 代表不限。
-      </p>
-      <div className="settings-grid">
-        <Field label="每日上限（USD）">
-          <input
-            type="number"
-            min={0}
-            step={1}
-            value={settings.budget.dailyUsd}
-            onChange={(e) => set('budget', { dailyUsd: Math.max(0, +e.target.value || 0) })}
-          />
-        </Field>
-        <Field label="每週上限（USD）">
-          <input
-            type="number"
-            min={0}
-            step={5}
-            value={settings.budget.weeklyUsd}
-            onChange={(e) => set('budget', { weeklyUsd: Math.max(0, +e.target.value || 0) })}
-          />
-        </Field>
-        <Field label="5 小時用量提醒（%）">
-          <input
-            type="number"
-            min={0}
-            max={100}
-            step={5}
-            value={settings.budget.fiveHourPct}
-            onChange={(e) =>
-              set('budget', { fiveHourPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
-            }
-          />
-        </Field>
-        <Field label="每週用量提醒（%）">
-          <input
-            type="number"
-            min={0}
-            max={100}
-            step={5}
-            value={settings.budget.weekPct}
-            onChange={(e) =>
-              set('budget', { weekPct: Math.min(100, Math.max(0, +e.target.value || 0)) })
-            }
-          />
-        </Field>
-        <Field label="昂貴回合（USD）" hint="單一回合超過這個金額時，對話紀錄的結果列標成橘色">
-          <input
-            type="number"
-            min={0}
-            step={0.5}
-            value={settings.budget.expensiveTurnUsd}
-            onChange={(e) => set('budget', { expensiveTurnUsd: Math.max(0, +e.target.value || 0) })}
-          />
-        </Field>
-      </div>
-    </div>
+    </>
   )
 }

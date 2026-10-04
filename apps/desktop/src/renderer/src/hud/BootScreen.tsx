@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { APP_NAME } from '../../../shared/app'
 import { useStore } from '../store/store'
 import { CyberLifeLogo } from './CyberLifeLogo'
 import { useDecode } from './useDecode'
 
+/** The boot sequence plays at least this long… */
 const BOOT_MS = 2600
+/** …and waits for her opening line to be ready, but never longer than this */
+const BOOT_MAX_MS = 9000
 
 function Line({ text, delay }: { text: string; delay: number }): React.JSX.Element {
   const shown = useDecode(text, 380, delay)
@@ -20,6 +23,9 @@ export function BootScreen(): React.JSX.Element | null {
   const services = useStore((s) => s.services)
   const [phase, setPhase] = useState<'on' | 'fading' | 'done'>('on')
   const [memory, setMemory] = useState<number | null>(null)
+  const [greeting, setGreeting] = useState(false)
+  // Leave once the sequence has run for its minimum AND her opening line is ready (or at the limit)
+  const gate = useRef({ minUp: false, ready: false })
 
   useEffect(() => {
     void window.api.memoryGet().then((m) => setMemory(m.facts.length + m.recent.length))
@@ -32,13 +38,35 @@ export function BootScreen(): React.JSX.Element | null {
       void window.api.bootDone()
       return
     }
-    const t = setTimeout(finish, BOOT_MS)
+    const min = setTimeout(() => {
+      gate.current.minUp = true
+      if (gate.current.ready) finish()
+    }, BOOT_MS)
+    const max = setTimeout(finish, BOOT_MAX_MS)
     const skip = (): void => finish()
     window.addEventListener('keydown', skip, { once: true })
     return () => {
-      clearTimeout(t)
+      clearTimeout(min)
+      clearTimeout(max)
       window.removeEventListener('keydown', skip)
     }
+  }, [enabled])
+
+  // Her opening line is prepared while this plays; ask until it is ready.
+  useEffect(() => {
+    if (enabled === false) return
+    const t = setInterval(
+      () =>
+        void window.api.greetingReady().then((r) => {
+          if (!r) return
+          clearInterval(t)
+          gate.current.ready = true
+          setGreeting(true)
+          if (gate.current.minUp) finish()
+        }),
+      250
+    )
+    return () => clearInterval(t)
   }, [enabled])
 
   useEffect(() => {
@@ -66,6 +94,10 @@ export function BootScreen(): React.JSX.Element | null {
           <Line text={`MEMORY ...................... ${memory ?? '--'} ENTRIES`} delay={1100} />
           <Line text={`VOICE MODULE ................ ${voice}`} delay={1400} />
           <Line text="CLAUDE CODE LINK ............ OK" delay={1700} />
+          <Line
+            text={`HOST PROTOCOL ............. ${greeting ? 'READY' : 'LOADING'}`}
+            delay={2000}
+          />
         </div>
         <div className="boot-hint label">Click to skip</div>
       </div>

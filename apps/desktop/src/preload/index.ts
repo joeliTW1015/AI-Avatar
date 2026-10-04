@@ -161,6 +161,7 @@ const api: AppApi = {
   onBond: (cb) => subscribe<BondState>('bond:changed', cb),
   answerQuestion: (id, answer) => ipcRenderer.invoke('question:answer', id, answer),
   bootDone: () => ipcRenderer.invoke('app:boot-done'),
+  greetingReady: () => ipcRenderer.invoke('app:greeting-ready'),
   onBudget: (cb) => subscribe<{ over: boolean; what: string }>('app:budget', cb),
   memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
   memoryConsolidate: () => ipcRenderer.invoke('memory:consolidate'),

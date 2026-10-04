@@ -71,7 +71,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     notifications: { permission: true, done: true },
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },
-    alarm: { volume: 0.85 },
+    alarm: { volume: 0.85, sound: 'chime' },
     dbh: { boot: true, chapterCards: true, notices: true }
   },
   budget: {
