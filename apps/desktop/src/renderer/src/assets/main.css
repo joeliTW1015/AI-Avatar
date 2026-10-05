@@ -354,11 +354,13 @@ button {
   animation: draw 600ms var(--ease) both;
 }
 .objective-text {
-  margin-top: 6px;
-  font-family: var(--font-body);
+  margin-top: 5px;
+  font-family: var(--font-display);
   font-weight: 500;
-  font-size: 17px;
-  line-height: 1.4;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.35;
   color: var(--ink);
   text-shadow:
     0 0 12px #fff,

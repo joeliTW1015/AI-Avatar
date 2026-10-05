@@ -1309,7 +1309,7 @@ app.whenReady().then(() => {
     let out = ''
     try {
       out = await askOnce(
-        'You write the "Objective" line of a game HUD. Reply with only a short English objective for the request in <<< >>>: imperative, at most 8 words, no quotes, no trailing punctuation. Translate if the request is not English; never answer the request.',
+        'You write the "Objective" line of a game HUD. Reply with only a short English objective for the request in <<< >>>: imperative, at most 6 words (under 40 characters), no quotes, no trailing punctuation. Translate if the request is not English; never answer the request.',
         `<<<${raw.slice(0, 800)}>>>`,
         'claude-haiku-4-5',
         'narrator'
@@ -1319,11 +1319,12 @@ app.whenReady().then(() => {
     }
     const line = out
       .split('\n')[0]
+      .replace(/[<>]/g, '')
       .replace(/^["'“]+|["'”.。]+$/g, '')
       .trim()
     // A newer request came in meanwhile: its summary wins.
     if (objectiveSeq.get(pageId) !== seq) return
-    send('claude:event', { t: 'objective', text: (line || raw).slice(0, 70) }, pageId)
+    send('claude:event', { t: 'objective', text: (line || raw).slice(0, 48) }, pageId)
   }
 
   /** A new work session's first message: give it a DBH-style chapter title and show the card. */
