@@ -4,6 +4,7 @@ import { logOf, useStore } from '../store/store'
 import { isRisky } from '../voice/approval'
 import { listenOnce, talkOn } from '../voice/talk'
 import { toolLabel, toolSummary } from './toolSummary'
+import { play } from './sfx'
 
 interface Done {
   key: string
@@ -110,13 +111,19 @@ export function PetNotices(): React.JSX.Element {
               <>
                 <button
                   className="btn btn-primary"
-                  onClick={() => void window.api.respondPermission(req.reqId, 'allow')}
+                  onClick={() => {
+                    play('allow')
+                    void window.api.respondPermission(req.reqId, 'allow')
+                  }}
                 >
                   Allow
                 </button>
                 <button
                   className="btn"
-                  onClick={() => void window.api.respondPermission(req.reqId, 'deny')}
+                  onClick={() => {
+                    play('deny')
+                    void window.api.respondPermission(req.reqId, 'deny')
+                  }}
                 >
                   Deny
                 </button>

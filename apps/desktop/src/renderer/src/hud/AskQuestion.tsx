@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { questionsOf } from './askInput'
 import { useStore, type PermissionReq } from '../store/store'
+import { play } from './sfx'
 
 /** Per question: the picked option labels, and the typed "Other" text (used when "Other" is on). */
 interface Pick {
@@ -61,13 +62,16 @@ function AskDialog({ req }: { req: PermissionReq }): React.JSX.Element {
     const answers: Record<string, string> = {}
     questions.forEach((q, i) => (answers[q.question] = answerOf(picks[i])))
     void window.api.respondPermission(req.reqId, 'allow', { answers })
+    play('allow')
     useStore.getState().playGesture('nod')
   }
-  const skip = (): void =>
+  const skip = (): void => {
+    play('deny')
     void window.api.respondPermission(req.reqId, 'deny', {
       message:
         'The user skipped these questions. Carry on with your best judgment, or ask again in plain text.'
     })
+  }
 
   // Ctrl+Enter sends; Escape never answers by accident (Skip is a button).
   useEffect(() => {

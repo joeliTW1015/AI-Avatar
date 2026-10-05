@@ -119,7 +119,7 @@ export function TodoDock(): React.JSX.Element {
   const commit = (ids: string[]): void => {
     if (ids.every((id, i) => id === rows[i]?.id)) return
     setLocal({ base: todos, ids })
-    play('tab')
+    play('drop')
     void window.api.todosReorder(ids)
   }
 
@@ -192,6 +192,7 @@ export function TodoDock(): React.JSX.Element {
       }
       e.currentTarget.setPointerCapture(e.pointerId)
       const from = ids.indexOf(p.id)
+      play('pick')
       setDrag({ id: p.id, from, to: from, dy: 0, h: geo.current.heights[from], settling: false })
       raf.current = requestAnimationFrame(edgeScroll)
     }

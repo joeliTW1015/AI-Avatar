@@ -2,7 +2,16 @@ import { useEffect } from 'react'
 import { useStore } from '../store/store'
 import { configureAlarm, configureSfx, play, preloadClips, type Sfx } from './sfx'
 
-const OVERLAYS = ['settingsOpen', 'sessionsOpen', 'gitOpen', 'extensionsOpen', 'usageOpen'] as const
+const OVERLAYS = [
+  'settingsOpen',
+  'sessionsOpen',
+  'gitOpen',
+  'extensionsOpen',
+  'usageOpen',
+  'timersOpen',
+  'newPageOpen',
+  'todosOpen'
+] as const
 /** Things that tick when the pointer passes over them, like the game's menu items */
 const HOVERABLE =
   '.nav-link, .nav-primary, .tab, .tab-new, .dial-option, .modes button, .palette-item, .session-open, .btn'
@@ -34,7 +43,29 @@ export function useSfx(): void {
         const t = s.toasts.at(-1)!
         if (!prev.toasts.some((p) => p.id === t.id)) play(toastSound(t.label, t.tone))
       }
-      if (s.permissions.length > prev.permissions.length) play('alert')
+      if (s.permissions.length > prev.permissions.length) {
+        const tool = s.permissions.at(-1)?.toolName
+        play(tool === 'ExitPlanMode' ? 'objective' : tool === 'AskUserQuestion' ? 'info' : 'alert')
+      }
+      // Cards arriving on the stage
+      if ((s.briefing && !prev.briefing) || (s.question && !prev.question)) play('card')
+      if (s.chapter && s.chapter !== prev.chapter) play('card')
+      // A message sent (the active page's newest item is the user's and is new)
+      const last = s.items.at(-1)
+      if (
+        last?.kind === 'user' &&
+        last.id !== prev.items.at(-1)?.id &&
+        s.activeTab === prev.activeTab
+      )
+        play('send')
+      // The answer is in
+      if (prev.busy && !s.busy && s.activeTab === prev.activeTab && s.errorFlashUntil <= Date.now())
+        play('done')
+      // The stage background changes
+      if (prev.settings && s.settings && s.settings.ui.scene !== prev.settings.ui.scene)
+        play('scan')
+      // A reminder rings: the alarm itself plays; stopping it has its own sound
+      if (prev.alarmHere && !s.alarmHere) play('stop')
       for (const k of OVERLAYS) if (s[k] !== prev[k]) play(s[k] ? 'open' : 'close')
       if (s.rewindItem !== prev.rewindItem) play(s.rewindItem ? 'open' : 'close')
       if (s.activeTab !== prev.activeTab && prev.activeTab) play('tab')
@@ -51,16 +82,25 @@ export function useSfx(): void {
         if (el && !(el as HTMLButtonElement).disabled) play('hover')
       }
     }
+    // Switches and sliders: their own sounds (a slider on release)
+    const onChange = (e: Event): void => {
+      const el = e.target as HTMLInputElement | null
+      if (!el || el.tagName !== 'INPUT') return
+      if (el.type === 'range') play('slide')
+      else if (el.type === 'checkbox' && el.closest('.toggle')) play('toggle')
+    }
     const onClick = (e: MouseEvent): void => {
       const el = (e.target as Element | null)?.closest?.('button, [role="tab"], select')
       if (el && !(el as HTMLButtonElement).disabled) play('click')
     }
     window.addEventListener('pointerover', onOver)
     window.addEventListener('click', onClick, true)
+    window.addEventListener('change', onChange, true)
     return () => {
       offStore()
       window.removeEventListener('pointerover', onOver)
       window.removeEventListener('click', onClick, true)
+      window.removeEventListener('change', onChange, true)
     }
   }, [])
 }

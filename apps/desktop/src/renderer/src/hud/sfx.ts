@@ -22,6 +22,18 @@ export type Sfx =
   | 'unlock'
   | 'mission'
   | 'glitch'
+  // actions
+  | 'send'
+  | 'done'
+  | 'allow'
+  | 'deny'
+  | 'pick'
+  | 'drop'
+  | 'toggle'
+  | 'slide'
+  | 'scan'
+  | 'card'
+  | 'stop'
 
 let ctx: AudioContext | null = null
 let out: GainNode | null = null
@@ -30,7 +42,16 @@ let volume = 0.5
 let enabled = true
 const lastAt = new Map<Sfx, number>()
 /** The same sound never repeats faster than this (ms): hovers sweep, toasts arrive in bursts */
-const MIN_GAP: Partial<Record<Sfx, number>> = { hover: 60, info: 400, click: 40 }
+const MIN_GAP: Partial<Record<Sfx, number>> = {
+  hover: 60,
+  info: 400,
+  click: 40,
+  toggle: 60,
+  slide: 80,
+  pick: 80,
+  drop: 80,
+  done: 600
+}
 
 export function configureSfx(opts: { enabled: boolean; volume: number }): void {
   enabled = opts.enabled
@@ -235,6 +256,48 @@ const SOUNDS: Record<Sfx, () => void> = {
     ])
       tone({ freq: f, dur: 0.9, gain: 0.07, detune: 8, at, attack: 0.03, wet: 0.8 })
   },
+  // A message leaves: one quick rising tick.
+  send: () => {
+    tone({ freq: 1400, to: 2100, dur: 0.09, gain: 0.07, type: 'triangle', wet: 0.3 })
+    tone({ freq: 2800, dur: 0.05, gain: 0.03, at: 0.05, wet: 0.5 })
+  },
+  // The answer is in: a soft resolved pair.
+  done: () => {
+    tone({ freq: 988, dur: 0.3, gain: 0.05, detune: 6, wet: 0.6 })
+    tone({ freq: 1319, dur: 0.45, gain: 0.05, detune: 6, at: 0.08, wet: 0.7 })
+  },
+  allow: () => {
+    tone({ freq: 1175, to: 1760, dur: 0.12, gain: 0.08, detune: 5, wet: 0.4 })
+    tone({ freq: 2349, dur: 0.18, gain: 0.05, at: 0.07, wet: 0.7 })
+  },
+  deny: () => {
+    tone({ freq: 740, to: 440, dur: 0.18, gain: 0.08, type: 'triangle', detune: 8, wet: 0.3 })
+    tone({ freq: 330, dur: 0.14, gain: 0.05, at: 0.1, type: 'triangle' })
+  },
+  pick: () => tone({ freq: 1000, to: 1600, dur: 0.07, gain: 0.07, type: 'triangle', wet: 0.3 }),
+  drop: () => {
+    tone({ freq: 1600, to: 900, dur: 0.07, gain: 0.07, type: 'triangle', wet: 0.3 })
+    tone({ freq: 2400, dur: 0.03, gain: 0.04, at: 0.06 })
+  },
+  toggle: () => {
+    tone({ freq: 2200, dur: 0.04, gain: 0.07, type: 'triangle' })
+    tone({ freq: 1650, dur: 0.05, gain: 0.05, at: 0.03, type: 'triangle' })
+  },
+  slide: () => tone({ freq: 1800, dur: 0.03, gain: 0.05, wet: 0.2 }),
+  // The stage background changes: a scan sweeps through.
+  scan: () => {
+    whoosh(true, 0.14)
+    tone({ freq: 400, to: 2400, dur: 0.5, gain: 0.04, type: 'sawtooth', attack: 0.06, wet: 0.8 })
+  },
+  // A card appears (briefing, question, chapter).
+  card: () => {
+    tone({ freq: 1568, dur: 0.3, gain: 0.06, detune: 6, wet: 0.8 })
+    tone({ freq: 2349, dur: 0.4, gain: 0.04, at: 0.08, wet: 0.9 })
+  },
+  stop: () => {
+    whoosh(false, 0.1)
+    tone({ freq: 880, to: 440, dur: 0.2, gain: 0.06, type: 'triangle' })
+  },
   glitch: () => {
     whoosh(false, 0.08)
     for (const at of [0, 0.07, 0.11])
@@ -280,6 +343,8 @@ function playUiClip(name: Sfx): boolean {
 
 /** Play an interface sound (only in the window the user can see). */
 export function play(name: Sfx): void {
+  // Test hook: a page that sets window.__sfxLog = [] gets every requested sound name appended
+  ;(window as unknown as { __sfxLog?: string[] }).__sfxLog?.push(name)
   if (!enabled || document.visibilityState !== 'visible') return
   const now = performance.now()
   if (now - (lastAt.get(name) ?? 0) < (MIN_GAP[name] ?? 0)) return

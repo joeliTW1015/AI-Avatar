@@ -6746,3 +6746,64 @@ html.pet body {
     transition: none !important;
   }
 }
+
+/* ---------- interface transitions ---------- */
+
+/* Panels that open over the stage unfold like the rest of the HUD */
+.timer-panel,
+.plan-review,
+.music-picker {
+  animation: dbh-hex 420ms var(--ease) both;
+}
+/* A sent message is written in from the left */
+.entry-user-text {
+  animation: dbh-wipe 420ms var(--ease) both;
+}
+@keyframes dbh-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+/* Errors flicker with a colour fringe */
+.entry-error,
+.toast[data-tone='alert'] .label {
+  animation: dbh-chroma 360ms steps(6, end) both;
+}
+@keyframes dbh-chroma {
+  0% {
+    text-shadow:
+      2px 0 rgba(216, 67, 58, 0.7),
+      -2px 0 rgba(47, 143, 216, 0.7);
+    transform: translateX(-2px);
+  }
+  35% {
+    text-shadow:
+      3px 0 rgba(216, 67, 58, 0.7),
+      -3px 0 rgba(47, 143, 216, 0.7);
+    transform: translateX(2px);
+  }
+  65% {
+    text-shadow:
+      -1px 0 rgba(216, 67, 58, 0.6),
+      1px 0 rgba(47, 143, 216, 0.6);
+    transform: translateX(-1px);
+  }
+  100% {
+    text-shadow: none;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-panel,
+  .plan-review,
+  .music-picker,
+  .entry-user-text,
+  .entry-error,
+  .toast[data-tone='alert'] .label {
+    animation: none !important;
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PermissionDecision } from '../../../shared/types'
 import { switchTab, useStore } from '../store/store'
+import { play } from './sfx'
 import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
 import { toolLabel, toolSummary } from './toolSummary'
@@ -70,6 +71,7 @@ export function PermissionDial(): React.JSX.Element | null {
   const choose = (d: PermissionDecision): void => {
     if (!req) return
     void window.api.respondPermission(req.reqId, d)
+    play(d === 'deny' ? 'deny' : 'allow')
     if (d === 'allow' || d === 'allow-session') useStore.getState().playGesture('nod')
     else if (d === 'deny') useStore.getState().playGesture('shake')
   }

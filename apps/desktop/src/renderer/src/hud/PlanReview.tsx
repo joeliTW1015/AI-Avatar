@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PermissionMode } from '../../../shared/types'
 import { useStore, type PermissionReq } from '../store/store'
+import { play } from './sfx'
 import { Markdown } from './Markdown'
 
 /**
@@ -22,12 +23,14 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
 
   const approve = (mode: PermissionMode): void => {
     void window.api.respondPermission(req.reqId, 'allow', { mode })
+    play('allow')
     const st = useStore.getState()
     st.setMode(mode)
     st.playGesture('nod')
   }
   const hasNotes = notes.trim() !== ''
   const keepPlanning = (): void => {
+    play('deny')
     void window.api.respondPermission(req.reqId, 'deny', {
       message: hasNotes
         ? `Revise the plan with these notes, then present it again with ExitPlanMode:\n${notes.trim()}`
