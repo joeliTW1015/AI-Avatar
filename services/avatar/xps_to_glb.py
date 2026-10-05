@@ -7,6 +7,7 @@ T-pose rest), then pose the game's own face bones into each VRM expression and b
 shape keys, and export. Tune expressions in the EXPRESSIONS table below.
 """
 
+import json
 import math
 import os
 import sys
@@ -611,6 +612,15 @@ def remove_stray_hair(hair):
             and longest > STRAY_MIN_EDGE
         ):
             doomed.append(f)
+    # Faces measured on screen (the strands' upper parts that remain): by centroid, in metres
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stray_hair.json")) as fh:
+        spots = json.load(fh)
+    for f in bm.faces:
+        if f in doomed:
+            continue
+        c = mw @ (sum((v.co for v in f.verts), Vector()) / len(f.verts))
+        if any((c - Vector(sp)).length < 0.0015 for sp in spots):
+            doomed.append(f)
     bmesh.ops.delete(bm, geom=doomed, context="FACES")
     bm.to_mesh(hair.data)
     bm.free()
@@ -739,7 +749,8 @@ def main():
     if hair:
         densify_hair(hair)
         print("[xps] hair alpha densified", flush=True)
-        print(f"[xps] stray hair faces removed: {remove_stray_hair(hair)}", flush=True)
+        if not os.environ.get("NO_STRAY"):
+            print(f"[xps] stray hair faces removed: {remove_stray_hair(hair)}", flush=True)
     bake_expressions(arm, meshes)
     bpy.ops.export_scene.gltf(
         filepath=OUT,
