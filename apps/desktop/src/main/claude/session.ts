@@ -399,14 +399,8 @@ export class ClaudeSession {
     await this.q?.reconnectMcpServer(name)
   }
 
-  async setPluginEnabled(
-    id: string,
-    enabled: boolean,
-    all: Record<string, boolean>
-  ): Promise<void> {
-    if (!this.q) return
-    await this.q.updateSettings('userSettings', { enabledPlugins: { ...all, [id]: enabled } })
-    await this.q.reloadPlugins()
+  async reloadPlugins(): Promise<void> {
+    await this.q?.reloadPlugins()
   }
 
   /** Stop for good (closing a tab). */

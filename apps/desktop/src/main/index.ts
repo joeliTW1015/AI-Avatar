@@ -875,13 +875,10 @@ app.whenReady().then(() => {
     ext.createSkill(name, description)
   )
   ipcMain.handle('ext:plugins', () => ext.listPlugins())
-  ipcMain.handle('ext:plugin-enable', (_e, id: string, enabled: boolean) =>
-    pages.activeSession.setPluginEnabled(
-      id,
-      enabled,
-      Object.fromEntries(ext.listPlugins().map((p) => [p.id, p.enabled]))
-    )
-  )
+  ipcMain.handle('ext:plugin-enable', async (_e, id: string, enabled: boolean) => {
+    ext.setPluginEnabled(id, enabled)
+    await pages.activeSession.reloadPlugins()
+  })
   ipcMain.handle('ext:apply', () => pages.activeSession.restartInPlace())
   ipcMain.handle('ext:memory-list', () => cfg.listMemory(cwd()))
   ipcMain.handle('ext:memory-read', (_e, p: string) => cfg.readMemory(cwd(), p))

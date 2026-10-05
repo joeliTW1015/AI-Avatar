@@ -112,6 +112,17 @@ export function listPlugins(): PluginInfo[] {
   })
 }
 
+/** The SDK refuses `enabledPlugins` in update_settings, so write the user's settings.json directly. */
+export function setPluginEnabled(id: string, enabled: boolean): void {
+  const file = join(CLAUDE_DIR, 'settings.json')
+  const cur = readJson<Record<string, unknown>>(file, {})
+  const plugins = (cur.enabledPlugins as Record<string, boolean> | undefined) ?? {}
+  writeFileSync(
+    file,
+    JSON.stringify({ ...cur, enabledPlugins: { ...plugins, [id]: enabled } }, null, 2) + '\n'
+  )
+}
+
 export function listSkills(cwd: string, disabled: string[]): SkillInfo[] {
   const skills = [
     ...scanSkills(join(CLAUDE_DIR, 'skills'), 'user'),
