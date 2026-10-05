@@ -8,6 +8,7 @@ const DECAY_PER_MS = 1 / (30 * 60_000)
 /** Notices of one kind closer together than this are merged into one */
 const NOTICE_GAP_MS = 90_000
 const MAX_CHANGES = 20
+const HOUR_MS = 3_600_000
 
 interface Saved {
   relationship: number
@@ -22,6 +23,10 @@ interface Saved {
   alerts: string[]
   /** Per limit (5-hour, weekly, today's spending…): no further alert before this time (ms) */
   alertUntil: Record<string, number>
+  /** Short-term mood: valence -1…1 as of `at`, drifting back to 0 */
+  mood: { valence: number; at: number }
+  /** When the user last wrote (newest last): long busy stretches tire her */
+  messages: number[]
 }
 
 const STATUSES: [number, string][] = [
@@ -85,7 +90,9 @@ export class BondService {
       briefingDate: '',
       lastSeenDate: '',
       alerts: [],
-      alertUntil: {}
+      alertUntil: {},
+      mood: { valence: 0, at: Date.now() },
+      messages: []
     }
     try {
       this.s = existsSync(this.file)
@@ -180,10 +187,49 @@ export class BondService {
 
   /** A user message: kind words raise both, harsh ones lower the relationship. */
   heard(text: string): void {
+    this.s.messages = [
+      ...this.s.messages.filter((t) => Date.now() - t < 3 * HOUR_MS),
+      Date.now()
+    ].slice(-60)
     const tone = toneOf(text)
+    if (tone) this.nudgeMood(tone.delta > 0 ? 0.2 : -0.3)
+    else this.save()
     if (!tone) return
     this.nudgeRelationship(tone.delta, tone.reason)
     if (tone.delta > 0) this.nudgeInstability(2)
+  }
+
+  /** A turn ended: success lifts her mood a little, failure lowers it. */
+  turnDone(ok: boolean): void {
+    this.nudgeMood(ok ? 0.05 : -0.12)
+  }
+
+  private nudgeMood(delta: number): void {
+    this.s.mood = { valence: clamp(this.valence + delta, -1, 1), at: Date.now() }
+    this.save()
+  }
+
+  /** Mood valence now, after drifting back toward neutral (half-life 3 hours) */
+  private get valence(): number {
+    return this.s.mood.valence * 0.5 ** ((Date.now() - this.s.mood.at) / (3 * HOUR_MS))
+  }
+
+  /** Energy 0…1: the hour of day, less a long stretch of busy messages */
+  private get energy(): number {
+    const h = new Date().getHours()
+    const base =
+      h < 5 ? 0.2 : h < 8 ? 0.5 : h < 12 ? 0.9 : h < 14 ? 0.7 : h < 18 ? 0.8 : h < 22 ? 0.6 : 0.35
+    const recent = this.s.messages.filter((t) => Date.now() - t < 3 * HOUR_MS).length
+    return clamp(base - Math.min(0.3, recent * 0.015), 0, 1)
+  }
+
+  /** Her mood in a few words, for the prompt */
+  moodLine(): string {
+    const e = this.energy
+    const v = this.valence
+    const energy = e < 0.3 ? 'sleepy' : e < 0.6 ? 'calm' : 'lively'
+    const feeling = v > 0.25 ? 'cheerful' : v < -0.25 ? 'a little low' : 'steady'
+    return `Your mood right now: ${energy} and ${feeling}. Let it color your tone slightly; never announce it unless it truly fits.`
   }
 
   /** Lines for the narrator's and chat's prompts */
@@ -202,7 +248,7 @@ export class BondService {
         : i >= 40
           ? ' Your self-doubts surface a little more often than usual.'
           : ''
-    return `Your relationship with the user: ${statusOf(this.s.relationship)} (${r}/100). ${tone} Software instability: ${i}/100.${doubt}`
+    return `Your relationship with the user: ${statusOf(this.s.relationship)} (${r}/100). ${tone} Software instability: ${i}/100.${doubt} ${this.moodLine()}`
   }
 
   // --- daily bookkeeping -------------------------------------------------------------------

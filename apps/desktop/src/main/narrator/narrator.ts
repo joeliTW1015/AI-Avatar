@@ -46,6 +46,20 @@ const MIN_REMARK_GAP_MS = 60_000
  * Idle remarks take one of these at a time, never the same one twice running, so she doesn't
  * keep circling one subject. The clock is deliberately not among them (see idleTimeWorthIt).
  */
+/**
+ * How a spontaneous line is delivered, rotating (never the same twice in a row) and independent
+ * of what it is about: the same topic can come out as a question one time and a memory the next.
+ */
+const STYLES = [
+  'ask the user one small, curious question about them or their day',
+  'bring back a shared memory, if one comes to mind, and tie it to now',
+  'a light, dry joke or gentle teasing, in character',
+  'share one of your own views or a small thought, in your own voice',
+  'notice something about how the user has been working lately and say it kindly',
+  'a quiet, reflective remark, a little vulnerable',
+  'be brief and warm: one short sentence, nothing more'
+]
+
 const IDLE_TOPICS = [
   'Care about them in a small, concrete way, or ask how they are doing.',
   'Wonder briefly about your own nature as a CyberLife android. This time: {{doubt}}',
@@ -158,6 +172,7 @@ export class Narrator {
   private lastActivity = Date.now()
   private idleRemarks = 0
   private lastIdleTopic = -1
+  private lastStyle = -1
   /** Relationship and instability (main sets it): read into every prompt, nudged by doubts */
   bond: {
     promptBlock(): string
@@ -370,7 +385,9 @@ export class Narrator {
       lastSeenAt
         ? `You last worked together ${ago(Date.now() - lastSeenAt)} ago.`
         : 'This is the first time you meet.',
-      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak proudly as CyberLife's host, or share one brief thought about being an android. Output one line of JSON only."
+      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak proudly as CyberLife's host, or share one brief thought about being an android.",
+      `Manner this time: ${this.nextStyle()}.`,
+      'Output one line of JSON only.'
     ].join('\n')
     // Always open with a smile, whatever the model picked.
     return this.prepare(event, 'welcome', 'happy', true, 'work', Infinity, voiceReady)
@@ -415,6 +432,7 @@ export class Narrator {
             `Your last idle lines (say something different): ${this.recentIdle.map((l) => `"${l}"`).join(' ')}`
           ]
         : []),
+      `Manner this time: ${this.nextStyle()}.`,
       "Don't push them to work. Output one line of JSON only."
     ].join('\n')
     const said = await this.remark(event, 'idle', 'pensive')
@@ -456,6 +474,14 @@ export class Narrator {
     }
   }
 
+  /** The delivery style for this spontaneous line (see STYLES), never the same as the last */
+  private nextStyle(): string {
+    let k = Math.floor(Math.random() * (STYLES.length - 1))
+    if (k >= this.lastStyle && this.lastStyle >= 0) k++
+    this.lastStyle = k
+    return STYLES[k]
+  }
+
   /** A model-written line for a moment with no turn to summarize; canned line as fallback. */
   private async remark(
     event: string,
@@ -493,7 +519,15 @@ export class Narrator {
       ? `Around you now: ${amb}. Background knowledge only; mention it only if it fits.`
       : ''
     const line = await this.summarizer.summarize(
-      [event, learn && this.memory?.enabled ? LEARN_RULE : '', recent, bond, ambience]
+      [
+        event,
+        learn && this.memory?.enabled ? LEARN_RULE : '',
+        recent,
+        this.memory?.relevantBlock(event) ?? '',
+        bond,
+        ambience,
+        this.memory?.avoidBlock() ?? ''
+      ]
         .filter(Boolean)
         .join('\n\n')
     )

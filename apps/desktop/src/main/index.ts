@@ -581,6 +581,7 @@ app.whenReady().then(() => {
       if (ev.t === 'result') {
         usage.recordTurn(ev, s.cwd, page.session.sessionId)
         void checkBudget()
+        if (!ev.interrupted) rt.bond.turnDone(!ev.isError)
       }
       if (ev.t === 'user') {
         rt.bond.heard(stripAppPrefix(ev.text))
@@ -786,6 +787,15 @@ app.whenReady().then(() => {
           page.ambience = now
           text = `[Now: ${now}]\n${text}`
         }
+        // Memories that fit what was just said (found locally, nothing when none fit)
+        const memo = rt.memory.relevantBlock(text.replace(/^\[Now: [^\]\n]*\]\n/, ''), 3)
+        if (memo)
+          text = `[Memory: ${memo
+            .split('\n')
+            .slice(1)
+            .map((l) => l.replace(/^- /, ''))
+            .join(' | ')
+            .replace(/\]/g, ')')}]\n${text}`
       }
       return page.session.send(text, attachments)
     }
@@ -1139,6 +1149,14 @@ app.whenReady().then(() => {
   ipcMain.handle('memory:get', () => rt.memory.get())
   ipcMain.handle('memory:save-facts', (_e, facts: string[]) => {
     rt.memory.saveFacts(facts)
+    return rt.memory.get()
+  })
+  ipcMain.handle('memory:forget-episode', (_e, id: string) => {
+    rt.memory.forgetEpisode(id)
+    return rt.memory.get()
+  })
+  ipcMain.handle('memory:save-opinions', (_e, opinions: string[]) => {
+    rt.memory.saveOpinions(opinions)
     return rt.memory.get()
   })
   ipcMain.handle('memory:consolidate', async () => {
@@ -1523,6 +1541,10 @@ app.whenReady().then(() => {
           .then((n) => n && console.log(`[usage] backfilled ${n} turns from transcripts`)),
       15_000
     )
+  )
+  // Once a day, a little while after opening: she writes her diary and revises her views.
+  mainWindow!.webContents.once('did-finish-load', () =>
+    setTimeout(() => void rt.memory.writeDiary(), 60_000)
   )
   // Reminders that came due while the app was closed ring once the window is up.
   mainWindow!.webContents.once('did-finish-load', () => timers.start())

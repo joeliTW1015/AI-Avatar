@@ -24,6 +24,9 @@ export function MemorySection(props: {
     dirtyRef.current = d
     setDirtyState(d)
   }
+  const [opinions, setOpinions] = useState('')
+  const [opDirty, setOpDirty] = useState(false)
+  const opDirtyRef = useRef(false)
   const [working, setWorking] = useState<string | null>(null)
   const [confirmAll, setConfirmAll] = useState(false)
 
@@ -31,6 +34,7 @@ export function MemorySection(props: {
     const load = (m: MemoryState): void => {
       setMem(m)
       if (!dirtyRef.current) setFacts(m.facts.join('\n'))
+      if (!opDirtyRef.current) setOpinions(m.opinions.join('\n'))
     }
     void window.api.memoryGet().then(load)
     return window.api.onMemoryChanged(load)
@@ -108,12 +112,68 @@ export function MemorySection(props: {
           {confirmAll ? '再按一次全部清除' : '全部清除'}
         </button>
       </div>
+      <label className="field field-wide">
+        <span className="field-label">她自己的看法（一行一條；每天寫日記時她會調整）</span>
+        <textarea
+          rows={4}
+          value={opinions}
+          placeholder="還沒有形成看法。多相處幾天，她會在日記裡慢慢寫下。"
+          onChange={(e) => {
+            setOpinions(e.target.value)
+            opDirtyRef.current = true
+            setOpDirty(true)
+          }}
+        />
+      </label>
+      <div className="settings-actions">
+        <button
+          className="btn btn-primary"
+          disabled={!opDirty || !!working}
+          onClick={() =>
+            void run('opinions', async () => {
+              const m = await window.api.memorySaveOpinions(opinions.split('\n'))
+              opDirtyRef.current = false
+              setOpDirty(false)
+              setOpinions(m.opinions.join('\n'))
+              return m
+            })
+          }
+        >
+          儲存看法
+        </button>
+      </div>
       {mem?.digest && (
         <div className="field field-wide">
           <span className="field-label">最近的經過（摘要）</span>
           <p className="memory-digest">{mem.digest}</p>
         </div>
       )}
+      <div className="field field-wide">
+        <span className="field-label">
+          事件記憶 · {mem?.episodes.length ?? 0} 則（只有和當下話題相關的幾則會被她想起）
+        </span>
+        <ul className="memory-recent">
+          {(mem?.episodes ?? [])
+            .slice(-12)
+            .reverse()
+            .map((e) => (
+              <li key={e.id}>
+                <span className="memory-who">
+                  {time(e.ts)} · {'★'.repeat(e.importance)} · {e.tags.join(', ')}
+                </span>
+                <span>{e.text}</span>
+                <button
+                  className="btn btn-quiet"
+                  aria-label="忘記這則"
+                  disabled={!!working}
+                  onClick={() => void run('forget', () => window.api.memoryForgetEpisode(e.id))}
+                >
+                  ✕
+                </button>
+              </li>
+            ))}
+        </ul>
+      </div>
       <div className="field field-wide">
         <span className="field-label">
           最近的對話 · {mem?.recent.length ?? 0} 則（超過 30 則會自動整理）

@@ -603,7 +603,26 @@ export interface MemoryState {
   digest: string
   /** Recent entries, verbatim */
   recent: MemoryEntry[]
+  /** Things that happened, kept long (older exchanges folded in); only the relevant few reach a prompt */
+  episodes: Episode[]
+  /** Her own views of the user and the work, first person; they change over time (the diary) */
+  opinions: string[]
+  /** How her latest lines began, so she does not open the same way again */
+  said: { ts: number; opener: string }[]
+  /** The day the diary was last written (YYYY-MM-DD) */
+  diaryDate: string
   updatedAt: number
+}
+
+/** One remembered event */
+export interface Episode {
+  id: string
+  ts: number
+  text: string
+  /** 1 (small) … 5 (important) */
+  importance: number
+  /** Words that bring it to mind (English and the user's own language) */
+  tags: string[]
 }
 
 export type ServiceName = 'tts' | 'stt'
@@ -1048,6 +1067,8 @@ export interface AppApi {
   /** A spending / plan-usage threshold was crossed */
   onBudget(cb: (b: { over: boolean; what: string }) => void): () => void
   memorySaveFacts(facts: string[]): Promise<MemoryState>
+  memoryForgetEpisode(id: string): Promise<MemoryState>
+  memorySaveOpinions(opinions: string[]): Promise<MemoryState>
   memoryConsolidate(): Promise<MemoryState>
   memoryClear(what: 'recent' | 'all'): Promise<MemoryState>
   onMemoryChanged(cb: (m: MemoryState) => void): () => void
