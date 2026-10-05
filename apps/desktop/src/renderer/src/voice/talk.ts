@@ -1,6 +1,7 @@
 import { stageRef } from '../stage/stageRef'
 import { anyBusy, logOf, useStore } from '../store/store'
 import { musicIntent } from './musicIntent'
+import { appIntent, runIntent } from './intents'
 import { isRisky, matchApproval } from './approval'
 import { Mic, toWav } from './mic'
 import { SileroStream } from './silero'
@@ -326,6 +327,12 @@ function handleUtterance(text: string, target: string | undefined): void {
   if (music) {
     st.setTalkNote('heard', `${text}  →  music ${music}`)
     void window.api.musicControl(music)
+    return
+  }
+  const app = appIntent(text)
+  if (app) {
+    st.setTalkNote('heard', `${text}  →  ${app.label}`)
+    runIntent(app)
     return
   }
   st.setTalkNote('heard', text)

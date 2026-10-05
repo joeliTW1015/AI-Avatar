@@ -1,5 +1,6 @@
 import type { AppSettings, Lang } from '../shared/types'
 import type { Character } from './character'
+import { APP_CARD } from '../shared/appGuide'
 import { wantsSubtitle } from './narrator/summarizer'
 
 const LANG_NAMES: Record<Lang, string> = {
@@ -59,6 +60,9 @@ export function chatSystemPrompt(
           '- For factual or everyday questions, look things up on the web before answering.',
           '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
         ]),
+    '',
+    '## The app you live in',
+    APP_CARD,
     ...(memory ? ['', '## What you remember', memory] : [])
   ].join('\n')
 }

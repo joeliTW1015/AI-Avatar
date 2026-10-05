@@ -1,5 +1,6 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
 import type { SceneId } from './scenes'
+import type { UiAction } from './appControl'
 
 /** 'auto': a model classifier approves or denies each request (asks when unsure) */
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
@@ -889,6 +890,8 @@ export interface AppApi {
   todosRemove(id: string): Promise<void>
   todosClearDone(): Promise<void>
   onTodos(cb: (list: TodoEntry[]) => void): () => void
+  /** Chloe (or main) asks the interface to do something */
+  onUiAction(cb: (a: UiAction) => void): () => void
   timersList(): Promise<Timer[]>
   /** In `minutes`, or at a time of day (`at`, epoch ms) */
   timersAdd(req: { label: string; minutes?: number; at?: number }): Promise<Timer>

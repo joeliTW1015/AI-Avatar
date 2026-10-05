@@ -1,3 +1,4 @@
+import { runUiAction } from '../hud/uiActions'
 import { useEffect } from 'react'
 import { logOf, useStore } from './store'
 
@@ -19,6 +20,7 @@ export function useBridge(): void {
       window.api.onMusic(s.setMusic),
       window.api.onBond(s.setBond),
       window.api.onTodos(s.setTodos),
+      window.api.onUiAction(runUiAction),
       window.api.onBudget(({ over, what }) =>
         s.pushToast({
           label: over ? 'BUDGET EXCEEDED' : 'BUDGET WARNING',

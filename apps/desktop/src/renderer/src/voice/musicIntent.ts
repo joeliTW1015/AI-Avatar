@@ -47,6 +47,8 @@ const TRAD: Record<string, string> = {
   吗: '嗎'
 }
 
+export const TRAD_MAP = TRAD
+
 const clean = (s: string): string =>
   s
     .normalize('NFKC')

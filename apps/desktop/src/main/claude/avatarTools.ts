@@ -3,6 +3,22 @@ import { z } from 'zod'
 import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
 import type { MusicState } from '../../shared/types'
 import { folderName, type MusicService } from '../music'
+import { GUIDE, GUIDE_TOPICS } from '../../shared/appGuide'
+import {
+  PANEL_IDS,
+  PANELS,
+  SETTING_DEFS,
+  SETTING_LIST,
+  resolvePage,
+  type UiAction
+} from '../../shared/appControl'
+import {
+  findSettingsPage,
+  ALL_PAGES,
+  isSettingsPage,
+  type SettingsPage
+} from '../../shared/settingsPages'
+import type { TabsState } from '../../shared/types'
 import type { TimerService } from '../timers'
 import type { TodoService } from '../todos'
 import { seeScreenTool } from './screenTool'
@@ -25,6 +41,12 @@ export const AVATAR_AUTO_TOOLS = [
   'timer_list',
   'timer_set',
   'timer_cancel',
+  'app_open',
+  'app_page',
+  'app_mode',
+  'app_setting',
+  'app_status',
+  'app_help',
   'remember'
 ].map(name)
 
@@ -35,6 +57,13 @@ interface Deps {
   /** The user's own to-do list and reminders */
   todos: TodoService
   timers: TimerService
+  /** The interface and the app's own state, for the app_* tools */
+  control: {
+    ui: (a: UiAction) => void
+    tabs: () => TabsState
+    applySetting: (patch: Record<string, unknown>) => void
+    status: (what: string) => Promise<string>
+  }
   /** Keep a fact long-term; the stored fact, or null when it was already known (or memory off) */
   remember: (fact: string) => string | null
 }
@@ -83,6 +112,7 @@ export function avatarMcpServer(opts: {
       ...(opts.remember ? [rememberTool()] : []),
       seeScreenTool(),
       ...listTools(),
+      ...controlTools(),
       tool(
         'music_library',
         "List the user's music library as a folder tree (categories, then artists / albums, with track counts; the titles of small folders) and what is playing now.",
@@ -367,6 +397,135 @@ function listTools(): SdkMcpToolDefinition<any>[] {
         } catch (err) {
           return fail(err)
         }
+      },
+      { alwaysLoad: true }
+    )
+  ]
+  return tools
+}
+
+/** The interface: panels, pages, modes and a few settings, plus what the app knows about itself. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SDK types its tool list the same way
+function controlTools(): SdkMcpToolDefinition<any>[] {
+  const tools = [
+    tool(
+      'app_open',
+      `Open or close a panel of the app when the user asks: ${PANEL_IDS.map((p) => `${p} (${PANELS[p].zh})`).join(', ')}. For settings you can also open one page: pass \`page\` as a page id or a few words describing it (alarm, subtitles, volume…). Settings pages: ${ALL_PAGES.map((p) => p.id).join(', ')}.`,
+      {
+        panel: z.enum(PANEL_IDS as [string, ...string[]]),
+        open: z.boolean().optional().describe('default true; false closes it'),
+        page: z.string().optional().describe('settings only')
+      },
+      async ({ panel, open, page }) => {
+        try {
+          const id = panel as (typeof PANEL_IDS)[number]
+          let target: SettingsPage | undefined
+          if (page) {
+            target = isSettingsPage(page) ? page : (findSettingsPage(page) ?? undefined)
+            if (!target)
+              return fail(
+                `No settings page matches "${page}". Pages: ${ALL_PAGES.map((p) => p.id).join(', ')}.`
+              )
+          }
+          need().control.ui({ t: 'panel', panel: id, open: open ?? true, page: target })
+          const where = target ? ` → ${ALL_PAGES.find((p) => p.id === target)!.label}` : ''
+          return text(`${open === false ? 'Closed' : 'Opened'} ${PANELS[id].name}${where}.`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'app_page',
+      'Switch to another page (conversation): `to` is "next", "previous", a number (1-based) or part of its name; "new" opens the new-page dialog. The open pages are listed by app_status pages.',
+      { to: z.string() },
+      async ({ to }) => {
+        try {
+          const { control } = need()
+          if (to.trim().toLowerCase() === 'new') {
+            control.ui({ t: 'panel', panel: 'newpage', open: true })
+            return text('Opened the new-page dialog.')
+          }
+          const { tabs, activeId } = control.tabs()
+          const id = resolvePage(tabs, activeId, to)
+          if (!id)
+            return fail(
+              `No page matches "${to}". Open pages: ${tabs.map((t, i) => `${i + 1}. ${t.name}`).join('; ') || 'none'}.`
+            )
+          control.ui({ t: 'page', id })
+          return text(`Switched to ${tabs.find((t) => t.id === id)!.name}.`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'app_mode',
+      'Switch an app mode: pet (the small desktop-pet window), talk (continuous voice conversation), or stop (interrupt what the current page is doing). `on` defaults to true; ignored for stop.',
+      { what: z.enum(['pet', 'talk', 'stop']), on: z.boolean().optional() },
+      async ({ what, on }) => {
+        try {
+          const { control } = need()
+          const v = on ?? true
+          if (what === 'pet') control.ui({ t: 'pet', open: v })
+          else if (what === 'talk') control.ui({ t: 'talk', on: v })
+          else control.ui({ t: 'interrupt' })
+          return text(
+            what === 'stop' ? 'Stopped the current page.' : `${what} mode ${v ? 'on' : 'off'}.`
+          )
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'app_setting',
+      `Change one app setting when the user asks. Keys:\n${SETTING_LIST}\nOnly these; anything else the user changes in Settings themselves.`,
+      {
+        key: z.enum(Object.keys(SETTING_DEFS) as [string, ...string[]]),
+        value: z.union([z.string(), z.number(), z.boolean()])
+      },
+      async ({ key, value }) => {
+        try {
+          const made = SETTING_DEFS[key].make(value)
+          if (typeof made === 'string') return fail(made)
+          need().control.applySetting(made)
+          return text(`${key} is now ${value}.`)
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'app_status',
+      "What the app knows right now: usage (plan 5-hour / weekly use and today's cost), git (the active work page's repository), pages (open conversations), reminders, todos, or all.",
+      { what: z.enum(['usage', 'git', 'pages', 'reminders', 'todos', 'all']).optional() },
+      async ({ what }) => {
+        try {
+          return text(await need().control.status(what ?? 'all'))
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'app_help',
+      `How the app works, for when the user asks how to do something or what a feature is. Topics: ${GUIDE_TOPICS.join(', ')}. Without a topic it lists them.`,
+      { topic: z.string().optional() },
+      async ({ topic }) => {
+        const t = (topic ?? '').trim().toLowerCase()
+        if (!t) return text(`Topics: ${GUIDE_TOPICS.join(', ')}.`)
+        const key =
+          GUIDE_TOPICS.find((k) => k === t) ??
+          GUIDE_TOPICS.find((k) => k.includes(t) || t.includes(k))
+        return key
+          ? text(GUIDE[key])
+          : fail(`No topic "${topic}". Topics: ${GUIDE_TOPICS.join(', ')}.`)
       },
       { alwaysLoad: true }
     )

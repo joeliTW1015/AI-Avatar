@@ -97,6 +97,7 @@ import { setHelperUsageSink } from './claude/helperUsage'
 import { ChloeMemory } from './memory'
 import { formatDuration } from '../shared/format'
 import { LimitsTracker } from './claude/limits'
+import type { UiAction } from '../shared/appControl'
 import { CHAT_LIGHT_TOOLS, chatSystemPrompt } from './chat'
 
 // Serves character assets (VRM, VRMA) to the renderer from the characters directory.
@@ -1029,12 +1030,82 @@ app.whenReady().then(() => {
       : 'No music'
     return `${playing} · Background: ${scene}`
   }
+  /** Ask the interface to do something (panels and pages go to the full window, which comes back from pet mode) */
+  const uiAction = (a: UiAction): void => {
+    const toPet =
+      a.t === 'pet' ||
+      a.t === 'talk' ||
+      a.t === 'interrupt' ||
+      (a.t === 'panel' && a.panel === 'timers')
+    if (!toPet && pet?.open) showMain()
+    const target = toPet ? (pet?.window ?? mainWindow) : mainWindow
+    target?.webContents.send('ui:action', a)
+  }
+  /** What the app knows about itself, for Chloe's app_status */
+  const appStatus = async (what: string): Promise<string> => {
+    const all = what === 'all'
+    const out: string[] = []
+    if (all || what === 'usage') {
+      const l = limits.get()
+      const pct = (w: typeof l.fiveHour): string =>
+        w ? `${Math.round(w.utilization * 100)}%` : 'unknown'
+      const day = new Date()
+      day.setHours(0, 0, 0, 0)
+      const t = await usage.totals(day.getTime())
+      out.push(
+        `Usage: plan 5-hour window ${pct(l.fiveHour)}, week ${pct(l.week)}. Today: ${t.turns} turns, about $${t.costUsd.toFixed(2)}.`
+      )
+    }
+    if (all || what === 'git') {
+      try {
+        const g = await git.status(gitCwd())
+        out.push(
+          g.isRepo
+            ? `Git (${g.cwd.split('/').pop()}): branch ${g.branch ?? '?'}, ${g.files.length} changed files, ${g.ahead} ahead / ${g.behind} behind.`
+            : 'Git: the active work page is not a repository.'
+        )
+      } catch (err) {
+        out.push(`Git: ${err instanceof Error ? err.message : String(err)}.`)
+      }
+    }
+    if (all || what === 'pages') {
+      const { tabs, activeId } = pages.list()
+      out.push(
+        tabs.length
+          ? `Pages: ${tabs.map((t, i) => `${i + 1}. ${t.name} (${t.mode}${t.id === activeId ? ', current' : ''})`).join('; ')}.`
+          : 'Pages: none open.'
+      )
+    }
+    if (all || what === 'reminders') {
+      const l = timers.list()
+      out.push(
+        l.length
+          ? `Reminders: ${l.map((t) => `${t.label} at ${new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join('; ')}.`
+          : 'Reminders: none.'
+      )
+    }
+    if (all || what === 'todos') {
+      const open = todos.open()
+      out.push(
+        open.length
+          ? `To-do (${open.length} open): ${open.map((t) => t.text).join('; ')}.`
+          : 'To-do: nothing open.'
+      )
+    }
+    return out.join('\n')
+  }
   provideAvatarTools({
     music,
     setScene,
     scene: () => settings().ui.scene,
     todos,
     timers,
+    control: {
+      ui: uiAction,
+      tabs: () => pages.list(),
+      applySetting: (patch) => void store.update(patch as SettingsPatch),
+      status: appStatus
+    },
     remember: (fact) => rt.memory.remember(fact)
   })
   ipcMain.handle('music:library', () => music.library())

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { UiAction } from '../shared/appControl'
 import type {
   AppApi,
   AppSettings,
@@ -68,6 +69,7 @@ const api: AppApi = {
   todosRemove: (id) => ipcRenderer.invoke('todos:remove', id),
   todosClearDone: () => ipcRenderer.invoke('todos:clear-done'),
   onTodos: (cb) => subscribe<TodoEntry[]>('todos:changed', cb),
+  onUiAction: (cb) => subscribe<UiAction>('ui:action', cb),
   timersList: () => ipcRenderer.invoke('timers:list'),
   timersAdd: (req) => ipcRenderer.invoke('timers:add', req),
   timersCancel: (id) => ipcRenderer.invoke('timers:cancel', id),

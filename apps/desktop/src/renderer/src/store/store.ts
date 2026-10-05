@@ -1,3 +1,4 @@
+import type { SettingsPage } from '../../../shared/settingsPages'
 import { create } from 'zustand'
 import { formatDuration } from '../../../shared/format'
 import type {
@@ -200,6 +201,7 @@ interface State extends LogState {
   tts: { ok: boolean; detail: string } | null
   settings: AppSettings | null
   settingsOpen: boolean
+  settingsPage: { id: SettingsPage; seq: number } | null
   sessionsOpen: boolean
   gitOpen: boolean
   extensionsOpen: boolean
@@ -256,6 +258,8 @@ interface State extends LogState {
   reset(): void
   setSettings(s: AppSettings): void
   setSettingsOpen(open: boolean): void
+  /** Open Settings on this page (Chloe's app tools, voice commands) */
+  openSettingsPage(id: SettingsPage): void
   setSessionsOpen(open: boolean): void
   setGitOpen(open: boolean): void
   setExtensionsOpen(open: boolean): void
@@ -523,6 +527,7 @@ export const useStore = create<State>((set, get) => ({
   tts: null,
   settings: null,
   settingsOpen: false,
+  settingsPage: null,
   sessionsOpen: false,
   gitOpen: false,
   extensionsOpen: false,
@@ -541,6 +546,8 @@ export const useStore = create<State>((set, get) => ({
 
   setSettings: (settings) => set({ settings }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  openSettingsPage: (id) =>
+    set((s) => ({ settingsOpen: true, settingsPage: { id, seq: (s.settingsPage?.seq ?? 0) + 1 } })),
   setSessionsOpen: (sessionsOpen) => set({ sessionsOpen }),
   setNewPageOpen: (newPageOpen) => set({ newPageOpen }),
   setStudyView: (studyView) => set({ studyView }),

@@ -50,7 +50,13 @@ const AVATAR_LABELS: Record<string, string> = {
   todo_rename: 'Rename to-do',
   timer_list: 'Reminders',
   timer_set: 'Set reminder',
-  timer_cancel: 'Cancel reminder'
+  timer_cancel: 'Cancel reminder',
+  app_open: 'Open panel',
+  app_page: 'Switch page',
+  app_mode: 'App mode',
+  app_setting: 'Change setting',
+  app_status: 'App status',
+  app_help: 'App help'
 }
 
 /** A tool's name as the UI shows it: MCP tools without the mcp__server__ prefix. */
