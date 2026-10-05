@@ -223,6 +223,8 @@ export interface AppSettings {
     model: string
     /** Empty = same as claude.effort */
     effort: EffortLevel | ''
+    /** English Learning Mode: dictation skips the small-model clean-up and she corrects in detail */
+    englishLearning: boolean
   }
   study: {
     /** Model for study pages; empty = same as claude.model */

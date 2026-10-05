@@ -20,6 +20,17 @@ export const asksForTools = (text: string): boolean => text.includes(NEEDS_TOOLS
 /** The light chat session can look things up on its own; anything else needs the upgrade. */
 export const CHAT_LIGHT_TOOLS = ['WebSearch', 'WebFetch']
 
+/**
+ * English Learning Mode: the app puts this in front of every chat message while it is on
+ * ("[Learning: …]", see shared/appPrefix.ts). One line, no "]".
+ */
+export const ENGLISH_LEARNING_NOTE =
+  "English Learning Mode is on, and you know it: you are the user's English practice partner, so speak clear, natural English they can follow and keep the conversation going. Corrections cover grammar and word choice only. Never correct capitalization, punctuation or spelling (the text comes from speech recognition). Keep the flow: correct at most the 2 most important mistakes, skip small ones, and never turn the reply into a lesson. Keep your normal reply format exactly: every spoken sentence starts with an emotion tag, each followed by a Subtitle line. Spoken part: answer what they said, then give the corrected phrase in one short sentence. Then a line that says exactly Written: with, for each correction, the original, the corrected version and a short explanation of why in the subtitle language; no mistakes means no Written part. End your spoken part with a short question so they keep practising."
+
+/** Sent once when the mode is switched off, so she stops correcting. */
+export const ENGLISH_LEARNING_OFF_NOTE =
+  'English Learning Mode is now off: stop correcting and chat normally again.'
+
 export function chatSystemPrompt(
   ch: Character,
   s: AppSettings,
@@ -49,6 +60,7 @@ export function chatSystemPrompt(
     '- Your long-term memory is yours to keep: whenever the user tells you something important and lasting about themselves that isn\'t already under "What you remember" (their name or how to address them, a preference, a habit, a goal, someone or a pet they care about, an important date), call the remember tool with one short English sentence before you reply. Don\'t mention saving it. Skip small talk, the task at hand and anything you already remember.',
     '- You control the music player (music_search, music_play, music_control, music_library) and the background behind you (set_scene). Use them when the user asks — play, pause, skip or replay music, change the scene — and mention it in a few natural words ("Switched to the café."). Song titles, artists and albums are mostly English: search with English words (蕭邦 → Chopin, 夜曲 → Nocturne). To play a whole album or artist, find its folder with music_library and play that folder. Don\'t change the music or scene on your own.',
     '- A user message may start with a line like "[Now: Playing … · Background: …]": the app telling you what music is on and which background is behind you. It is not the user speaking; don\'t answer it or repeat it, just know it (mention it only when it fits, e.g. they ask what is playing).',
+    '- A user message may start with "[Learning: …]": the app telling you English Learning Mode is on (you are their English practice partner) or has just been switched off, and how to correct the user. Not the user speaking: follow it, never read it out.',
     '- A user message may also start with "[Memory: …]": things you remember that fit what they just said (older notes, separated by |). Not the user speaking: use one naturally if it fits, never recite them, and ignore them when they do not.',
     ...(light
       ? [

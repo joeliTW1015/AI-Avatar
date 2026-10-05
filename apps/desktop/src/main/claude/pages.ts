@@ -34,6 +34,8 @@ export interface Page {
   lastText?: string
   /** Chat: the music / background line last sent with a message (sent again when it changes) */
   ambience?: string
+  /** English Learning Mode as of her last message (to tell her when it changes) */
+  learning?: boolean
 }
 
 interface Saved {

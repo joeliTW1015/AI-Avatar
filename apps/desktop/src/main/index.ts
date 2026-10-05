@@ -99,7 +99,12 @@ import { ChloeMemory } from './memory'
 import { formatDuration } from '../shared/format'
 import { LimitsTracker } from './claude/limits'
 import type { UiAction } from '../shared/appControl'
-import { CHAT_LIGHT_TOOLS, chatSystemPrompt } from './chat'
+import {
+  CHAT_LIGHT_TOOLS,
+  ENGLISH_LEARNING_NOTE,
+  ENGLISH_LEARNING_OFF_NOTE,
+  chatSystemPrompt
+} from './chat'
 
 // Serves character assets (VRM, VRMA) to the renderer from the characters directory.
 protocol.registerSchemesAsPrivileged([
@@ -797,6 +802,10 @@ app.whenReady().then(() => {
             .map((l) => l.replace(/^- /, ''))
             .join(' | ')
             .replace(/\]/g, ')')}]\n${text}`
+        const learning = settings().chat.englishLearning
+        if (learning) text = `[Learning: ${ENGLISH_LEARNING_NOTE}]\n${text}`
+        else if (page.learning) text = `[Learning: ${ENGLISH_LEARNING_OFF_NOTE}]\n${text}`
+        page.learning = learning
       }
       return page.session.send(text, attachments)
     }
@@ -819,8 +828,14 @@ app.whenReady().then(() => {
   const dictation = new Dictation(settings, () => services.ensure('stt'))
   ipcMain.handle(
     'voice:transcribe',
-    (_e, audio: ArrayBuffer, opts?: { raw?: boolean; beam?: number }) =>
-      dictation.transcribe(audio, opts)
+    (_e, audio: ArrayBuffer, opts?: { raw?: boolean; beam?: number }) => {
+      // English Learning Mode: the user's own words, mistakes included (no small-model clean-up).
+      const learning =
+        settings().chat.englishLearning &&
+        !!pages.active() &&
+        pages.sessionOf(pages.active()!).mode === 'chat'
+      return dictation.transcribe(audio, learning ? { ...opts, raw: true } : opts)
+    }
   )
   ipcMain.handle('voice:wake', (_e, audio: ArrayBuffer, lang: string, prompt: string) =>
     dictation.wakeCheck(audio, lang, prompt)

@@ -1917,6 +1917,15 @@ body[data-resizing='1'] canvas {
 .quick-command:disabled {
   color: var(--mist);
 }
+.learning-toggle {
+  font-family: var(--font-body);
+  color: var(--graphite);
+}
+.learning-toggle[data-on='1'] {
+  color: var(--signal);
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
 .palette {
   position: absolute;
   left: -1px;
@@ -3833,7 +3842,7 @@ html.pet body {
   white-space: nowrap;
 }
 .file-card-saved {
-  font-family: var(--font-body, inherit);
+  font-family: var(--font-body);
   font-size: 11px;
   color: var(--graphite);
   overflow: hidden;

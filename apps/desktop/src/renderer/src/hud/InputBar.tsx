@@ -38,6 +38,7 @@ export function InputBar(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
+  const learning = useStore((s) => s.settings?.chat.englishLearning ?? false)
   const commands = useStore((s) => s.commands)
   const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -186,6 +187,19 @@ export function InputBar(): React.JSX.Element {
         void addFiles([...e.dataTransfer.files])
       }}
     >
+      {view === 'chat' && (
+        <div className="quick-commands">
+          <button
+            className="quick-command learning-toggle"
+            data-on={learning ? '1' : '0'}
+            aria-pressed={learning}
+            title="Dictation is kept as you said it, and Chloe corrects your grammar and word choice"
+            onClick={() => void window.api.updateSettings({ chat: { englishLearning: !learning } })}
+          >
+            英文學習模式 English Learning Mode · {learning ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      )}
       {pinnedCommands.length > 0 && (
         <div className="quick-commands" aria-label="Pinned commands">
           {pinnedCommands.map((c) => (
