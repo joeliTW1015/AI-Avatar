@@ -20,14 +20,14 @@ const hold = (t: number, a: number): number => Math.min(ease(t / a), ease((1 - t
 const clamp01 = (t: number): number => Math.min(1, Math.max(0, t))
 
 /**
- * One nod over t ∈ [0, 1]: a quick dip (ease-out) in the first 30%, a slower return that
- * overshoots upward by 15%, then settles — people nod down fast and come back loosely.
+ * One nod over t ∈ [0, 1]: a dip over the first 38% that starts and ends softly (no hard
+ * stop at the bottom), a slightly slower return that overshoots upward by 8%, then settles.
  */
 export function nodCurve(t: number): number {
   const u = clamp01(t)
-  if (u < 0.3) return Math.sin((u / 0.3) * (Math.PI / 2))
-  if (u < 0.75) return 1 - 1.15 * ease((u - 0.3) / 0.45)
-  return -0.15 * (1 - ease((u - 0.75) / 0.25))
+  if (u < 0.38) return ease(u / 0.38)
+  if (u < 0.8) return 1 - 1.08 * ease((u - 0.38) / 0.42)
+  return -0.08 * (1 - ease((u - 0.8) / 0.2))
 }
 
 /** Share of a nod or bow taken by each bone (the head lags a little behind the neck). */
@@ -37,18 +37,19 @@ const HEAD_LAG = 0.06
 
 /** One-shot gestures: duration in seconds and the offset pose at normalized time t ∈ [0, 1]. */
 const GESTURES: Record<GestureName, { duration: number; pose: (t: number) => Pose }> = {
-  // Two nods, the second softer; spread down the neck, the head following a beat later.
+  // A small acknowledging nod and a softer second one; spread down the neck, the head
+  // following a beat later, with a touch of turn and tilt so it is not a mechanical dip.
   nod: {
-    duration: 1.3,
+    duration: 1.4,
     pose: (t) => {
       const at = (u: number): number =>
-        u < 0.5 ? nodCurve(u / 0.5) * 14 : nodCurve((u - 0.5) / 0.5) * 8
+        u < 0.55 ? nodCurve(u / 0.55) * 8 : nodCurve((u - 0.55) / 0.45) * 4.5
       const lead = at(t)
-      const head = at(t - HEAD_LAG / 1.3)
+      const head = at(t - HEAD_LAG / 1.4)
       return {
         upperChest: [lead * NOD_SPLIT.upperChest, 0, 0],
-        neck: [lead * NOD_SPLIT.neck, 0, 0],
-        head: [head * NOD_SPLIT.head, 0, 0]
+        neck: [lead * NOD_SPLIT.neck, 0.4 * bell(t), 0],
+        head: [head * NOD_SPLIT.head, 1.2 * bell(t), -0.9 * bell(t)]
       }
     }
   },
@@ -67,14 +68,14 @@ const GESTURES: Record<GestureName, { duration: number; pose: (t: number) => Pos
     }
   },
   bow: {
-    duration: 1.8,
+    duration: 2,
     pose: (t) => {
-      const b = hold(t, 0.35)
+      const b = hold(t, 0.4)
       return {
-        spine: [9 * b, 0, 0],
-        chest: [7 * b, 0, 0],
-        neck: [6 * b, 0, 0],
-        head: [8 * b, 0, 0]
+        spine: [4.5 * b, 0, 0],
+        chest: [3.5 * b, 0, 0],
+        neck: [3.5 * b, 0, 0],
+        head: [4.5 * b, 0, 0]
       }
     }
   },
