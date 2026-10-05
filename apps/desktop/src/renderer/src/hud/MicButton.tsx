@@ -149,6 +149,7 @@ export function MicButton({
   if (!enabled) return null
   return (
     <button
+      type="button"
       className="tool-btn mic-btn"
       data-state={listening}
       onClick={toggle}
