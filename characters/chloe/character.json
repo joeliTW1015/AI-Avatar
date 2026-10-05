@@ -15,6 +15,19 @@
     "sovitsWeights": "voice/models/sovits.pth",
     "gptWeights": "voice/models/gpt.ckpt"
   },
+  "wake": {
+    "words": [
+      "Chloe",
+      "Khloe",
+      "Kloe",
+      "Cloe",
+      "Chloé",
+      "克蘿伊",
+      "克洛伊",
+      "可蘿伊"
+    ],
+    "lang": "en"
+  },
   "lines": {
     "ack": [
       {

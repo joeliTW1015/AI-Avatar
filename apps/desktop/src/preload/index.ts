@@ -129,6 +129,7 @@ const api: AppApi = {
   speechDone: (id) => ipcRenderer.invoke('voice:speech-done', id),
   vadProbs: (pcm) => ipcRenderer.invoke('voice:vad', pcm),
   talkCue: (key) => ipcRenderer.invoke('voice:cue', key),
+  wakeCheck: (audio, lang, prompt) => ipcRenderer.invoke('voice:wake', audio, lang, prompt),
   getLimits: () => ipcRenderer.invoke('claude:limits'),
 
   servicesStatus: () => ipcRenderer.invoke('services:status'),

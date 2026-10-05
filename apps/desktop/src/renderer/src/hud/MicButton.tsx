@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store/store'
 import { frameOf, Vad } from '../voice/vad'
+import { wakeMeter, wakeStopNow } from '../voice/wake'
 
 const BARS = 5
 /** Dictation stops itself after this much silence following speech… */
@@ -22,7 +23,15 @@ export function MicButton({
   shortcut?: boolean
 }): React.JSX.Element | null {
   const enabled = useStore((s) => s.settings?.dictation.enabled ?? false)
-  const listening = useStore((s) => s.listening)
+  const dictating = useStore((s) => s.listening)
+  const wake = useStore((s) => s.wake)
+  // A request started by the wake word shows on the button like a dictation.
+  const listening =
+    wake === 'recording' || wake === 'transcribing'
+      ? wake === 'recording'
+        ? 'recording'
+        : 'transcribing'
+      : dictating
   const setListening = useStore((s) => s.setListening)
   const [levels, setLevels] = useState<number[]>(Array(BARS).fill(0))
   const rec = useRef<{
@@ -121,8 +130,11 @@ export function MicButton({
   }
 
   const toggle = (): void => {
-    if (listening === 'recording') stop()
-    else if (listening === 'off') void start()
+    // A request started with the wake word: the button ends it.
+    if (wake === 'recording') wakeStopNow()
+    else if (wake === 'transcribing') return
+    else if (dictating === 'recording') stop()
+    else if (dictating === 'off') void start()
   }
   const toggleRef = useRef(toggle)
   // Keep the latest callbacks for the keyboard listener and the recorder's stop handler.
@@ -143,6 +155,17 @@ export function MicButton({
     return () => window.removeEventListener('keydown', onKey)
   }, [shortcut])
 
+  // The wake word's recording has no analyser here: follow its level.
+  useEffect(() => {
+    if (wake !== 'recording') return
+    const id = setInterval(
+      () =>
+        setLevels(Array.from({ length: BARS }, (_, i) => wakeMeter.level * (0.5 + (i % 3) * 0.25))),
+      80
+    )
+    return () => clearInterval(id)
+  }, [wake])
+
   // Unmounting (e.g. the card folds) while recording ends the recording.
   useEffect(() => () => rec.current?.mr.stop(), [])
 
@@ -152,12 +175,13 @@ export function MicButton({
       type="button"
       className="tool-btn mic-btn"
       data-state={listening}
+      data-wake={wake === 'armed' ? 'armed' : undefined}
       onClick={toggle}
       disabled={listening === 'transcribing'}
       title={
         listening === 'recording'
           ? `Stop and transcribe${shortcut ? ' (Ctrl+M)' : ''}`
-          : `Dictate${shortcut ? ' (Ctrl+M)' : ''}`
+          : `Dictate${shortcut ? ' (Ctrl+M)' : ''}${wake === 'armed' ? ' — or say “Hey …” to start' : ''}`
       }
       aria-label="Dictation"
     >

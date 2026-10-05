@@ -211,6 +211,8 @@ interface State extends LogState {
   gesture: { motion: AvatarMotion; n: number } | null
   /** Microphone state for dictation */
   listening: 'off' | 'recording' | 'transcribing'
+  /** Wake word ("Hey Chloe"): listening for it, or recording / transcribing what follows */
+  wake: 'off' | 'armed' | 'recording' | 'transcribing'
   /** Talk mode (hands-free conversation) */
   talk: 'off' | 'listening' | 'capturing' | 'transcribing'
   /** What talk mode last made of an utterance (shown under the indicator); `n` bumps each time */
@@ -268,6 +270,7 @@ interface State extends LogState {
   playGesture(m: AvatarMotion): void
   setListening(v: State['listening']): void
   setTalk(v: State['talk']): void
+  setWake(v: State['wake']): void
   setTalkNote(kind: TalkNote['kind'], text: string): void
   bumpCharacter(): void
   setDraft(text: string): void
@@ -535,6 +538,7 @@ export const useStore = create<State>((set, get) => ({
   services: [],
   gesture: null,
   listening: 'off',
+  wake: 'off',
   talk: 'off',
   talkNote: null,
   limits: { fiveHour: null, week: null },
@@ -587,6 +591,11 @@ export const useStore = create<State>((set, get) => ({
   },
   setListening: (listening) => set({ listening }),
   setTalk: (talk) => set({ talk }),
+  setWake: (wake) => {
+    // Test hook: a page that sets window.__wakeLog = [] gets every wake state appended.
+    ;(window as { __wakeLog?: string[] }).__wakeLog?.push(wake)
+    set({ wake })
+  },
   setTalkNote: (kind, text) =>
     set((s) => ({ talkNote: { kind, text, n: (s.talkNote?.n ?? 0) + 1, at: Date.now() } })),
   bumpCharacter: () => set((s) => ({ characterRev: s.characterRev + 1 })),
@@ -742,11 +751,18 @@ export function switchTab(id: string): void {
 export function avatarStatus(
   s: Pick<
     State,
-    'permissions' | 'busy' | 'speaking' | 'errorFlashUntil' | 'listening' | 'stash' | 'talk'
+    | 'permissions'
+    | 'busy'
+    | 'speaking'
+    | 'errorFlashUntil'
+    | 'listening'
+    | 'stash'
+    | 'talk'
+    | 'wake'
   >
 ): AvatarStatus {
   if (s.permissions.length) return 'alert'
-  if (s.listening !== 'off' || s.talk === 'capturing') return 'listening'
+  if (s.listening !== 'off' || s.talk === 'capturing' || s.wake === 'recording') return 'listening'
   if (s.errorFlashUntil > Date.now()) return 'error'
   if (anyBusy(s)) return 'working'
   if (s.speaking) return 'talking'

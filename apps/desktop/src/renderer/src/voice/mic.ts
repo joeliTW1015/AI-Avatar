@@ -68,10 +68,19 @@ export class Mic {
     this.take = this.preRoll.slice(-Math.max(1, n))
   }
 
+  /** The utterance so far (empty when none is being recorded); recording goes on. */
+  peek(): Float32Array {
+    return this.join(this.take ?? [])
+  }
+
   /** Finish the utterance; returns its samples (empty if none). */
   end(): Float32Array {
     const parts = this.take ?? []
     this.take = null
+    return this.join(parts)
+  }
+
+  private join(parts: Float32Array[]): Float32Array {
     const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0))
     let o = 0
     for (const p of parts) {

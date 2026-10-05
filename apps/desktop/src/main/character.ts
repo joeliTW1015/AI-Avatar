@@ -53,6 +53,12 @@ const DEFAULT_LINES: Record<string, SpokenLine[]> = {
   ],
   needsClick: [line('This one needs your click.', '這個要你親自點選確認。')],
   sayAllowOrDeny: [line('Say allow, or deny.', '請說允許，或拒絕。')],
+  noSession: [
+    line(
+      'Please open a session first, then I can take that down.',
+      '請先開一個 Session，我才能幫你輸入。'
+    )
+  ],
   'tool:Read': [line('Reading the file.', '正在讀取檔案。')],
   'tool:Edit': [line('Making changes.', '正在修改。')],
   'tool:Write': [line('Creating the file.', '正在建立檔案。')],
@@ -129,6 +135,16 @@ function readRawConfig(dir: string, strict = false): Partial<CharacterConfig> {
   }
 }
 
+/** The wake word's spellings: character.json `wake`, else just the character's name. */
+function wakeOf(raw: Partial<CharacterConfig>): NonNullable<CharacterConfig['wake']> {
+  const words = Array.isArray(raw.wake?.words)
+    ? raw.wake.words.filter((w): w is string => typeof w === 'string' && w.trim() !== '')
+    : []
+  if (!words.length && raw.name) words.push(raw.name)
+  const lang = raw.wake?.lang ?? (/^[ -~]+$/.test(words[0] ?? '') ? 'en' : 'zh')
+  return { words, lang }
+}
+
 export function loadCharacter(id: string): Character {
   const dir = characterDir(id)
   const raw = readRawConfig(dir)
@@ -136,7 +152,8 @@ export function loadCharacter(id: string): Character {
     ...DEFAULT_CONFIG,
     ...raw,
     voice: { ...DEFAULT_CONFIG.voice, ...raw.voice },
-    lines: { ...DEFAULT_LINES, ...normalizeLines(raw.lines) }
+    lines: { ...DEFAULT_LINES, ...normalizeLines(raw.lines) },
+    wake: wakeOf(raw)
   }
   const personaPath = join(dir, 'persona.md')
   const persona = existsSync(personaPath) ? readFileSync(personaPath, 'utf8') : ''
@@ -206,7 +223,8 @@ export function characterInfo(ch: Character): CharacterInfo {
     modelUrl: toUrl(ch.config.model),
     animations: Object.fromEntries(
       Object.entries(ch.config.animations).map(([k, v]) => [k, toUrl(v)])
-    )
+    ),
+    wake: ch.config.wake ?? { words: [ch.config.name], lang: 'en' }
   }
 }
 

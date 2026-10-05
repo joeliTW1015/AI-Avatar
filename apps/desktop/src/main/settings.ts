@@ -103,7 +103,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     language: 'auto',
     polish: true,
     autoSend: false,
-    endpoint: 'http://127.0.0.1:9881'
+    endpoint: 'http://127.0.0.1:9881',
+    wake: true
   }
 }
 

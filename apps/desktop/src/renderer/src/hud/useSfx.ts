@@ -73,6 +73,8 @@ export function useSfx(): void {
         play(s.talk === 'off' ? 'unlisten' : 'listen')
       if ((s.listening === 'recording') !== (prev.listening === 'recording'))
         play(s.listening === 'recording' ? 'listen' : 'unlisten')
+      if ((s.wake === 'recording') !== (prev.wake === 'recording'))
+        play(s.wake === 'recording' ? 'listen' : 'unlisten')
     })
     let hovered: Element | null = null
     const onOver = (e: PointerEvent): void => {

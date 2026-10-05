@@ -66,6 +66,29 @@ export class Dictation {
     this.helper.close()
   }
 
+  /** Wake-word spotting: a quick Whisper pass over the first seconds of an utterance. */
+  async wakeCheck(
+    audio: ArrayBuffer,
+    lang: string,
+    prompt: string
+  ): Promise<{ text: string; conf: number }> {
+    // No ensure() here: a service the user stopped must not be restarted by every noise.
+    const url = `${this.settings().dictation.endpoint.replace(/\/$/, '')}/wake?language=${encodeURIComponent(lang)}&prompt=${encodeURIComponent(prompt)}`
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: Buffer.from(audio),
+        signal: AbortSignal.timeout(15_000)
+      })
+      if (!res.ok) return { text: '', conf: 0 }
+      const { text, conf } = (await res.json()) as { text: string; conf: number }
+      return { text, conf }
+    } catch {
+      return { text: '', conf: 0 }
+    }
+  }
+
   /**
    * `raw`: skip the clean-up (talk mode wants speed over polish); `beam`: Whisper beam size
    * (1 is fastest).

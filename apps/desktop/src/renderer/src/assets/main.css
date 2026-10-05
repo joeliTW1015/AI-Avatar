@@ -2555,6 +2555,20 @@ body[data-resizing='1'] canvas {
   background: var(--signal-soft);
   color: var(--signal);
 }
+.mic-btn {
+  position: relative;
+}
+/* The wake word is listening */
+.mic-btn[data-wake='armed']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--signal);
+}
 .mic-levels {
   display: flex;
   align-items: center;

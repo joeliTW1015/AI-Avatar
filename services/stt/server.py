@@ -3,6 +3,11 @@
 POST /transcribe?language=auto|zh|en|ja&beam=5  with the raw audio file as the body (webm/ogg/wav…)
 -> {"text": "...", "language": "zh", "seconds": 1.8}
 
+POST /wake?language=en&prompt=Hey%20Chloe.  with an audio file (the first seconds of an utterance) as the body
+-> {"text": "Hey Chloe, what", "conf": 0.82, "seconds": 0.21}
+   A fast, single-beam pass for wake-word spotting; conf is the mean exp(avg_logprob) of the
+   segments that are likely speech (0 when there is none).
+
 POST /phonemes?sr=32000&ctx=0.4  with 16-bit mono PCM as the body; the first `ctx` seconds are
 context from the previous chunk (helps the first phoneme; nothing is reported for it)
 -> {"phones": [{"t": 0.12, "ph": "m"}, …], "f0": [{"t": 0.13, "hz": 212.4}, …], "ms": 18}
@@ -19,6 +24,7 @@ Whisper (faster-whisper large-v3-turbo) loads on the first /transcribe; the phon
 
 import io
 import json
+import math
 import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -145,6 +151,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"p": []})
             probs = vad_model(pcm).reshape(-1)
             return self.reply(200, {"p": [round(float(v), 3) for v in probs]})
+        if url.path == "/wake":
+            return self.wake(data, query)
         if url.path != "/transcribe":
             return self.reply(404, {"error": "not found"})
         lang = query.get("language", ["auto"])[0]
@@ -173,6 +181,25 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 text, detected, _ = run(lang, PROMPTS.get(lang))
         self.reply(200, {"text": text, "language": detected, "seconds": round(time.time() - t0, 2)})
+
+    def wake(self, data, query):
+        lang = query.get("language", ["en"])[0]
+        prompt = query.get("prompt", [None])[0]
+        t0 = time.time()
+        with whisper_lock:
+            model = get_whisper()
+            segments, _ = model.transcribe(
+                io.BytesIO(data),
+                language=None if lang == "auto" else lang,
+                initial_prompt=prompt,
+                beam_size=1,
+                vad_filter=False,
+                condition_on_previous_text=False,
+            )
+            kept = [s for s in segments if s.no_speech_prob <= 0.6]
+        text = "".join(s.text for s in kept).strip()
+        conf = sum(math.exp(s.avg_logprob) for s in kept) / len(kept) if kept else 0.0
+        self.reply(200, {"text": text, "conf": round(conf, 3), "seconds": round(time.time() - t0, 2)})
 
     def phonemes(self, data, query):
         try:

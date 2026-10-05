@@ -136,7 +136,6 @@
 
 - **桌寵置頂（等 COSMIC）**：Wayland 不讓 app 自己置頂，XWayland 的置頂請求 COSMIC 也不理；目前每次開桌寵都要右鍵上方列 → Sticky window，隱藏或最小化視窗都留不住這個設定。等 COSMIC 支援視窗規則或置頂快捷鍵（[cosmic-comp #2867](https://github.com/pop-os/cosmic-comp/issues/2867)）再接上。
 - **全域語音快捷鍵（S–M）**：COSMIC 目前沒有 GlobalShortcuts portal，對話模式只能在 app／桌寵有焦點時開關。之後可改用 COSMIC 自訂快捷鍵跑一個透過本機 socket 通知 app 的小腳本，或等 portal 支援後用 Electron 的 `globalShortcut`。
-- **喚醒詞（L）**：喊「Chloe」就開始聆聽。
 - **中文語音（S–M）**：目前的聲音模型是英文訓練的，中文口音和音質要實測，可能需要另外微調。
 
 ## Claude Code 工作流

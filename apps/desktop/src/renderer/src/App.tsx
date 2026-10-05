@@ -35,13 +35,17 @@ import { MusicPlayer } from './hud/MusicPlayer'
 import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
+import { useWake } from './voice/useWake'
 
 function App(): React.JSX.Element {
   const [name, setName] = useState('')
   const characterRev = useStore((s) => s.characterRev)
+  /** The pet shows her (and owns the microphone) while it is open */
+  const [petOpen, setPetOpen] = useState(false)
 
   useBridge()
   useSfx()
+  useWake(!petOpen)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -101,6 +105,7 @@ function App(): React.JSX.Element {
     const offCloseTab = window.api.onCloseTabKey(() => void closeTab(useStore.getState().activeTab))
     // The microphone lives with the avatar: hand talk mode to the pet and take it back after.
     const offPet = window.api.onPetChanged((open) => {
+      setPetOpen(open)
       if (open) stopTalk({ report: false })
       else
         void window.api.talkWanted().then((on) => {

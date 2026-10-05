@@ -68,6 +68,7 @@ Notifications only fire while unfocused: in `mainEval` set `BrowserWindow.getAll
 Speech events: `window.api.onAvatarEvent` sees `say` (with `stream: true`), then `say-chunk` (PCM) and `say-end`.
 
 Git tests: never commit in this repo — make a throwaway repo with a bare remote under the scratchpad and set `AVATAR_CWD` to it.
+Wake word: with a fake microphone file (silence + "Hey Chloe, …" made with the TTS), set `window.__wakeLog = []` and read it back; the file starts playing at launch, so leave a few seconds of leading silence. Chromium's noise suppression garbles TTS speech a little, so judge the pipeline by the log, not by exact words. A running installed app owns 9880/9881: start a scratch STT with `PORT=9891` and point `dictation.endpoint` at it in the scratch `--user-data-dir` settings.
 Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-for-media-stream --use-file-for-fake-audio-capture=/path/48k_mono.wav%noloop"`; record longer than the clip.
 
 ## 4. Environment quirks

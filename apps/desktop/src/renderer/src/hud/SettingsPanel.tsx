@@ -740,6 +740,11 @@ function DictationPage({ settings, set }: TabProps): React.JSX.Element {
         onChange={(enabled) => set('dictation', { enabled })}
         label="語音輸入（輸入框的麥克風鈕，Ctrl+M）"
       />
+      <Toggle
+        checked={settings.dictation.wake}
+        onChange={(wake) => set('dictation', { wake })}
+        label="喚醒詞：喊「嘿 角色名」開始語音輸入，講完自動送出到目前的 Session（麥克風會常駐、STT 隨 app 啟動）"
+      />
       <div className="settings-grid">
         <Field label="辨識語言">
           <Segmented

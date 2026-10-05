@@ -273,7 +273,7 @@ class TalkLoop {
 }
 
 /** An utterance either answers the pending permission request or goes to the session. */
-function handleUtterance(text: string, target: string | undefined): void {
+export function handleUtterance(text: string, target: string | undefined): void {
   const st = useStore.getState()
   const req = st.permissions[0]
   if (req && st.settings?.voice.talk.voiceApprovals !== false) {
@@ -333,6 +333,12 @@ function handleUtterance(text: string, target: string | undefined): void {
   if (app) {
     st.setTalkNote('heard', `${text}  →  ${app.label}`)
     runIntent(app)
+    return
+  }
+  if (!st.tabs.length) {
+    st.setTalkNote('heard', `${text}  →  open a session first`)
+    st.pushToast({ label: 'NO SESSION', detail: 'Open a session first, then speak', tone: 'warn' })
+    void window.api.talkCue('noSession')
     return
   }
   st.setTalkNote('heard', text)

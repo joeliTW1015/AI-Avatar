@@ -9,7 +9,8 @@ import type {
   Emotion,
   TtsLang,
   SessionMode,
-  SpokenLine
+  SpokenLine,
+  TalkCue
 } from '../../shared/types'
 import { parseChatReply } from '../../shared/chatReply'
 import { stripAppPrefix } from '../../shared/appPrefix'
@@ -757,7 +758,7 @@ export class Narrator {
   }
 
   /** A talk-mode cue (stopped listening, needs a click, say allow or deny). */
-  cue(key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny'): void {
+  cue(key: TalkCue): void {
     this.sayCanned(key, key === 'talkOff' ? 'relaxed' : 'neutral', true)
   }
 

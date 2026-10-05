@@ -289,6 +289,8 @@ export interface AppSettings {
     polish: boolean
     autoSend: boolean
     endpoint: string
+    /** "Hey <character>" starts a one-shot dictation that is sent to the active page */
+    wake: boolean
   }
 }
 
@@ -316,7 +318,12 @@ export interface CharacterConfig {
   voice: CharacterVoice
   /** Canned lines keyed by trigger (ack, permission, interrupt, tool:<Name>); one is picked at random */
   lines: Record<string, SpokenLine[]>
+  /** Wake word ("Hey <name>"): spellings Whisper may write for the name, and its language */
+  wake?: { words: string[]; lang: 'en' | 'zh' }
 }
+
+/** Canned lines she says for voice-input events */
+export type TalkCue = 'talkOff' | 'needsClick' | 'sayAllowOrDeny' | 'noSession'
 
 export interface CharacterBundle {
   id: string
@@ -751,6 +758,8 @@ export interface CharacterInfo {
   /** URL (avatar:// protocol) of the VRM model */
   modelUrl: string
   animations: Record<string, string>
+  /** What the wake word listens for: "Hey <words>" (names and spellings), in this language */
+  wake: { words: string[]; lang: 'en' | 'zh' }
 }
 
 /** One project-work tab (a Claude Code session of its own) */
@@ -1025,7 +1034,13 @@ export interface AppApi {
   /** A spoken line finished playing (or was dropped); the next one may start */
   speechDone(id: string): Promise<void>
   /** Talk-mode cue lines */
-  talkCue(key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny'): Promise<void>
+  talkCue(key: TalkCue): Promise<void>
+  /** Wake-word check: Whisper on the first seconds of an utterance (the service's /wake) */
+  wakeCheck(
+    audio: ArrayBuffer,
+    lang: string,
+    prompt: string
+  ): Promise<{ text: string; conf: number }>
   getLimits(): Promise<Limits>
 
   servicesStatus(): Promise<ServiceState[]>

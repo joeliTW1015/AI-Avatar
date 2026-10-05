@@ -68,7 +68,8 @@ import type {
   ServiceState,
   SettingsPatch,
   SpokenLine,
-  GitStatus
+  GitStatus,
+  TalkCue
 } from '../shared/types'
 import { readAttachment } from './claude/attachments'
 import * as ext from './extensions'
@@ -821,6 +822,19 @@ app.whenReady().then(() => {
     (_e, audio: ArrayBuffer, opts?: { raw?: boolean; beam?: number }) =>
       dictation.transcribe(audio, opts)
   )
+  ipcMain.handle('voice:wake', (_e, audio: ArrayBuffer, lang: string, prompt: string) =>
+    dictation.wakeCheck(audio, lang, prompt)
+  )
+  // The wake word keeps the microphone and Whisper ready: load STT at launch and when it's switched on.
+  const wakeWanted = (): boolean => settings().dictation.enabled && settings().dictation.wake
+  const prepareWake = async (): Promise<void> => {
+    if (wakeWanted() && (await services.ensure('stt')))
+      void fetch(`${settings().dictation.endpoint.replace(/\/$/, '')}/warmup`).catch(() => {})
+  }
+  void prepareWake()
+  store.onChange((next, prev) => {
+    if (next.dictation.wake && !prev.dictation.wake) void prepareWake()
+  })
   let talkWanted = false
   ipcMain.handle('voice:talk', async (_e, on: boolean) => {
     talkWanted = on
@@ -853,9 +867,7 @@ app.whenReady().then(() => {
       return null
     }
   })
-  ipcMain.handle('voice:cue', (_e, key: 'talkOff' | 'needsClick' | 'sayAllowOrDeny') =>
-    rt.narrator.cue(key)
-  )
+  ipcMain.handle('voice:cue', (_e, key: TalkCue) => rt.narrator.cue(key))
 
   ipcMain.handle('ext:mcp-list', () => pages.active()?.session.listMcp() ?? [])
   ipcMain.handle('ext:mcp-toggle', (_e, name: string, enabled: boolean) =>
