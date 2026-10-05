@@ -361,10 +361,14 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
             prevUuid: ev.prevUuid
           }
         ],
-        objective: fx.chat
-          ? log.objective
-          : (log.todos.find((t) => t.status === 'in_progress')?.activeForm ?? ev.text)
+        // The new request's summary arrives as an 'objective' event; until then the old one stays.
+        objective: log.todos.find((t) => t.status === 'in_progress')?.activeForm ?? log.objective
       }
+    case 'objective':
+      // A task list in progress names the objective better than the summary of a request.
+      return log.todos.some((t) => t.status === 'in_progress')
+        ? log
+        : { ...log, objective: ev.text }
     case 'text-delta': {
       const idx = log.items.findIndex((i) => i.kind === 'text' && i.id === ev.blockKey)
       if (idx === -1)

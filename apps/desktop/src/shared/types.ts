@@ -340,6 +340,8 @@ export interface TodoItem {
 export type ClaudeEvent =
   | { t: 'init'; sessionId: string; model: string; cwd: string; permissionMode: string }
   | { t: 'busy'; busy: boolean }
+  /** The Objective shown top right: the user's request, summarized (not the raw prompt) */
+  | { t: 'objective'; text: string }
   | {
       t: 'user'
       text: string

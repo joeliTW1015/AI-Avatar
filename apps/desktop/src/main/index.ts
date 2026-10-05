@@ -584,6 +584,7 @@ app.whenReady().then(() => {
       if (ev.t === 'user') {
         rt.bond.heard(stripAppPrefix(ev.text))
         if (s.mode === 'work' && s.chapter === '') void openChapter(s.id, stripAppPrefix(ev.text))
+        if (s.mode !== 'chat') void summarizeObjective(page.id, stripAppPrefix(ev.text))
       }
       const n = settings().ui.notifications
       const who = ref.many ? `${rt.character.config.name} · ${s.name}` : rt.character.config.name
@@ -1294,6 +1295,36 @@ app.whenReady().then(() => {
     rt.bond.forgetAnswer(id)
     return rt.bond.get()
   })
+
+  /** The Objective (top right) is the user's request in a few English words, written by Haiku. */
+  const objectiveSeq = new Map<string, number>()
+  const summarizeObjective = async (pageId: string, text: string): Promise<void> => {
+    const raw = text
+      .replace(/^\[Reading:[^\n]*\]\s*/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!raw) return
+    const seq = (objectiveSeq.get(pageId) ?? 0) + 1
+    objectiveSeq.set(pageId, seq)
+    let out = ''
+    try {
+      out = await askOnce(
+        'You write the "Objective" line of a game HUD. Reply with only a short English objective for the request in <<< >>>: imperative, at most 8 words, no quotes, no trailing punctuation. Translate if the request is not English; never answer the request.',
+        `<<<${raw.slice(0, 800)}>>>`,
+        'claude-haiku-4-5',
+        'narrator'
+      )
+    } catch (err) {
+      console.error('[objective] summary failed:', err)
+    }
+    const line = out
+      .split('\n')[0]
+      .replace(/^["'“]+|["'”.。]+$/g, '')
+      .trim()
+    // A newer request came in meanwhile: its summary wins.
+    if (objectiveSeq.get(pageId) !== seq) return
+    send('claude:event', { t: 'objective', text: (line || raw).slice(0, 70) }, pageId)
+  }
 
   /** A new work session's first message: give it a DBH-style chapter title and show the card. */
   const openChapter = async (appId: string, text: string): Promise<void> => {
