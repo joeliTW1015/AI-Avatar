@@ -582,6 +582,41 @@ def densify_hair(hair):
     img.pack()
 
 
+# ---------------------------------------------------------------- stray hair cards
+# A few stretched triangles beside the left ear: their tips hang down onto the cheek as straight
+# strands over a faint translucent patch. Found by shape: tall (top near the ear, tip below the
+# ear lobe), long, entirely on the character's left-ear side.
+STRAY_X = (-0.095, -0.065)
+STRAY_TOP_Z = 1.545
+STRAY_TIP_Z = 1.52
+STRAY_MIN_EDGE = 0.03
+# In front of the ear (the hair behind it is meant to hang)
+STRAY_MAX_Y = -0.04
+
+
+def remove_stray_hair(hair):
+    import bmesh
+
+    bm = bmesh.new()
+    bm.from_mesh(hair.data)
+    mw = hair.matrix_world
+    doomed = []
+    for f in bm.faces:
+        p = [mw @ v.co for v in f.verts]
+        longest = max((p[i] - p[(i + 1) % len(p)]).length for i in range(len(p)))
+        if (
+            all(STRAY_X[0] < q.x < STRAY_X[1] and q.y < STRAY_MAX_Y for q in p)
+            and max(q.z for q in p) > STRAY_TOP_Z
+            and min(q.z for q in p) < STRAY_TIP_Z
+            and longest > STRAY_MIN_EDGE
+        ):
+            doomed.append(f)
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bm.to_mesh(hair.data)
+    bm.free()
+    return len(doomed)
+
+
 # ---------------------------------------------------------------- expressions
 
 
@@ -704,6 +739,7 @@ def main():
     if hair:
         densify_hair(hair)
         print("[xps] hair alpha densified", flush=True)
+        print(f"[xps] stray hair faces removed: {remove_stray_hair(hair)}", flush=True)
     bake_expressions(arm, meshes)
     bpy.ops.export_scene.gltf(
         filepath=OUT,
