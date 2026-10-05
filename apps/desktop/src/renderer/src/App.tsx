@@ -24,6 +24,7 @@ import { StudyReader } from './study/StudyReader'
 import { TimerPanel } from './hud/TimerPanel'
 import { TodoDock } from './hud/TodoDock'
 import { TimerChip } from './hud/TimerChip'
+import { WorkFx } from './hud/WorkFx'
 import { AlarmCard } from './hud/AlarmCard'
 import { MusicBar } from './hud/MusicBar'
 import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
@@ -130,6 +131,7 @@ function App(): React.JSX.Element {
     <div className="app" data-mode={mode} data-study-view={studyView} data-pip={pip ? '1' : '0'}>
       <section className="stage" aria-label="Avatar" data-tone={darkStage ? 'dark' : undefined}>
         <Stage key={characterRev} />
+        <WorkFx />
         <StudyReader />
         <NavBar />
         <div className="stage-left">

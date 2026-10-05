@@ -6807,3 +6807,90 @@ html.pet body {
     animation: none !important;
   }
 }
+
+/* ---------- work effects: the mesh behind her while Claude works ---------- */
+
+.workfx {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  color: var(--signal);
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 400ms var(--ease),
+    transform 400ms var(--ease);
+}
+.workfx[data-on] {
+  opacity: 1;
+  transform: none;
+}
+.workfx-mesh {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  -webkit-mask-image: radial-gradient(ellipse 58% 70% at 50% 46%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(ellipse 58% 70% at 50% 46%, #000 0%, transparent 78%);
+}
+.stage[data-tone='dark'] .workfx-mesh {
+  opacity: 0.28;
+}
+.workfx-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 14%;
+  background: linear-gradient(
+    180deg,
+    rgba(47, 143, 216, 0) 0%,
+    rgba(47, 143, 216, 0.1) 70%,
+    rgba(47, 143, 216, 0.38) 100%
+  );
+  border-bottom: 1px solid rgba(47, 143, 216, 0.55);
+  -webkit-mask-image: radial-gradient(ellipse 60% 100% at 50% 50%, #000 30%, transparent 85%);
+  mask-image: radial-gradient(ellipse 60% 100% at 50% 50%, #000 30%, transparent 85%);
+  transform: translateY(-100%);
+}
+.workfx[data-on] .workfx-scan {
+  animation: workfx-scan 3.4s linear infinite;
+}
+.workfx[data-on][data-fast] .workfx-scan {
+  animation-duration: 1.7s;
+}
+@keyframes workfx-scan {
+  to {
+    transform: translateY(740%);
+  }
+}
+.workfx-label {
+  position: absolute;
+  left: 32px;
+  bottom: 176px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--signal);
+  opacity: 0.85;
+}
+.workfx-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 11px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  background: var(--signal);
+  animation: blink 1s steps(2, start) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workfx,
+  .workfx-scan,
+  .workfx-cursor {
+    animation: none !important;
+    transition: none !important;
+  }
+  .workfx-scan {
+    display: none;
+  }
+}
