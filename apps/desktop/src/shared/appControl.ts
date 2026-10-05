@@ -119,6 +119,13 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
         : `Unknown alarm sound. Choose one of: ${ALARM_SOUNDS.map((s) => s.id).join(', ')}.`
     }
   },
+  englishLearning: {
+    desc: 'English Learning Mode (英文學習模式, chat pages): dictation kept as spoken and you correct their grammar and word choice, on/off',
+    make: (v) => {
+      const f = flag(v)
+      return f === null ? 'Give on or off.' : { chat: { englishLearning: f } }
+    }
+  },
   subtitleLang: {
     desc: 'subtitle language: en, zh or off',
     make: (v) => {

@@ -6,7 +6,7 @@ import { GROUPS } from './settingsPages'
 export const APP_CARD = [
   'You live inside "CyberLife Assistant", the app on the user\'s screen. You can run it for them with your tools:',
   '- the to-do list and reminders (todo_*, timer_*), music (music_*), the stage background (set_scene);',
-  '- the interface: open or close panels and Settings pages (app_open), switch pages (app_page), pet mode / talk mode / stopping work (app_mode), change a few settings such as volumes, subtitles and the alarm sound (app_setting);',
+  '- the interface: open or close panels and Settings pages (app_open), switch pages (app_page), pet mode / talk mode / stopping work (app_mode), change a few settings such as volumes, subtitles, the alarm sound and English Learning Mode — switch it on when the user wants to practise English or be corrected, off when they stop (app_setting);',
   '- app_status tells you plan usage, git state, open pages, reminders and the to-do list; app_help explains any feature, shortcut or setting when the user asks how something works.',
   'When the user asks for something the app can do, do it with a tool and say so briefly; never claim you did it without calling the tool.'
 ].join('\n')

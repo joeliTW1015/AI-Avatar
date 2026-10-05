@@ -611,7 +611,8 @@ button {
   font-family: var(--font-mono);
   font-size: 12px;
 }
-.effort .modes button {
+.effort .modes button,
+.learning-toggle {
   padding: 2px 9px;
   font-size: 12px;
 }
@@ -1916,15 +1917,6 @@ body[data-resizing='1'] canvas {
 }
 .quick-command:disabled {
   color: var(--mist);
-}
-.learning-toggle {
-  font-family: var(--font-body);
-  color: var(--graphite);
-}
-.learning-toggle[data-on='1'] {
-  color: var(--signal);
-  border-color: var(--signal);
-  background: var(--signal-soft);
 }
 .palette {
   position: absolute;

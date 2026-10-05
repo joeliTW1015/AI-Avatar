@@ -24,6 +24,7 @@ export function ModelSwitch(): React.JSX.Element {
   })
   const chosen = page?.model ?? ''
   const effort = page?.effort ?? ''
+  const learning = useStore((s) => s.settings?.chat.englishLearning ?? false)
 
   // An empty choice means the app default, which the CLI lists as value "default".
   const effective = chosen || appModel
@@ -55,6 +56,18 @@ export function ModelSwitch(): React.JSX.Element {
           <span className="model-live">{live ?? '—'}</span>
         )}
       </label>
+      {page?.mode === 'chat' && (
+        <div className="modes">
+          <button
+            className="learning-toggle"
+            aria-pressed={learning}
+            title="Keep dictation as spoken and have Chloe correct your grammar and word choice"
+            onClick={() => void window.api.updateSettings({ chat: { englishLearning: !learning } })}
+          >
+            English Learning
+          </button>
+        </div>
+      )}
       {efforts.length > 0 && (
         <div className="effort" role="group" aria-label="Effort">
           <span className="label">Effort</span>
