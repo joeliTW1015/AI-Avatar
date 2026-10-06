@@ -95,11 +95,17 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     const v = viewerRef.current
     if (!v || stage3d) return
+    let spin = 0
+    let last = performance.now()
     v.onVoice = (level) => {
       const el = ringRef.current
       if (!el) return
+      const now = performance.now()
+      // Slow turn while idle, faster and faster with her voice; continuous, so it never jumps.
+      spin = (spin + ((now - last) / 1000) * (60 + level * 420)) % 360
+      last = now
       el.style.setProperty('--voice', level.toFixed(3))
-      el.dataset.talk = level > 0 ? '1' : '0'
+      el.style.setProperty('--spin', spin.toFixed(1))
     }
     return () => {
       v.onVoice = null
@@ -179,7 +185,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
     <>
       <canvas ref={canvasRef} />
       {!stage3d && (
-        <div className="stage-off" ref={ringRef} data-talk="0" aria-hidden="true">
+        <div className="stage-off" ref={ringRef} aria-hidden="true">
           <div className="voice-ring">
             <svg viewBox="0 0 100 100">
               <circle className="voice-ring-track" cx="50" cy="50" r="42" />
