@@ -168,11 +168,15 @@ button {
   overflow: visible;
   transform: scale(calc(1 + var(--voice) * 0.14));
   /* The glow hugs the ring's own strokes (nothing fills the inside), in the LED's colour */
-  filter: drop-shadow(0 0 calc(12px + var(--voice) * 12px) var(--led, var(--signal)))
-    drop-shadow(0 0 calc(12px + var(--voice) * 12px) var(--led, var(--signal)))
+  filter: drop-shadow(0 0 calc(4px + var(--voice) * 4px) var(--led, var(--signal)))
+    drop-shadow(0 0 calc(8px + var(--voice) * 8px) var(--led, var(--signal)))
     drop-shadow(
-      0 0 calc(24px + var(--voice) * 44px)
-        color-mix(in srgb, var(--led, var(--signal)) calc(70% + var(--voice) * 30%), transparent)
+      0 0 calc(12px + var(--voice) * 14px)
+        color-mix(in srgb, var(--led, var(--signal)) 80%, transparent)
+    )
+    drop-shadow(
+      0 0 calc(16px + var(--voice) * 36px)
+        color-mix(in srgb, var(--led, var(--signal)) calc(30% + var(--voice) * 45%), transparent)
     );
 }
 .voice-ring circle {
