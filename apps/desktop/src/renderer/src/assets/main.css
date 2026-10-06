@@ -5821,7 +5821,7 @@ html.pet body {
   align-items: flex-end;
   gap: 8px;
   pointer-events: none;
-  --s: 1;
+  --s: 0.72;
 }
 .dbhn {
   position: relative;
@@ -6142,7 +6142,7 @@ html.pet body {
   top: 36px;
   right: 8px;
   z-index: 6;
-  --s: 0.66;
+  --s: 0.5;
 }
 
 /* ---------- DBH moments: MISSION SUCCESSFUL / FAILED, unlock (centre stage) ---------- */
@@ -6154,13 +6154,13 @@ html.pet body {
   z-index: 5;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  --s: 1;
+  --s: 0.7;
   font-family: var(--dbh-thin);
   color: #fff;
 }
 .pet .dbhfx {
   top: 42%;
-  --s: 0.62;
+  --s: 0.5;
 }
 .dbhfx-mission {
   position: relative;
@@ -6349,120 +6349,6 @@ html.pet body {
 .dbhfx-r[data-at='br'] {
   right: 31%;
   bottom: calc(-22px * var(--s));
-}
-
-/* Unlock: crosshairs drawing in, a white padlock that opens and turns blue */
-.dbhfx-unlock {
-  position: relative;
-  width: calc(360px * var(--s));
-  height: calc(226px * var(--s));
-  animation: dbhfx-life 2.9s linear both;
-}
-.dbhfx-unlock::before {
-  content: '';
-  position: absolute;
-  inset: -14% -12%;
-  background: radial-gradient(closest-side, rgba(10, 12, 18, 0.82) 45%, rgba(10, 12, 18, 0));
-}
-.dbhfx-cross {
-  position: absolute;
-  inset: 0 0 auto 0;
-  width: 100%;
-  height: calc(160px * var(--s));
-  overflow: visible;
-}
-.dbhfx-cross line {
-  stroke: var(--dbh-up);
-  stroke-width: 1.5;
-  stroke-dasharray: 140;
-  stroke-dashoffset: 140;
-  animation: dbhfx-draw 520ms cubic-bezier(0.3, 0.7, 0.2, 1) forwards;
-}
-.dbhfx-cross line:nth-child(2n) {
-  animation-delay: 120ms;
-}
-.dbhfx-cross line:nth-child(n + 3) {
-  animation-delay: 200ms;
-}
-@keyframes dbhfx-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-.dbhfx-r[data-at='u1'] {
-  left: calc(80px * var(--s));
-  top: calc(32px * var(--s));
-}
-.dbhfx-r[data-at='u2'] {
-  left: calc(84px * var(--s));
-  top: calc(124px * var(--s));
-}
-.dbhfx-lock {
-  position: absolute;
-  left: 50%;
-  top: calc(58px * var(--s));
-  width: calc(34px * var(--s));
-  height: calc(42px * var(--s));
-  transform: translateX(-50%);
-  overflow: visible;
-  animation: dbhfx-pop 300ms 150ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
-}
-@keyframes dbhfx-pop {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) scale(0.6);
-  }
-}
-.dbhfx-lock rect {
-  fill: #fff;
-  animation: dbhfx-blue-fill 200ms 900ms forwards;
-}
-.dbhfx-shackle {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 4;
-  transform-box: fill-box;
-  transform-origin: 100% 100%;
-  animation:
-    dbhfx-open 340ms 860ms cubic-bezier(0.3, 1.6, 0.5, 1) forwards,
-    dbhfx-blue-stroke 200ms 900ms forwards;
-}
-@keyframes dbhfx-open {
-  to {
-    transform: translateY(-16%) rotate(-32deg);
-  }
-}
-@keyframes dbhfx-blue-fill {
-  to {
-    fill: var(--dbh-up);
-  }
-}
-@keyframes dbhfx-blue-stroke {
-  to {
-    stroke: var(--dbh-up);
-  }
-}
-.dbhfx-unlock-label {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(172px * var(--s));
-  text-align: center;
-  font-weight: 600;
-  font-size: calc(14px * var(--s));
-  letter-spacing: 0.24em;
-}
-.dbhfx-unlock-detail {
-  position: absolute;
-  left: 8%;
-  right: 8%;
-  top: calc(196px * var(--s));
-  text-align: center;
-  font-size: calc(12px * var(--s));
-  color: rgba(255, 255, 255, 0.78);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---------- cards: chapter, questionnaire, briefing ---------- */

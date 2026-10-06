@@ -81,6 +81,21 @@ function StatusNotice({ n, name }: { n: Notice; name: string }): React.JSX.Eleme
   )
 }
 
+/** Something new she knows about the user: the status strip's look, with the lock opening. */
+function MemoryNotice({ n }: { n: Notice }): React.JSX.Element {
+  return (
+    <div className="dbhn" data-kind="status" data-dir="up" title={n.detail}>
+      <Facets />
+      <div className="dbhn-name">MEMORY</div>
+      <div className="dbhn-bar">New fact</div>
+      <div className="dbhn-path">
+        <span>{n.label}</span>
+        <Lock />
+      </div>
+    </div>
+  )
+}
+
 const GLITCH = 'SOFTWAREINSTABILITY'
 
 /** A small seeded random (mulberry32): the same notice always scatters the same way. */
@@ -135,6 +150,7 @@ export function DbhNotices(): React.JSX.Element {
     seen.current = last.id
     const up = last.dir === 'up'
     if (last.kind === 'instability') playClip('instability', 'glitch')
+    else if (last.kind === 'memory') playClip('unlock', 'unlock')
     else if (last.kind === 'status') playClip(up ? 'path-good' : 'path-bad', up ? 'unlock' : 'warn')
     else
       playClip(
@@ -147,6 +163,8 @@ export function DbhNotices(): React.JSX.Element {
       {notices.map((n) =>
         n.kind === 'instability' ? (
           <InstabilityNotice key={n.id} n={n} />
+        ) : n.kind === 'memory' ? (
+          <MemoryNotice key={n.id} n={n} />
         ) : n.kind === 'status' ? (
           <StatusNotice key={n.id} n={n} name={name} />
         ) : (

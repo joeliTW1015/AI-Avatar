@@ -82,18 +82,18 @@ export type PermissionReq = Extract<ClaudeEvent, { t: 'permission-request' }> & 
 /** A DBH-style notice: CHLOE ▲ / SOFTWARE INSTABILITY ▲ / a new relationship status */
 export interface Notice {
   id: number
-  kind: NoticeKind
+  /** 'memory' is raised here from the `unlock` event (something new she knows about the user) */
+  kind: NoticeKind | 'memory'
   dir: 'up' | 'down'
   label: string
   delta?: number
+  detail?: string
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 
-/** A centre-stage DBH moment: MISSION SUCCESSFUL / FAILED, or an unlock */
-export type DbhMoment =
-  | { id: number; kind: 'mission'; ok: boolean }
-  | { id: number; kind: 'unlock'; label: string; detail?: string }
+/** A centre-stage DBH moment: MISSION SUCCESSFUL / FAILED */
+export type DbhMoment = { id: number; kind: 'mission'; ok: boolean }
 
 export interface Toast {
   id: number
@@ -716,8 +716,18 @@ export const useStore = create<State>((set, get) => ({
         get().pushMoment({ kind: 'mission', ok: ev.ok })
         break
       case 'unlock':
-        get().pushMoment({ kind: 'unlock', label: ev.label, detail: ev.detail })
+      {
+        // Top right with the relationship notices, not centre stage.
+        const id = ++toastSeq
+        set((s) => ({
+          notices: [
+            ...s.notices.slice(-2),
+            { id, kind: 'memory', dir: 'up', label: ev.label, detail: ev.detail }
+          ]
+        }))
+        setTimeout(() => get().dropNotice(id), 5200)
         break
+      }
       case 'question':
         set({ question: ev.question })
         break
