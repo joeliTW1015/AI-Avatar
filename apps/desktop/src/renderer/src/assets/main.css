@@ -517,7 +517,7 @@ button {
 .meters {
   display: flex;
   gap: 22px;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 .meter {
   width: 150px;
@@ -540,6 +540,7 @@ button {
 }
 .meter-sub {
   margin-top: 4px;
+  min-height: 1.3em;
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--graphite);

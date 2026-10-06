@@ -203,7 +203,7 @@ function Meter(props: {
           <span key={i} data-on={i < cells ? '1' : '0'} />
         ))}
       </div>
-      <div className="meter-sub">{props.sub ?? '\u00a0'}</div>
+      <div className="meter-sub">{props.sub || '\u00a0'}</div>
     </div>
   )
 }
