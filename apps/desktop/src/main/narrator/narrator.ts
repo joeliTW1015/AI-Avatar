@@ -438,7 +438,7 @@ export class Narrator {
     ].join('\n')
     const said = await this.remark(event, 'idle', 'pensive')
     if (said) this.recentIdle = [...this.recentIdle, said].slice(-IDLE_RECENT)
-    if (said && topic === DOUBT_TOPIC) this.bond?.nudgeInstability(6)
+    if (said && topic === DOUBT_TOPIC) this.bond?.nudgeInstability(2)
   }
 
   /**

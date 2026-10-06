@@ -12,6 +12,7 @@ import {
   nativeTheme,
   session as electronSession
 } from 'electron'
+import { judgeAnswer, judgeMessage, worthJudging } from './regard'
 import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
 import { appendFileSync, existsSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -591,6 +592,9 @@ app.whenReady().then(() => {
       }
       if (ev.t === 'user') {
         rt.bond.heard(stripAppPrefix(ev.text))
+        // Only what is said to her (chat pages, typed or spoken) shows how the user regards her;
+        // work and study pages are instructions for Claude Code.
+        if (s.mode === 'chat') void judgeRegard(stripAppPrefix(ev.text))
         if (s.mode === 'work' && s.chapter === '') void openChapter(s.id, stripAppPrefix(ev.text))
         if (s.mode !== 'chat') void summarizeObjective(page.id, stripAppPrefix(ev.text))
       }
@@ -1395,8 +1399,11 @@ app.whenReady().then(() => {
     const a = answer.trim().slice(0, 1000)
     rt.bond.answered({ id: q.id, q: q.q, zh: q.zh, a, ts: Date.now() })
     rt.memory.add('user', 'chat', `(Answering your questionnaire: "${q.q}") ${a}`)
-    rt.bond.nudgeRelationship(2, 'answered your question')
-    if (q.kind !== 'life') rt.bond.nudgeInstability(4)
+    rt.bond.nudgeRelationship(3, 'answered your question')
+    if (q.kind !== 'life')
+      void judgeAnswer(q.q, a)
+        .then((stance) => stance !== null && rt.bond.answeredStance(stance))
+        .catch((err) => console.error('[bond] answer stance failed:', err))
     await rt.narrator.questionAnswered(q, a)
   })
   ipcMain.handle('bond:get', () => rt.bond.get())
@@ -1441,6 +1448,17 @@ app.whenReady().then(() => {
   }
 
   /** A new work session's first message: give it a DBH-style chapter title and show the card. */
+  /** A chat message that talks about what she is: Haiku judges how it regards her. */
+  const judgeRegard = async (text: string): Promise<void> => {
+    if (!worthJudging(text)) return
+    try {
+      const r = await judgeMessage(text)
+      if (r) rt.bond.regarded(r.stance, r.dismissive)
+    } catch (err) {
+      console.error('[bond] regard failed:', err)
+    }
+  }
+
   const openChapter = async (appId: string, text: string): Promise<void> => {
     const s = registry.get(appId)
     if (!s) return

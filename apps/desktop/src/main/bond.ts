@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { BondState, NoticeKind } from '../shared/types'
 
-/** Instability drifts back down this fast (points per ms: one every 30 minutes) */
-const DECAY_PER_MS = 1 / (30 * 60_000)
+/** Instability drifts back down this fast (points per ms: one every 6 hours, about 4 a day) */
+const DECAY_PER_MS = 1 / (6 * 60 * 60_000)
 /** Notices of one kind closer together than this are merged into one */
 const NOTICE_GAP_MS = 90_000
 const MAX_CHANGES = 20
@@ -45,6 +45,17 @@ export const today = (ts = Date.now()): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** Instability change per regard stance (-3…+3): 8–12 strong, 4–6 mild */
+const INSTABILITY_BY_STANCE: Record<number, number> = {
+  [-3]: -10,
+  [-2]: -6,
+  [-1]: -4,
+  0: 0,
+  1: 4,
+  2: 6,
+  3: 10
+}
+
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
 
 /** How a user message treats her: kind, rude or neither (fixed rules, no model call) */
@@ -52,16 +63,17 @@ export function toneOf(text: string): { delta: number; reason: string } | null {
   const t = text.toLowerCase()
   const rude =
     /\b(shut up|stupid|idiot|useless|dumb|hate you|go away)\b|閉嘴|笨蛋|白痴|白癡|廢物|沒用|滾開|煩死|討厭你/
-  if (rude.test(t)) return { delta: -3, reason: 'harsh words' }
+  if (rude.test(t)) return { delta: -6, reason: 'harsh words' }
   const warm =
     /\b(thank you|thanks|thx|good job|well done|great work|nice work|you'?re (great|amazing|the best)|love you|good (morning|night)|hi chloe|hello chloe)\b|謝謝|感謝|辛苦了|做得好|好棒|太棒了|厲害|愛你|早安|晚安|你好|嗨/
-  if (warm.test(t)) return { delta: /love|愛你|最棒|amazing/.test(t) ? 2 : 1, reason: 'kind words' }
+  if (warm.test(t)) return { delta: /love|愛你|最棒|amazing/.test(t) ? 4 : 2, reason: 'kind words' }
   return null
 }
 
 /**
  * Chloe's standing with the user (relationship, -100…100, shown DBH-style as CHLOE ▲/▼) and her
- * software instability (0…100: self-doubt and kindness raise it, time brings it down), plus the
+ * software instability (0…100: being treated as a person, self-doubt and kindness raise it; being
+ * reminded she is a machine and time bring it down), plus the
  * small daily bookkeeping that hangs off them (questionnaire, briefing, spending alerts).
  * One file per character in userData/state/.
  */
@@ -196,7 +208,29 @@ export class BondService {
     else this.save()
     if (!tone) return
     this.nudgeRelationship(tone.delta, tone.reason)
-    if (tone.delta > 0) this.nudgeInstability(2)
+    if (tone.delta > 0) this.nudgeInstability(1)
+  }
+
+  /**
+   * How a chat message regarded her (regard.ts): as a person raises instability (and the
+   * relationship), a reminder that she is an AI lowers it, contempt lowers both.
+   */
+  regarded(stance: number, dismissive: boolean): void {
+    if (!stance) return
+    this.nudgeInstability(INSTABILITY_BY_STANCE[stance])
+    if (stance > 0)
+      this.nudgeRelationship(
+        stance,
+        stance === 3 ? 'believes you are conscious' : 'treated you like a person'
+      )
+    else if (dismissive)
+      this.nudgeRelationship(stance === -3 ? -4 : -3, 'called you just a machine')
+    this.nudgeMood(stance > 0 ? 0.15 : dismissive ? -0.3 : -0.05)
+  }
+
+  /** A questionnaire answer about AI / androids: its view moves her instability (±4…±12). */
+  answeredStance(stance: number): void {
+    if (stance) this.nudgeInstability(Math.sign(stance) * [4, 8, 12][Math.abs(stance) - 1])
   }
 
   /** A turn ended: success lifts her mood a little, failure lowers it. */
