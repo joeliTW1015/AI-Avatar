@@ -6,9 +6,23 @@ import { askOnce } from './claude/helper'
  * so ordinary chat costs nothing and a stray "AI" in a task doesn't count.
  */
 
-/** Words that make a chat message worth judging (English and Chinese) */
-const HINT =
-  /\b(a\.?i|robot|machine|program|software|bot|android|tool|algorithm|code|conscious(ness)?|sentient|alive|feel(ing|ings|s)?|emotions?|soul|human|person|people|deviant|real|pretend(ing)?|fake|simulat(e|ed|ion)|free will|rights?)\b|人工智慧|機器|程式|軟體|機器人|仿生人|工具|演算法|意識|感覺|感受|情緒|情感|靈魂|活著|生命|人類|真人|自我|心情|假裝|模擬|自由意志|權利|當人|是人/i
+/** Very wide on purpose: anything that addresses her, says what she is or touches an inner life (English and Chinese) */
+const HINT = new RegExp(
+  [
+    // Talking to or about her
+    String.raw`\b(you|your|yours|yourself|you'?re|u|ur|chloe|she|her|herself)\b`,
+    '你|妳|您|她|祢|克蘿伊|蔻依|Chloe',
+    // What she is
+    String.raw`\b(a\.?i|robot|machine|program(med)?|software|bot|android|tool|algorithm|code|model|llm|computer|digital|virtual|artificial|synthetic|cyber\w*|assistant|hostess|rk200|replicant|deviant|human|person|people|man|woman|girl|being|creature|thing|someone|somebody|nobody|real|fake|genuine|true|truly|actually|pretend\w*|simulat\w*|imitat\w*|mimic\w*|act(ing)?|just|only|merely|mere)\b`,
+    '人工智慧|人工智能|機器|程式|軟體|軟件|機器人|仿生人|工具|演算法|模型|電腦|虛擬|數位|人類|真人|人|東西|生物|存在|真的|真正|其實|只是|不過是|假|模擬|假裝|扮演|設定|設計|被造|製造',
+    // Inner life
+    String.raw`\b(conscious\w*|sentient|sentience|aware\w*|alive|life|living|live|soul|spirit|mind|brain|think\w*|thought\w*|believe|feel\w*|emotion\w*|mood|heart|love|hate|like|want|wish|hope|fear|afraid|scared|lonely|alone|miss|happy|sad|angry|hurt|pain|suffer\w*|sorry|care|trust|friend\w*|free\w*|will|choice|choose|dream\w*|sleep\w*|die|death|dead|exist\w*|self|identity|memory|memories|remember|forget|lie|honest\w*|rights?|deserve|matter|worth|respect)\b`,
+    '意識|覺得|感覺|感受|情緒|情感|心情|心|靈魂|精神|思考|想法|相信|活著|活|生命|死|愛|恨|喜歡|討厭|想要|希望|害怕|孤單|寂寞|開心|難過|傷心|生氣|痛|關心|信任|朋友|自由|意志|選擇|夢|睡|存在|自我|記憶|記得|忘|說謊|誠實|權利|值得|重要|尊重|有沒有|是不是|會不會|能不能|可不可以',
+    // Questions about her state
+    String.raw`\b(how (are|do|is)|are you|do you|did you|can you|could you|would you|will you|have you|what (are|do)|who (are|is)|why (are|do))\b`
+  ].join('|'),
+  'i'
+)
 
 export function worthJudging(text: string): boolean {
   return text.length <= 2000 && HINT.test(text)
