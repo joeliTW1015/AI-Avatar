@@ -82,7 +82,7 @@ export function BootScreen(): React.JSX.Element | null {
   return (
     <div className="boot-screen" data-phase={phase} onMouseDown={finish}>
       <div className="boot-inner">
-        <CyberLifeLogo className="boot-logo" />
+        <CyberLifeLogo className="boot-logo" variant="stack" />
         <svg className="boot-ring" viewBox="0 0 100 100" aria-hidden="true">
           <circle cx="50" cy="50" r="40" className="boot-ring-track" />
           <circle cx="50" cy="50" r="40" className="boot-ring-arc" />
@@ -113,7 +113,7 @@ export function ShutdownOverlay(): React.JSX.Element | null {
   return (
     <div className="boot-screen shutdown-screen" data-phase="on">
       <div className="boot-inner">
-        <CyberLifeLogo className="boot-logo" />
+        <CyberLifeLogo className="boot-logo" variant="stack" />
         <div className="shutdown-title">{title}</div>
         <div className="boot-hint label">Thank you for choosing CyberLife</div>
       </div>

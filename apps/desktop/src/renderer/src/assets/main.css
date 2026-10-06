@@ -5566,7 +5566,7 @@ html.pet body {
 
 .cyberlife-logo {
   display: inline-block;
-  aspect-ratio: 2457 / 798;
+  aspect-ratio: 4 / 1;
   background: currentColor;
   mask-size: contain;
   mask-repeat: no-repeat;
@@ -5586,7 +5586,7 @@ html.pet body {
   gap: 22px;
 }
 .settings-logo {
-  height: 64px;
+  height: 56px;
   color: var(--ink);
   padding-right: 22px;
   border-right: 1px solid var(--hairline);
@@ -5615,7 +5615,7 @@ html.pet body {
   width: min(560px, 86vw);
 }
 .boot-logo {
-  width: min(420px, 70vw);
+  width: min(300px, 60vw);
   color: var(--ink);
   animation: fade 700ms var(--ease) both;
 }
