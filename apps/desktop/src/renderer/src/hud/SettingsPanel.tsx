@@ -16,6 +16,7 @@ import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
 import { BondSection } from './BondSection'
 import { CyberLifeLogo } from './CyberLifeLogo'
+import { APP_NAME } from '../../../shared/app'
 import { errText } from './tabs'
 import { SCENES, type SceneId } from '../../../shared/scenes'
 import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
@@ -344,6 +345,11 @@ function SettingsDialog({
               })}
             </div>
           )}
+          <div className="settings-about">
+            <CyberLifeLogo className="settings-about-logo" />
+            <span className="label">{APP_NAME}</span>
+            <span className="settings-about-note">Thank you for choosing CyberLife.</span>
+          </div>
         </nav>
         <div className="settings-body">
           <div className="settings-section" key={page}>

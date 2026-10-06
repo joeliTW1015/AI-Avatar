@@ -889,6 +889,13 @@ body[data-resizing='1'] canvas {
   color: var(--graphite);
   gap: 6px;
 }
+.log-empty-mark {
+  justify-self: center;
+  height: 76px;
+  margin-bottom: 10px;
+  color: var(--ink);
+  opacity: 0.16;
+}
 
 .no-page-actions {
   display: flex;
@@ -1445,6 +1452,10 @@ body[data-resizing='1'] canvas {
   align-items: center;
   gap: 10px;
 }
+.eyebrow-mark {
+  height: 18px;
+  margin-right: -2px;
+}
 .settings-eyebrow::after {
   content: '';
   width: 64px;
@@ -1488,6 +1499,25 @@ body[data-resizing='1'] canvas {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+.settings-about {
+  margin-top: auto;
+  padding: 12px 22px 0;
+  border-top: 1px solid var(--hairline-soft);
+  display: grid;
+  gap: 4px;
+  color: var(--graphite);
+}
+.settings-about-logo {
+  width: 100%;
+  max-width: 170px;
+  color: var(--ink);
+  opacity: 0.75;
+  margin-bottom: 4px;
+}
+.settings-about-note {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }
 .settings-nav-empty {
   padding: 8px 20px;
@@ -6352,6 +6382,12 @@ html.pet body {
   pointer-events: none;
   animation: chapter-life 5.2s var(--ease) both;
 }
+.chapter-mark {
+  height: 38px;
+  color: var(--ink);
+  opacity: 0.7;
+  animation: unfold 600ms var(--ease) both;
+}
 .chapter-rule {
   width: 340px;
   height: 1px;
@@ -6655,6 +6691,7 @@ html.pet body {
   .drawer,
   .dbh-card,
   .chapter-rule,
+  .chapter-mark,
   .boot-logo,
   .boot-ring-arc {
     animation: none !important;

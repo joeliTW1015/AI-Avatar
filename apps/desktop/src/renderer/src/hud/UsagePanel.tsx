@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { UsageHistory, UsageUnit } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import { Decode } from './Decode'
 
 const RANGES: Record<UsageUnit, readonly number[]> = { day: [7, 14, 30], hour: [24, 48, 72] }
@@ -80,6 +81,7 @@ function UsageDrawer(): React.JSX.Element {
         <header className="drawer-head">
           <div>
             <div className="label settings-eyebrow">
+              <CyberLifeLogo variant="mark" className="eyebrow-mark" />
               <Decode text="Usage history" />
             </div>
             <h1 className="settings-title">Usage</h1>

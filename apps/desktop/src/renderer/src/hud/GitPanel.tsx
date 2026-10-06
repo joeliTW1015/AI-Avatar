@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GitFile, GitStatus } from '../../../shared/types'
 import { useStore } from '../store/store'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import { Decode } from './Decode'
 
 const isStaged = (f: GitFile): boolean => !f.untracked && f.index !== '.'
@@ -86,6 +87,7 @@ function GitDrawer(): React.JSX.Element {
         <header className="drawer-head">
           <div>
             <div className="label settings-eyebrow">
+              <CyberLifeLogo variant="mark" className="eyebrow-mark" />
               <Decode text="Version control" />
             </div>
             <h1 className="settings-title">Git</h1>

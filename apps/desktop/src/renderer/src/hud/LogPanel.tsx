@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { formatDuration } from '../../../shared/format'
 import { parseChatReply, splitChatReply } from '../../../shared/chatReply'
 import { activePage, useStore, type LogItem } from '../store/store'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import { DiffView } from './DiffView'
 import { diffForTool } from './diffInput'
 import { toolLabel, toolSummary } from './toolSummary'
@@ -296,6 +297,7 @@ export function LogPanel(): React.JSX.Element {
     >
       {items.length === 0 ? (
         <div className="log-empty">
+          <CyberLifeLogo variant="mark" className="log-empty-mark" />
           <span className="label">{chat ? 'Conversation' : 'No active task'}</span>
           <span>
             {chat

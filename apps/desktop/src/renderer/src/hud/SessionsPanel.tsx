@@ -3,6 +3,7 @@ import type { AppSession, SessionMode } from '../../../shared/types'
 import { openSession, useStore } from '../store/store'
 import { MODE_MARK, MODE_NAME, ago, fileName, whereOf } from './sessionText'
 import { errText } from './tabs'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import { Decode } from './Decode'
 
 const ORDER: SessionMode[] = ['work', 'chat', 'study']
@@ -94,6 +95,7 @@ function SessionsDrawer(): React.JSX.Element {
         <header className="drawer-head">
           <div>
             <div className="label settings-eyebrow">
+              <CyberLifeLogo variant="mark" className="eyebrow-mark" />
               <Decode text="Sessions" />
             </div>
             <h1 className="settings-title">Sessions</h1>

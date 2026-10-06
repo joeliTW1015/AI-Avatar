@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { CyberLifeLogo } from './CyberLifeLogo'
 import type { AppSession, SessionMode, SessionSummary } from '../../../shared/types'
 import { activePage, openSession, useStore } from '../store/store'
 import { MODE_MARK, MODE_NAME, ago, fileName, whereOf } from './sessionText'
@@ -28,6 +29,7 @@ export function NoPage(): React.JSX.Element {
   return (
     <div className="log no-page">
       <div className="log-empty">
+        <CyberLifeLogo variant="mark" className="log-empty-mark" />
         <span className="label">No page open</span>
         <span>Open a session or create a new one.</span>
         <div className="no-page-actions">

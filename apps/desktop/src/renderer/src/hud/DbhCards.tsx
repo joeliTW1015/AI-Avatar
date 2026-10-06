@@ -3,6 +3,7 @@ import { useStore } from '../store/store'
 import { MicButton } from './MicButton'
 import { useDecode } from './useDecode'
 import { dbhDate } from './dbhDate'
+import { CyberLifeLogo } from './CyberLifeLogo'
 
 /** A new chapter of work: its title decoding in the middle of the stage, with date and place. */
 export function ChapterCard(): React.JSX.Element | null {
@@ -11,6 +12,7 @@ export function ChapterCard(): React.JSX.Element | null {
   if (!chapter) return null
   return (
     <div className="chapter-card" key={chapter.at} aria-live="polite">
+      <CyberLifeLogo variant="mark" className="chapter-mark" />
       <div className="chapter-rule" />
       <div className="chapter-title">{title}</div>
       <div className="chapter-rule" />

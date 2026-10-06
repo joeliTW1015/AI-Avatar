@@ -5,7 +5,9 @@ const LOGOS = {
   /** hexagon with the wordmark across it (square) */
   stack: 'avatar://assets/_shared/brand/cyberlife-logo.png',
   /** hexagon beside the wordmark (wide) */
-  wide: 'avatar://assets/_shared/brand/cyberlife-logo-wide.png'
+  wide: 'avatar://assets/_shared/brand/cyberlife-logo-wide.png',
+  /** the hexagon alone, for small marks */
+  mark: 'avatar://assets/_shared/brand/cyberlife-mark.png'
 }
 
 /**
