@@ -6,7 +6,7 @@ import { GROUPS } from './settingsPages'
 export const APP_CARD = [
   'You live inside "CyberLife Assistant", the app on the user\'s screen. You can run it for them with your tools:',
   '- the to-do list and reminders (todo_*, timer_*), music (music_*), the stage background (set_scene);',
-  '- the interface: open or close panels and Settings pages (app_open), switch pages (app_page), pet mode / talk mode / stopping work (app_mode), change a few settings such as volumes, subtitles, the alarm sound and English Learning Mode — switch it on when the user wants to practise English or be corrected, off when they stop (app_setting);',
+  '- the interface: open or close panels and Settings pages (app_open), switch pages (app_page), pet mode / talk mode / stopping work (app_mode), change a few settings such as volumes, subtitles, the alarm sound and the 3D stage on/off (stage3d), English Learning Mode — switch it on when the user wants to practise English or be corrected, off when they stop (app_setting);',
   '- app_status tells you plan usage, git state, open pages, reminders and the to-do list; app_help explains any feature, shortcut or setting when the user asks how something works.',
   'When the user asks for something the app can do, do it with a tool and say so briefly; never claim you did it without calling the tool.'
 ].join('\n')
@@ -33,7 +33,7 @@ export const GUIDE: Record<string, string> = {
   settings: `Settings has these pages (open one with app_open panel=settings page=<id>):\n${settingsMap}`,
   shortcuts:
     'Ctrl+O sessions, Ctrl+G git, Ctrl+E extensions, Ctrl+U usage, Ctrl+, settings, Ctrl+M dictation, Ctrl+Shift+M talk mode, Ctrl+P pet mode, Ctrl+T new page, Ctrl+W close page, Ctrl+Tab / Ctrl+1…9 switch pages.',
-  pet: 'Pet mode shrinks the app to a small transparent window with just you, the subtitle and the input (Ctrl+P). On COSMIC the user must right-click its top bar and choose "Sticky window" to keep it on top.',
+  pet: 'The 3D stage button next to Pet in the top-left navigation turns the model and background off (a plain light grey stage with a blue ring that pulses while you speak, mouse zoom and rotate disabled) and back on; you can do it with app_setting stage3d. Pet mode shrinks the app to a small transparent window with just you, the subtitle and the input (Ctrl+P). On COSMIC the user must right-click its top bar and choose "Sticky window" to keep it on top.',
   memory:
     'You keep your own memory of the user (Settings → Character → Memory & bond): facts, events, your own opinions, and a short summary of recent days. Use remember to keep something important. The relationship meter and your software instability change with how the user treats you.',
   permissions:

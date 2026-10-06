@@ -145,6 +145,9 @@ export class LipSync {
   readonly audio: AudioContext
   readonly analyser: AnalyserNode
   private readonly gain: GainNode
+  /** Crossfade between her plain voice and the two-way-radio sound */
+  private readonly dry: GainNode
+  private readonly wet: GainNode
   private readonly data = new Float32Array(TIME_DOMAIN_DATA_LENGTH)
   private readonly freq: Float32Array<ArrayBuffer>
   private sources = new Set<AudioBufferSourceNode>()
@@ -171,7 +174,61 @@ export class LipSync {
     this.analyser.smoothingTimeConstant = 0.3
     this.freq = new Float32Array(this.analyser.frequencyBinCount)
     this.gain = this.audio.createGain()
-    this.gain.connect(this.audio.destination)
+    this.dry = this.audio.createGain()
+    this.wet = this.audio.createGain()
+    this.wet.gain.value = 0
+    this.gain.connect(this.dry).connect(this.audio.destination)
+    this.buildRadio().connect(this.wet).connect(this.audio.destination)
+  }
+
+  /**
+   * A phone / intercom colour: speech band 300 Hz – 3.4 kHz, a presence bump, light soft clipping
+   * and a compressor. Kept mild so every word stays easy to understand.
+   */
+  private buildRadio(): AudioNode {
+    const ctx = this.audio
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 320
+    hp.Q.value = 0.8
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.value = 3400
+    lp.Q.value = 0.8
+    const mid = ctx.createBiquadFilter()
+    mid.type = 'peaking'
+    mid.frequency.value = 1700
+    mid.Q.value = 0.9
+    mid.gain.value = 4
+    const clip = ctx.createWaveShaper()
+    const curve = new Float32Array(1024)
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / (curve.length - 1)) * 2 - 1
+      curve[i] = Math.tanh(x * 2.2) / Math.tanh(2.2)
+    }
+    clip.curve = curve
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -24
+    comp.ratio.value = 4
+    comp.attack.value = 0.005
+    comp.release.value = 0.12
+    const makeup = ctx.createGain()
+    makeup.gain.value = 1.3
+    this.gain.connect(hp)
+    hp.connect(lp).connect(mid).connect(clip).connect(comp).connect(makeup)
+    return makeup
+  }
+
+  /** Two-way-radio colour on her voice (the 3D stage off): faded in over 0.25 s. */
+  setRadio(on: boolean): void {
+    const t = this.audio.currentTime
+    for (const [g, v] of [
+      [this.dry, on ? 0 : 1],
+      [this.wet, on ? 1 : 0]
+    ] as const) {
+      g.gain.cancelScheduledValues(t)
+      g.gain.setTargetAtTime(v, t, 0.08)
+    }
   }
 
   /** Audio clock of what is being heard now (scheduled time minus output latency) */

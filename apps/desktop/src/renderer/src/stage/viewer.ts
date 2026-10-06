@@ -58,6 +58,11 @@ const LED_NORMAL = new THREE.Vector3(-0.75, 0.05, 0.65).normalize()
 export class Viewer {
   private renderer: THREE.WebGLRenderer
   private modelVisible = true
+  /** 3D stage on; off: nothing is rendered and the camera is locked (voice level goes to onVoice) */
+  private active = true
+  private voice = 0
+  /** Her voice level 0–1 each frame while the stage is off (drives the blue ring) */
+  onVoice: ((level: number) => void) | null = null
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(22, 1, 0.1, 20)
   private timer = new THREE.Timer()
@@ -325,6 +330,22 @@ export class Viewer {
   setModelVisible(on: boolean): void {
     this.modelVisible = on
     if (this.vrm) this.vrm.scene.visible = on
+  }
+
+  /** Turn the 3D stage on or off: off stops rendering and disables mouse zoom and rotation. */
+  setActive(on: boolean): void {
+    this.active = on
+    this.controls.enabled = on && !this.pet
+    if (on) {
+      this.timer.update()
+      this.voice = 0
+      this.onVoice?.(0)
+    }
+  }
+
+  /** Phone / radio colour on her voice */
+  setRadio(on: boolean): void {
+    this.lip.setRadio(on)
   }
 
   setFollowCursor(on: boolean): void {
@@ -660,6 +681,19 @@ export class Viewer {
     this.timer.update()
     const dt = Math.min(this.timer.getDelta(), 0.1)
     const now = performance.now()
+    if (!this.active) {
+      // Nothing is drawn; only her voice level is read, for the ring that stands in for her.
+      const talking = now < this.fakeTalkUntil
+      const target = talking
+        ? Math.max(0, Math.sin(now / 90) * 0.3 + Math.sin(now / 37) * 0.2 + 0.45)
+        : this.lip.playing
+          ? this.lip.volume()
+          : 0
+      this.voice += (target - this.voice) * Math.min(1, dt * 14)
+      if (this.voice < 0.002) this.voice = 0
+      this.onVoice?.(this.voice)
+      return
+    }
 
     // Gaze: glance toward the log panel while Claude works; otherwise follow a moving pointer,
     // and look back at the user (with small saccades) once it rests.

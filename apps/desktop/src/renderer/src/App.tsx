@@ -130,10 +130,16 @@ function App(): React.JSX.Element {
   const hasPage = useStore((s) => s.tabs.length > 0)
   const darkStage = useStore((s) => isDarkScene(s.settings?.ui.scene ?? 'window-light'))
   const pip = useStore((s) => s.studyPip)
+  const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
 
   return (
     <div className="app" data-mode={mode} data-study-view={studyView} data-pip={pip ? '1' : '0'}>
-      <section className="stage" aria-label="Avatar" data-tone={darkStage ? 'dark' : undefined}>
+      <section
+        className="stage"
+        aria-label="Avatar"
+        data-tone={darkStage && stage3d ? 'dark' : undefined}
+        data-stage3d={stage3d ? '1' : '0'}
+      >
         <Stage key={characterRev} />
         <StudyReader />
         <NavBar />

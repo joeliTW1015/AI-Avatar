@@ -126,6 +126,13 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
       return f === null ? 'Give on or off.' : { chat: { englishLearning: f } }
     }
   },
+  stage3d: {
+    desc: 'the 3D stage — model and background — on/off (off: a plain light grey stage with a blue ring that pulses while you speak; saves the GPU)',
+    make: (v) => {
+      const f = flag(v)
+      return f === null ? 'Give on or off.' : { ui: { stage3d: f } }
+    }
+  },
   subtitleLang: {
     desc: 'subtitle language: en, zh or off',
     make: (v) => {

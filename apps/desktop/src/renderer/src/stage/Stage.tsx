@@ -62,6 +62,9 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
   // Off hides her in the pet window too (the pet is then an empty transparent window).
   const showModel = useStore((s) => s.settings?.ui.showModel ?? true)
+  // The pet window always draws her; only the main window's stage can be switched off.
+  const stage3d = useStore((s) => pet || (s.settings?.ui.stage3d ?? true))
+  const ringRef = useRef<HTMLDivElement>(null)
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
   // The menu look paints the scene behind her; the pet window needs to stay see-through.
   const stageLook = pet ? 'studio' : 'menu'
@@ -82,6 +85,26 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     viewerRef.current?.setModelVisible(showModel)
   }, [showModel, progress])
+
+  useEffect(() => {
+    viewerRef.current?.setActive(stage3d)
+    viewerRef.current?.setRadio(!stage3d)
+  }, [stage3d, progress])
+
+  // With the stage off the ring behind the HUD is the only sign of her voice.
+  useEffect(() => {
+    const v = viewerRef.current
+    if (!v || stage3d) return
+    v.onVoice = (level) => {
+      const el = ringRef.current
+      if (!el) return
+      el.style.setProperty('--voice', level.toFixed(3))
+      el.dataset.talk = level > 0 ? '1' : '0'
+    }
+    return () => {
+      v.onVoice = null
+    }
+  }, [stage3d, progress])
 
   useEffect(() => {
     viewerRef.current?.setFollowCursor(followCursor)
@@ -155,6 +178,16 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   return (
     <>
       <canvas ref={canvasRef} />
+      {!stage3d && (
+        <div className="stage-off" ref={ringRef} data-talk="0" aria-hidden="true">
+          <div className="voice-ring">
+            <svg viewBox="0 0 100 100">
+              <circle className="voice-ring-track" cx="50" cy="50" r="42" />
+              <circle className="voice-ring-arc" cx="50" cy="50" r="42" />
+            </svg>
+          </div>
+        </div>
+      )}
       {(progress !== null || loadError) && (
         <div className="stage-loading">
           <span className="label">

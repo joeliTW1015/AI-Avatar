@@ -71,6 +71,7 @@ export function NavBar(): React.JSX.Element {
   const page = useStore(activePage)
   const where = page?.doc ?? page?.cwd ?? ''
   const st = useStore.getState
+  const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
 
   return (
     <nav className="navbar" aria-label="Navigation">
@@ -105,6 +106,19 @@ export function NavBar(): React.JSX.Element {
         title="Pet mode: just the avatar in a small window (Ctrl+P)"
       >
         Pet
+      </button>
+      <button
+        className="nav-link nav-stage"
+        aria-pressed={stage3d}
+        onClick={() => void window.api.updateSettings({ ui: { stage3d: !stage3d } })}
+        title={
+          stage3d
+            ? 'Turn the 3D stage off: plain grey stage, no rendering'
+            : 'Turn the 3D stage back on'
+        }
+      >
+        3D
+        <span className="nav-stage-dot" data-on={stage3d ? '1' : '0'} aria-hidden="true" />
       </button>
       <button
         className="nav-link nav-gear"

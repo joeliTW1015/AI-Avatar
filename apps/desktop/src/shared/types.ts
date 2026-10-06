@@ -238,6 +238,8 @@ export interface AppSettings {
     /** Eyes and head follow the mouse while idle */
     /** Show the 3D model (off: scene, voice, subtitles and HUD stay, in the pet window too) */
     showModel: boolean
+    /** The 3D stage (model, background, camera) is on; off: a light grey stage with a blue voice ring, nothing rendered */
+    stage3d: boolean
     followCursor: boolean
     /** The stage background (a 3D place or a colour); the pet is always transparent */
     scene: SceneId
