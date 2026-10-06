@@ -167,6 +167,13 @@ button {
   height: 100%;
   overflow: visible;
   transform: scale(calc(1 + var(--voice) * 0.14));
+  /* The glow hugs the ring's own strokes (nothing fills the inside), in the LED's colour */
+  filter: drop-shadow(0 0 calc(12px + var(--voice) * 12px) var(--led, var(--signal)))
+    drop-shadow(0 0 calc(12px + var(--voice) * 12px) var(--led, var(--signal)))
+    drop-shadow(
+      0 0 calc(24px + var(--voice) * 44px)
+        color-mix(in srgb, var(--led, var(--signal)) calc(70% + var(--voice) * 30%), transparent)
+    );
 }
 .voice-ring circle {
   fill: none;
@@ -175,7 +182,7 @@ button {
 .voice-ring-track {
   stroke: var(--led, var(--signal));
   stroke-width: 12;
-  opacity: calc((0.22 + var(--voice) * 0.78) * var(--gain, 1));
+  opacity: calc((0.3 + var(--voice) * 0.7) * var(--gain, 1));
   transition: stroke 300ms;
 }
 .voice-ring-arc {
@@ -186,7 +193,7 @@ button {
   transform-origin: 50% 50%;
   /* --spin (degrees) is advanced frame by frame from her voice, so speeding up never jumps */
   transform: rotate(calc(var(--spin, 0) * 1deg));
-  opacity: calc((0.35 + var(--voice) * 0.65) * var(--gain, 1));
+  opacity: calc((0.6 + var(--voice) * 0.4) * var(--gain, 1));
 }
 /* Study pages: the ring takes the corner portrait's place */
 .app[data-mode='study']:not([data-study-view='chat']) .stage-off {
@@ -4284,7 +4291,9 @@ html.pet body {
     var(--paper);
 }
 .pdf-box .page {
-  box-shadow: 0 1px 0 var(--hairline), 0 6px 22px rgba(28, 36, 48, 0.1);
+  box-shadow:
+    0 1px 0 var(--hairline),
+    0 6px 22px rgba(28, 36, 48, 0.1);
 }
 .md-page {
   /* The stage turns text selection off; a document has to be selectable. */
@@ -6585,7 +6594,8 @@ html.pet body {
   font-size: 11px;
   color: var(--graphite);
 }
-.app[data-mode='study']:not([data-study-view='chat']) :is(.briefing-card, .question-card, .chapter-card) {
+.app[data-mode='study']:not([data-study-view='chat'])
+  :is(.briefing-card, .question-card, .chapter-card) {
   display: none;
 }
 
