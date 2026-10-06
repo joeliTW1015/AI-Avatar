@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { activePage, avatarStatus, useStore } from '../store/store'
 import { Viewer } from './viewer'
 import { stageRef } from './stageRef'
+import { MODES } from './led'
 
 const LED_COLORS = {
   idle: '#2f8fd8',
@@ -65,6 +66,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   // The pet window always draws her; only the main window's stage can be switched off.
   const stage3d = useStore((s) => pet || (s.settings?.ui.stage3d ?? true))
   const ringRef = useRef<HTMLDivElement>(null)
+  const statusRef = useRef<keyof typeof LED_COLORS>('idle')
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
   // The menu look paints the scene behind her; the pet window needs to stay see-through.
   const stageLook = pet ? 'studio' : 'menu'
@@ -95,17 +97,32 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     const v = viewerRef.current
     if (!v || stage3d) return
+    // The ring behaves like the LED at her temple: same colour per status, same circling speed,
+    // flashing (alert, error) and pulse (talking); her voice only swells and brightens it.
     let spin = 0
+    let arc = 66
     let last = performance.now()
+    let time = 0
     v.onVoice = (level) => {
       const el = ringRef.current
       if (!el) return
+      const status = statusRef.current
+      const m = MODES[status]
       const now = performance.now()
-      // Slow turn while idle, faster and faster with her voice; continuous, so it never jumps.
-      spin = (spin + ((now - last) / 1000) * (60 + level * 420)) % 360
+      const dt = Math.min(0.1, (now - last) / 1000)
       last = now
+      time += dt
+      spin = (spin + dt * m.speed * 360) % 360
+      // A shorter bright arc for the busier modes, as the LED's tail gets shorter.
+      arc += (60 / m.tail - arc) * Math.min(1, dt * 4)
+      let gain = 1
+      if (m.flash) gain = Math.sin(time * Math.PI * 2 * m.flash) > -0.2 ? 1 : 0.15
+      else if (m.pulse) gain = 0.85 + 0.15 * Math.sin(time * Math.PI * 2 * m.pulse)
       el.style.setProperty('--voice', level.toFixed(3))
       el.style.setProperty('--spin', spin.toFixed(1))
+      el.style.setProperty('--arc', arc.toFixed(1))
+      el.style.setProperty('--gain', gain.toFixed(2))
+      el.style.setProperty('--led', LED_COLORS[status])
     }
     return () => {
       v.onVoice = null
@@ -135,6 +152,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
 
   useEffect(() => {
     viewerRef.current?.setLed(LED_COLORS[status], status)
+    statusRef.current = status
   }, [status])
 
   // High software instability: the LED flickers amber now and then (every 20–40 s).

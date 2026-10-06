@@ -173,18 +173,20 @@ button {
   stroke-linecap: round;
 }
 .voice-ring-track {
-  stroke: var(--signal);
+  stroke: var(--led, var(--signal));
   stroke-width: 12;
-  opacity: calc(0.22 + var(--voice) * 0.78);
+  opacity: calc((0.22 + var(--voice) * 0.78) * var(--gain, 1));
+  transition: stroke 300ms;
 }
 .voice-ring-arc {
-  stroke: var(--signal);
+  stroke: var(--led, var(--signal));
   stroke-width: 18;
-  stroke-dasharray: 46 218;
+  stroke-dasharray: var(--arc, 66) 264;
+  transition: stroke 300ms;
   transform-origin: 50% 50%;
   /* --spin (degrees) is advanced frame by frame from her voice, so speeding up never jumps */
   transform: rotate(calc(var(--spin, 0) * 1deg));
-  opacity: calc(0.35 + var(--voice) * 0.65);
+  opacity: calc((0.35 + var(--voice) * 0.65) * var(--gain, 1));
 }
 /* Study pages: the ring takes the corner portrait's place */
 .app[data-mode='study']:not([data-study-view='chat']) .stage-off {

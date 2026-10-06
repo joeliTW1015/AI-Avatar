@@ -19,7 +19,7 @@ interface ModeParams {
   pulse: number
 }
 
-const MODES: Record<LedMode, ModeParams> = {
+export const MODES: Record<LedMode, ModeParams> = {
   idle: { speed: 0.2, tail: 0.9, base: 0.18, flash: 0, pulse: 0 },
   talking: { speed: 0.35, tail: 1.2, base: 0.22, flash: 0, pulse: 1.5 },
   listening: { speed: 0.6, tail: 1.6, base: 0.15, flash: 0, pulse: 0 },
