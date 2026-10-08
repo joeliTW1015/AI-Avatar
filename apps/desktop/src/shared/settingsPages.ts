@@ -16,6 +16,7 @@ export type SettingsPage =
   | 'avatar'
   | 'cyberlife'
   | 'pet'
+  | 'gamepad'
   | 'claude'
   | 'chatstudy'
   | 'narrator'
@@ -149,6 +150,12 @@ export const GROUPS: GroupDef[] = [
         label: 'CyberLife',
         hint: '開機畫面與音效、章節卡、▲▼ 提示',
         keys: 'boot 開機 關機 音效 sound 章節 chapter 關係 提示 notices dbh'
+      },
+      {
+        id: 'gamepad',
+        label: 'Controller',
+        hint: '遊戲手把：按鍵配置、震動',
+        keys: '手把 控制器 controller gamepad joystick xbox 8bitdo 震動 rumble 按鍵 綁定'
       },
       {
         id: 'pet',

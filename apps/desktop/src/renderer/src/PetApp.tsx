@@ -18,6 +18,7 @@ import { Stage } from './stage/Stage'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
 import { useWake } from './voice/useWake'
+import { useGamepad } from './gamepad/useGamepad'
 import { activePage, avatarStatus, switchTab, useStore } from './store/store'
 
 /**
@@ -27,6 +28,7 @@ import { activePage, avatarStatus, switchTab, useStore } from './store/store'
 function PetApp(): React.JSX.Element {
   useBridge()
   useSfx()
+  useGamepad()
   useWake(true)
   const [name, setName] = useState('')
   const [text, setText] = useState('')

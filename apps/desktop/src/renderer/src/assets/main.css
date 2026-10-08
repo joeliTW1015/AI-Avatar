@@ -7351,3 +7351,180 @@ html.pet body {
     animation: none !important;
   }
 }
+
+/* ---------- game controller ---------- */
+
+/* The focus ring while the controller drives the UI: a 1px accent outline with a soft glow and
+   corner ticks, like the game's menu cursor. */
+html[data-input='pad'] :focus {
+  outline: 1px solid var(--signal);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 4px rgba(47, 143, 216, 0.16),
+    0 0 14px rgba(47, 143, 216, 0.28);
+  transition: box-shadow 120ms ease;
+}
+html[data-input='pad'] .tree-row:focus,
+html[data-input='pad'] .file-tab:focus,
+html[data-input='pad'] .search-hit:focus,
+html[data-input='pad'] .quick-item:focus {
+  outline-offset: -1px;
+  background: var(--signal-soft);
+}
+html[data-input='pad'] body {
+  cursor: none;
+}
+
+.pad-hints {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 8px 24px rgba(28, 36, 48, 0.12);
+  pointer-events: none;
+  transition: opacity 400ms ease;
+  animation: fade 160ms ease both;
+}
+.pad-hints[data-awake='0'] {
+  opacity: 0;
+}
+.pad-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--graphite);
+}
+.pad-hint .label {
+  margin-left: 2px;
+  color: var(--ink);
+}
+
+.pad-glyph {
+  flex: none;
+  color: var(--graphite);
+  overflow: visible;
+}
+.pad-glyph-text {
+  font-family: var(--font-display);
+  font-weight: 600;
+  fill: currentColor;
+  stroke: none;
+}
+.pad-glyph .pad-fill {
+  fill: rgba(255, 255, 255, 0.9);
+}
+.pad-glyph .pad-arm {
+  fill: currentColor;
+}
+.pad-glyph[data-lit='1'] {
+  color: #fff;
+}
+.pad-glyph[data-lit='1'] .pad-fill {
+  fill: var(--signal);
+  stroke: var(--signal);
+}
+
+.pad-status {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--graphite);
+}
+.pad-status .label {
+  color: var(--signal);
+}
+.pad-diagram {
+  position: relative;
+  width: 340px;
+  height: 176px;
+  margin: 6px 0 14px;
+  color: var(--graphite);
+}
+.pad-diagram[data-live='0'] {
+  opacity: 0.45;
+}
+.pad-body {
+  position: absolute;
+  inset: 26px 6px 0;
+  border: 1px solid var(--hairline);
+  border-radius: 46px 46px 70px 70px;
+  background: linear-gradient(180deg, #fff, var(--paper));
+}
+.pad-spot {
+  position: absolute;
+}
+.pad-stick {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--graphite);
+  border-radius: 50%;
+  background: #fff;
+}
+.pad-stick[data-lit='1'] {
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
+.pad-stick-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.pad-dpad-arm {
+  fill: transparent;
+}
+.pad-dpad-arm[data-lit='1'] {
+  fill: var(--signal);
+  stroke: var(--signal);
+}
+.pad-binds {
+  display: grid;
+  border-top: 1px solid var(--hairline-soft);
+}
+.pad-bind {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 90px 150px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.pad-bind[data-waiting='1'] {
+  background: var(--signal-soft);
+}
+.pad-bind[data-waiting='1'] .btn {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+.pad-bind-name {
+  font-size: 13px;
+  color: var(--ink);
+}
+.pad-bind-hint {
+  margin: 0;
+}
+.pad-bind-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pad-bind-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--graphite);
+}
+.pad-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 4px;
+}

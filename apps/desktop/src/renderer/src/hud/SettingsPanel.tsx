@@ -11,6 +11,17 @@ import type {
 } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { availableAlarmSounds, play, playBoot, previewAlarm } from './sfx'
+import {
+  DEFAULT_BINDINGS,
+  NINTENDO_BINDINGS,
+  PAD_ACTIONS,
+  buttonName,
+  type PadAction
+} from '../../../shared/gamepad'
+import { PadGlyph } from '../gamepad/PadGlyph'
+import { PadDiagram } from '../gamepad/PadDiagram'
+import { usePadFrame } from '../gamepad/usePadFrame'
+import { captureNext, rumble } from '../gamepad/controller'
 import { ALARM_SOUNDS } from '../../../shared/alarms'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
@@ -371,6 +382,7 @@ function SettingsDialog({
             {page === 'avatar' && <AvatarPage {...tabProps} />}
             {page === 'cyberlife' && <CyberLifePage {...tabProps} />}
             {page === 'pet' && <PetPage {...tabProps} />}
+            {page === 'gamepad' && <GamepadPage {...tabProps} />}
             {page === 'claude' && <ClaudePage {...tabProps} />}
             {page === 'chatstudy' && <ChatStudyPage {...tabProps} />}
             {page === 'narrator' && <NarratorPage {...tabProps} />}
@@ -1260,6 +1272,155 @@ function CyberLifePage({ settings, set }: TabProps): React.JSX.Element {
         checked={settings.ui.dbh.notices}
         onChange={(notices) => set('ui', { dbh: { ...settings.ui.dbh, notices } })}
         label="關係與軟體不穩定度的 ▲▼ 提示"
+      />
+    </>
+  )
+}
+
+/** Settings → Controller: live diagram, bindings (rebind by pressing a button), rumble. */
+function GamepadPage({ settings, set }: TabProps): React.JSX.Element {
+  const g = settings.ui.gamepad
+  const pad = useStore((s) => s.pad)
+  const frame = usePadFrame()
+  const [waiting, setWaiting] = useState<PadAction | null>(null)
+  const put = (patch: Partial<AppSettings['ui']['gamepad']>): void =>
+    set('ui', { gamepad: { ...g, ...patch } })
+  const bindings = { ...DEFAULT_BINDINGS, ...g.bindings }
+
+  // Rebinding: the next button press goes to the action (a button already in use swaps).
+  useEffect(() => {
+    if (!waiting) return
+    captureNext((button) => {
+      const next = { ...bindings }
+      const other = (Object.keys(next) as PadAction[]).find(
+        (a) => a !== waiting && next[a] === button
+      )
+      if (other) next[other] = next[waiting]
+      next[waiting] = button
+      put({ bindings: next })
+      setWaiting(null)
+    })
+    const cancel = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setWaiting(null)
+    }
+    window.addEventListener('keydown', cancel, true)
+    const t = setTimeout(() => setWaiting(null), 10_000)
+    return () => {
+      captureNext(null)
+      clearTimeout(t)
+      window.removeEventListener('keydown', cancel, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting])
+
+  return (
+    <>
+      <div className="pad-status">
+        <span className="label">{pad ? 'Connected' : 'No controller'}</span>
+        <span>
+          {pad
+            ? `${pad.name}${pad.mapping === 'standard' ? '' : '（非標準配置，已自動對應）'}`
+            : '接上手把後按任一鍵（Chromium 要等第一次按鍵才看得到手把）；app 在背景時手把不作用。'}
+        </span>
+      </div>
+      <PadDiagram frame={frame} />
+      <Toggle
+        checked={g.enabled}
+        onChange={(enabled) => put({ enabled })}
+        label="使用遊戲手把（方向鍵／左搖桿移動焦點，右搖桿捲動或轉動鏡頭）"
+      />
+
+      <h2 className="settings-h2">Buttons</h2>
+      <div className="pad-binds">
+        {PAD_ACTIONS.map((a) => (
+          <div key={a.id} className="pad-bind" data-waiting={waiting === a.id ? '1' : '0'}>
+            <span className="pad-bind-name">{a.label}</span>
+            <span className="field-hint pad-bind-hint">{a.hint}</span>
+            <span className="pad-bind-button" title={buttonName(bindings[a.id])}>
+              <PadGlyph button={bindings[a.id]} size={26} />
+              <span className="pad-bind-key">{buttonName(bindings[a.id])}</span>
+            </span>
+            <button
+              className="btn"
+              disabled={!pad}
+              onClick={() => setWaiting((w) => (w === a.id ? null : a.id))}
+            >
+              {waiting === a.id ? '請按手把上的按鈕…' : '重新綁定'}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="pad-presets">
+        <button className="btn" onClick={() => put({ bindings: { ...DEFAULT_BINDINGS } })}>
+          恢復預設（Xbox 配置）
+        </button>
+        <button className="btn" onClick={() => put({ bindings: { ...NINTENDO_BINDINGS } })}>
+          Nintendo 配置（A/B 互換）
+        </button>
+      </div>
+      <p className="field-hint">
+        方向鍵（D-pad）固定用來移動焦點；權限轉盤開著時改為選方向。按「重新綁定」後按手把上的鍵，若該鍵已有其他功能則兩者互換；Esc
+        取消。
+      </p>
+
+      <h2 className="settings-h2">Sticks</h2>
+      <div className="settings-grid">
+        <Field label={`右搖桿速度 ${g.stickSpeed.toFixed(1)}×`}>
+          <input
+            type="range"
+            min={0.4}
+            max={2.5}
+            step={0.1}
+            value={g.stickSpeed}
+            onChange={(e) => put({ stickSpeed: Number(e.target.value) })}
+          />
+        </Field>
+      </div>
+      <Toggle
+        checked={g.invertY}
+        onChange={(invertY) => put({ invertY })}
+        label="反轉右搖桿上下（捲動與鏡頭）"
+      />
+
+      <h2 className="settings-h2">Rumble</h2>
+      <div className="settings-grid sound-row">
+        <Field label={`震動強度 ${Math.round(g.rumble.strength * 100)}%`}>
+          <input
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={g.rumble.strength}
+            disabled={!g.rumble.enabled}
+            onChange={(e) => put({ rumble: { ...g.rumble, strength: Number(e.target.value) } })}
+          />
+        </Field>
+        <button
+          className="btn sound-test"
+          disabled={!pad}
+          onClick={() => rumble(400, 0.9, 0.7, true)}
+        >
+          測試震動
+        </button>
+      </div>
+      <Toggle
+        checked={g.rumble.enabled}
+        onChange={(enabled) => put({ rumble: { ...g.rumble, enabled } })}
+        label="震動（權限請求、提醒鈴響時也會震）"
+      />
+      <Toggle
+        checked={g.rumble.press}
+        disabled={!g.rumble.enabled}
+        onChange={(press) => put({ rumble: { ...g.rumble, press } })}
+        label="按按鈕時短震"
+      />
+      <Toggle
+        checked={g.rumble.speech}
+        disabled={!g.rumble.enabled}
+        onChange={(speech) => put({ rumble: { ...g.rumble, speech } })}
+        label="她說話時跟著聲音震動"
       />
     </>
   )

@@ -36,6 +36,8 @@ import { startTalk, stopTalk, toggleTalk } from './voice/talk'
 import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
 import { useWake } from './voice/useWake'
+import { useGamepad } from './gamepad/useGamepad'
+import { PadHints } from './gamepad/PadHints'
 
 /** Ctrl+W: a study page's reader closes its focused file first (it cancels the event), else the page. */
 function closeKey(): void {
@@ -52,6 +54,7 @@ function App(): React.JSX.Element {
   useBridge()
   useSfx()
   useWake(!petOpen)
+  useGamepad()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -197,6 +200,7 @@ function App(): React.JSX.Element {
       <AlarmCard />
       <MusicPlayer />
       <BootScreen />
+      <PadHints />
       <ShutdownOverlay />
     </div>
   )

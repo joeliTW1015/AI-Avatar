@@ -12,6 +12,7 @@ import type { AvatarMotion, CharacterInfo, Emotion, SpeechTrack } from '../../..
 import { ExpressionController } from './expressions'
 import { Gestures } from './gestures'
 import { LedAnimator, ringFrame, type LedMode } from './led'
+import { setVoiceLevel } from './voiceLevel'
 import { FaceRig } from './faceRig'
 import { LipSync, VISEMES, type MouthFrame } from './lipSync'
 import { MENU, MenuLook } from './menuLook'
@@ -527,6 +528,35 @@ export class Viewer {
   /** The user turned or zoomed the camera (double-click resets) */
   private userCamera = false
 
+  /** Controller (right stick): turn the camera around her by these angles (radians). */
+  orbitBy(dx: number, dy: number): void {
+    if (this.pet || !this.active) return
+    const off = this.camera.position.clone().sub(this.controls.target)
+    const s = new THREE.Spherical().setFromVector3(off)
+    s.theta -= dx
+    s.phi = Math.min(this.controls.maxPolarAngle, Math.max(0.15, s.phi - dy))
+    off.setFromSpherical(s)
+    this.camera.position.copy(this.controls.target).add(off)
+    this.userCamera = true
+  }
+
+  /** Controller (triggers): move the camera closer (f < 0) or further (f > 0). */
+  dollyBy(f: number): void {
+    if (this.pet || !this.active) return
+    const off = this.camera.position.clone().sub(this.controls.target)
+    const len = Math.min(
+      this.controls.maxDistance,
+      Math.max(this.controls.minDistance, off.length() * Math.exp(f))
+    )
+    this.camera.position.copy(this.controls.target).add(off.setLength(len))
+    this.userCamera = true
+  }
+
+  /** Back to the automatic framing (the double-click, for the controller). */
+  resetView(): void {
+    this.reframe()
+  }
+
   /** Double-click: back to the automatic framing. */
   private reframe = (): void => {
     this.userCamera = false
@@ -692,6 +722,7 @@ export class Viewer {
       this.voice += (target - this.voice) * Math.min(1, dt * 14)
       if (this.voice < 0.002) this.voice = 0
       this.onVoice?.(this.voice)
+      setVoiceLevel(this.voice)
       return
     }
 
@@ -753,6 +784,7 @@ export class Viewer {
     // Brows, nods and blinks that follow the rhythm of what she says.
     const speaking = this.lip.playing || now < this.fakeTalkUntil
     const level = now < this.fakeTalkUntil ? 0 : this.lip.level
+    setVoiceLevel(speaking ? (now < this.fakeTalkUntil ? 0.35 : this.lip.volume()) : 0)
     const hz = now < this.fakeTalkUntil ? null : this.lip.pitch()
     if (this.speechMotion.update(dt, level, speaking, hz)) this.expr?.blinkNow()
     this.expr?.setBrow(this.speechMotion.brow)

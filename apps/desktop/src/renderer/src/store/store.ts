@@ -199,6 +199,9 @@ interface State extends LogState {
   alarmHere: boolean
   /** Study pages: Chloe's corner portrait is shown */
   studyPip: boolean
+  /** The game controller in use (null: none) and whether the UI is being driven by it */
+  pad: { id: string; name: string; mapping: string } | null
+  padMode: boolean
   /** Study pages: the file(s) on screen and where in them (sent along with every question) */
   studyFocus: StudyFocus | null
   permissions: PermissionReq[]
@@ -245,6 +248,8 @@ interface State extends LogState {
   setNewPageOpen(open: boolean): void
   setStudyView(v: State['studyView']): void
   setStudyFocus(f: State['studyFocus']): void
+  setPad(pad: State['pad']): void
+  setPadMode(on: boolean): void
   setStudyPip(on: boolean): void
   setTimers(list: Timer[]): void
   setTimersOpen(open: boolean): void
@@ -515,6 +520,8 @@ export const useStore = create<State>((set, get) => ({
   newPageOpen: false,
   studyView: 'both',
   studyFocus: null,
+  pad: null,
+  padMode: false,
   studyPip: true,
   timers: [],
   userTodos: [],
@@ -585,6 +592,8 @@ export const useStore = create<State>((set, get) => ({
   setQuestion: (question) => set({ question }),
   setChapter: (chapter) => set({ chapter }),
   setAlarmHere: (alarmHere) => set({ alarmHere }),
+  setPad: (pad) => set((s) => (s.pad?.id === pad?.id ? s : { pad })),
+  setPadMode: (padMode) => set((s) => (s.padMode === padMode ? s : { padMode })),
   setStudyFocus: (studyFocus) =>
     set((s) => (JSON.stringify(s.studyFocus) === JSON.stringify(studyFocus) ? s : { studyFocus })),
   setGitOpen: (gitOpen) => set({ gitOpen }),
@@ -720,8 +729,7 @@ export const useStore = create<State>((set, get) => ({
       case 'mission':
         get().pushMoment({ kind: 'mission', ok: ev.ok })
         break
-      case 'unlock':
-      {
+      case 'unlock': {
         // Top right with the relationship notices, not centre stage.
         const id = ++toastSeq
         set((s) => ({

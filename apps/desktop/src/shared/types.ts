@@ -1,6 +1,7 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
 import type { SceneId } from './scenes'
 import type { UiAction } from './appControl'
+import type { PadAction } from './gamepad'
 
 /** 'auto': a model classifier approves or denies each request (asks when unsure) */
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
@@ -255,6 +256,25 @@ export interface AppSettings {
     alarm: { volume: number; /** An id from shared/alarms.ts */ sound: string }
     /** DBH touches: boot / shutdown sequence, chapter cards, ▲▼ notices */
     dbh: { boot: boolean; bootSound: boolean; chapterCards: boolean; notices: boolean }
+    /** Game controller (Gamepad API; works while a window of the app has focus) */
+    gamepad: {
+      enabled: boolean
+      /** Right stick up/down turned around (camera) */
+      invertY: boolean
+      /** Right stick scroll / camera speed (1 = normal) */
+      stickSpeed: number
+      rumble: {
+        enabled: boolean
+        /** 0…1 */
+        strength: number
+        /** A short buzz on every button press */
+        press: boolean
+        /** Buzz with her voice while she speaks */
+        speech: boolean
+      }
+      /** Action → standard button index (shared/gamepad.ts) */
+      bindings: Record<PadAction, number>
+    }
   }
   /** Spending alerts (0 = no limit) */
   budget: {

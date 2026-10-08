@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { AppSettings, SettingsPatch } from '../shared/types'
+import { DEFAULT_BINDINGS } from '../shared/gamepad'
 
 export const DEFAULT_PROMPT_TEMPLATE = `You are {{name}}, a 3D character keeping the user company while they code. The user works through Claude Code; you sit beside it and react out loud in a few words.
 
@@ -75,7 +76,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },
     alarm: { volume: 0.85, sound: 'chime' },
-    dbh: { boot: true, bootSound: true, chapterCards: true, notices: true }
+    dbh: { boot: true, bootSound: true, chapterCards: true, notices: true },
+    gamepad: {
+      enabled: true,
+      invertY: false,
+      stickSpeed: 1,
+      rumble: { enabled: true, strength: 0.6, press: true, speech: true },
+      bindings: { ...DEFAULT_BINDINGS }
+    }
   },
   budget: {
     dailyUsd: 0,
