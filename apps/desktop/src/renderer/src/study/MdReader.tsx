@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useRef } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -8,6 +8,10 @@ import { prepareMath } from '../hud/mathText'
 import type { StudyHighlight } from '../../../shared/types'
 import type { OutlineItem, ReaderHandle } from './reader'
 import { chunk, findRange, flatten, locate, paint, type ReadChunk } from './text'
+
+/** Text sizes (px) the zoom steps through */
+const FONT_STEPS = [11, 12, 13, 14, 15, 16, 18, 20, 23, 26]
+const FONT_DEFAULT = 4
 
 /** Blocks that are read aloud one after another */
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,figcaption'
@@ -67,6 +71,7 @@ export function MdReader({
   onHighlightClick: (id: string, at: { x: number; y: number }) => void
 }): React.JSX.Element {
   const owner = useId()
+  const [font, setFont] = useState(FONT_DEFAULT)
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const ranges = useRef<{ id: string; range: Range }[]>([])
@@ -100,7 +105,7 @@ export function MdReader({
       page: () => 1,
       pages: () => 1,
       goTo: () => {},
-      zoom: () => {},
+      zoom: (steps) => setFont((f) => Math.max(0, Math.min(FONT_STEPS.length - 1, f + steps))),
       find: (query, again) => {
         const q = query.trim()
         if (!again || q !== find.query) {
@@ -200,7 +205,7 @@ export function MdReader({
 
   return (
     <div className="md-box" ref={box}>
-      <article className="md-page" ref={body}>
+      <article className="md-page" ref={body} style={{ fontSize: FONT_STEPS[font] }}>
         <Body text={text} session={session} base={base} />
       </article>
     </div>

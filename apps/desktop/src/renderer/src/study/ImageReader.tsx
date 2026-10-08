@@ -50,14 +50,6 @@ export function ImageReader({
     }
     cb.current.onReady(handle)
     cb.current.onPos(1, 1)
-    const el = box.current!
-    const onWheel = (e: WheelEvent): void => {
-      if (!e.ctrlKey) return
-      e.preventDefault()
-      by(e.deltaY < 0 ? 1 : -1)
-    }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
   // Drag to pan when the picture is larger than the view.

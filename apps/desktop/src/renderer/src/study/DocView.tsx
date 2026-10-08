@@ -413,6 +413,25 @@ export function DocView({
     if (side === 'outline' && handle && outline === null) void handle.outline().then(setOutline)
   }, [side, handle, outline])
 
+  // Ctrl + wheel (or a trackpad pinch) zooms the file, like the toolbar's − / +; the page's own
+  // zoom of the whole window never applies. Small wheel ticks add up to one step.
+  useEffect(() => {
+    const el = root.current?.querySelector<HTMLElement>('.reader-doc')
+    if (!el || !handle) return
+    let acc = 0
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      acc += -e.deltaY
+      const steps = Math.trunc(acc / 100)
+      if (!steps) return
+      acc -= steps * 100
+      handle.zoom(Math.max(-3, Math.min(3, steps)))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [handle])
+
   // A search hit: its page (PDF) or line (code), then the words themselves. The reader restores
   // its saved position first, so go a moment later.
   const jumped = useRef(0)
@@ -574,7 +593,7 @@ export function DocView({
             </button>
           </div>
         )}
-        {(kind === 'pdf' || kind === 'code' || kind === 'image') && (
+        {kind && (
           <div className="reader-pages">
             <button className="tool-btn" onClick={() => handle?.zoom(-1)} title="Zoom out">
               −
