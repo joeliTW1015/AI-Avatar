@@ -84,7 +84,8 @@ Fake microphone: `EXTRA_ARGS="--use-fake-ui-for-media-stream --use-fake-device-f
 
 ## Study-page tests
 
-- Make a test PDF with Electron's `webContents.printToPDF` (no downloads); create the session with `window.api.createSession({name, mode:'study', doc})`.
+- Make a test PDF with Electron's `webContents.printToPDF` or `soffice -env:UserInstallation=file:///tmp/lo-test --headless --convert-to pdf` (no downloads); create the session with `window.api.createSession({name, mode:'study', folder})` (or `doc` for a single-file one); reopen a closed one with `window.api.openAppSession(id)`.
+- Disk sync: change files from the driver with `mainEval` + `process.getBuiltinModule('fs')` (append, copy, `renameSync`, `rmSync`), wait ~2.5 s, then read `.file-tab` flags (`UPDATED`, `DELETED`, `data-preview`) and `.tree-row` texts; run once more with `AVATAR_STUDY_POLL=1` for the polling fallback.
 - Programmatic text selection only sticks after `document.activeElement.blur()` (the chat textarea has focus; Chromium then reports an empty document selection). Select a `.textLayer span` / `.md-page p` with a Range, then dispatch `mouseup` on `.reader-doc` to get the selection bar.
 - Drags (Capture, the panel resizer): `mainEval` + `webContents.sendInputEvent` with `modifiers: ['leftButtonDown']` on every `mouseMove`, and keep coordinates inside the window.
 - Save dialogs: stub them in `mainEval` (`dialog.showSaveDialog = async () => ({ canceled: false, filePath })`).

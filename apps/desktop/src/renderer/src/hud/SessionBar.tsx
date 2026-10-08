@@ -64,13 +64,13 @@ export function SessionBar(): React.JSX.Element {
         </span>
         <button
           className="btn-quiet session-where"
-          title={`${page?.doc ?? page?.cwd ?? ''}\nOpen ${page?.doc ? 'the document' : 'the folder'}`}
+          title={`${page?.doc ?? page?.folder ?? page?.cwd ?? ''}\nOpen ${page?.doc ? 'the document' : 'the folder'}`}
           onClick={() => {
-            const p = page?.doc ?? page?.cwd
+            const p = page?.doc ?? page?.folder ?? page?.cwd
             if (p) void window.api.openPath(p)
           }}
         >
-          {page?.doc ? fileName(page.doc) : (page?.cwd ?? '')}
+          {page?.doc ? fileName(page.doc) : (page?.folder ?? page?.cwd ?? '')}
         </button>
         {kind === 'work' && page && (
           <button

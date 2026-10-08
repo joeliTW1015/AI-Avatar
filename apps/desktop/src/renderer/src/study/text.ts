@@ -181,9 +181,20 @@ export function readableText(range: Range): string {
   return (frag.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
-/** Show ranges with a named CSS highlight (::highlight(name)); an empty list clears it. */
-export function paint(name: string, ranges: Range[]): void {
+/** Each reader's ranges per highlight name (two readers can be on screen side by side) */
+const painted = new Map<string, Map<string, Range[]>>()
+
+/**
+ * Show ranges with a named CSS highlight (::highlight(name)); an empty list clears them. `owner`
+ * keeps the readers of a split view from clearing each other's.
+ */
+export function paint(name: string, ranges: Range[], owner = ''): void {
   if (!('highlights' in CSS)) return
-  if (!ranges.length) CSS.highlights.delete(name)
-  else CSS.highlights.set(name, new Highlight(...ranges))
+  const by = painted.get(name) ?? new Map<string, Range[]>()
+  painted.set(name, by)
+  if (ranges.length) by.set(owner, ranges)
+  else by.delete(owner)
+  const all = [...by.values()].flat()
+  if (!all.length) CSS.highlights.delete(name)
+  else CSS.highlights.set(name, new Highlight(...all))
 }

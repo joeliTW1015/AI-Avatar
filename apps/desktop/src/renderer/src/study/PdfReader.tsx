@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 // The legacy builds: pdf.js 6 relies on JS features (Map#getOrInsertComputed) newer than
 // Electron's V8, which the legacy builds polyfill.
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -53,6 +53,7 @@ export function PdfReader({
   onText?: (pages: string[]) => void
   onHighlightClick: (id: string, at: { x: number; y: number }) => void
 }): React.JSX.Element {
+  const owner = useId()
   const box = useRef<HTMLDivElement>(null)
   const viewerEl = useRef<HTMLDivElement>(null)
   const viewer = useRef<PDFViewer | null>(null)
@@ -163,7 +164,7 @@ export function PdfReader({
       const layer = container.querySelector(`.page[data-page-number="${page}"] .textLayer`)
       const found = layer ? findRange(layer, text) : null
       reading = found ? { page, range: found.range } : null
-      paint('study-reading', found ? [found.range] : [])
+      paint('study-reading', found ? [found.range] : [], owner)
     }
 
     const pageText = async (n: number): Promise<string> => {
@@ -206,7 +207,7 @@ export function PdfReader({
         if (!c) {
           reading = null
           readingText = ''
-          paint('study-reading', [])
+          paint('study-reading', [], owner)
           return
         }
         readingText = c.text
@@ -277,7 +278,7 @@ export function PdfReader({
 
     return () => {
       cancelled = true
-      paint('study-reading', [])
+      paint('study-reading', [], owner)
       v.cleanup()
       void task.destroy()
       viewer.current = null

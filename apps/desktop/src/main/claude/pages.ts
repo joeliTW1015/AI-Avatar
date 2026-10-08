@@ -243,6 +243,7 @@ export class Pages {
           name: s.name,
           cwd: s.cwd,
           ...(s.doc ? { doc: s.doc } : {}),
+          ...(s.folder ? { folder: s.folder } : {}),
           sessionId: p.session.sessionId ?? s.claudeSessionId,
           model: s.model ?? '',
           effort: s.effort ?? '',

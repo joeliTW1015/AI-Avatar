@@ -17,11 +17,11 @@ const MODES: { mode: SessionMode; hint: string }[] = [
   },
   {
     mode: 'study',
-    hint: 'Read a PDF or Markdown file beside a tutor chat: translate, explain, highlight, quiz.'
+    hint: 'Read a folder of material (or one file) beside a tutor chat: PDF, Markdown, code, text, pictures — translate, explain, highlight, quiz.'
   }
 ]
 
-const stem = (p: string): string => fileName(p).replace(/\.(pdf|md|markdown)$/i, '')
+const stem = (p: string): string => fileName(p).replace(/\.[^.]+$/, '')
 
 /** The log panel when every page is closed: where to go next. */
 export function NoPage(): React.JSX.Element {
@@ -67,6 +67,9 @@ function NewPagePanel(): React.JSX.Element {
   const [mode, setMode] = useState<SessionMode>('work')
   const [folder, setFolder] = useState(current?.mode === 'work' ? current.cwd : '')
   const [doc, setDoc] = useState('')
+  /** Study: a folder (VS Code style, many files) or one file */
+  const [studyFolder, setStudyFolder] = useState('')
+  const [studyKind, setStudyKind] = useState<'folder' | 'file'>('folder')
   const [error, setError] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const close = (): void => useStore.getState().setNewPageOpen(false)
@@ -119,7 +122,7 @@ function NewPagePanel(): React.JSX.Element {
         name: name.trim(),
         mode,
         ...(mode === 'work' ? { cwd: folder } : {}),
-        ...(mode === 'study' ? { doc } : {})
+        ...(mode === 'study' ? (studyKind === 'folder' ? { folder: studyFolder } : { doc }) : {})
       })
       useStore.getState().showTab(page)
     })
@@ -144,7 +147,10 @@ function NewPagePanel(): React.JSX.Element {
   }
 
   const valid =
-    !!name.trim() && (mode !== 'work' || !!folder) && (mode !== 'study' || !!doc) && !working
+    !!name.trim() &&
+    (mode !== 'work' || !!folder) &&
+    (mode !== 'study' || !!(studyKind === 'folder' ? studyFolder : doc)) &&
+    !working
   const q = query.trim().toLowerCase()
   const importHits = (importable ?? []).filter(
     (s) => !q || s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q)
@@ -318,18 +324,36 @@ function NewPagePanel(): React.JSX.Element {
             )}
             {mode === 'study' && (
               <div className="field">
-                <span className="label">Document</span>
+                <span className="label">Read</span>
+                <div className="modes study-kind-pick" role="group" aria-label="Folder or file">
+                  <button
+                    aria-pressed={studyKind === 'folder'}
+                    onClick={() => setStudyKind('folder')}
+                  >
+                    Folder
+                  </button>
+                  <button aria-pressed={studyKind === 'file'} onClick={() => setStudyKind('file')}>
+                    File
+                  </button>
+                </div>
                 <div className="path-pick">
                   <span className="path-value">
-                    {doc || 'A .pdf or .md file (opened, not copied)'}
+                    {studyKind === 'folder'
+                      ? studyFolder || 'A folder of slides, notes, code… (opened, not copied)'
+                      : doc || 'A PDF, Markdown, code, text or picture file (opened, not copied)'}
                   </span>
                   <button
                     className="btn"
                     onClick={async () => {
-                      const file = await window.api.pickDocument()
-                      if (!file) return
-                      setDoc(file)
-                      if (!name.trim()) setName(stem(file))
+                      const picked =
+                        studyKind === 'folder'
+                          ? await window.api.pickDirectory()
+                          : await window.api.pickDocument()
+                      if (!picked) return
+                      if (studyKind === 'folder') setStudyFolder(picked)
+                      else setDoc(picked)
+                      if (!name.trim())
+                        setName(studyKind === 'folder' ? fileName(picked) : stem(picked))
                     }}
                   >
                     Choose…

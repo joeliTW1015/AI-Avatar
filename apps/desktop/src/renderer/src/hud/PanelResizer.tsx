@@ -8,8 +8,9 @@ const PANEL_MIN = 460
  * is squeezed.
  */
 const STAGE_MIN = 620
-/** Study pages: the narrowest the reader may get */
+/** Study pages: the narrowest the reader may get (two files side by side need more) */
 const READER_MIN = 480
+const READER_SPLIT_MIN = 760
 /** .stage-strip's left + right inset; what the nav row leaves for the objective column (main.css) */
 const STRIP_INSET = 64
 const NAV_RESERVE = 290
@@ -31,7 +32,12 @@ function rowWidth(row: Element | null): number {
 function stageMin(): number {
   // Study pages: the reader replaces the stage HUD; it just needs room for the nav and the page.
   if (document.querySelector('.app[data-mode="study"]:not([data-study-view="chat"])'))
-    return Math.ceil(Math.max(READER_MIN, rowWidth(document.querySelector('.navbar')) + 48))
+    return Math.ceil(
+      Math.max(
+        document.querySelector('.study-reader[data-split="1"]') ? READER_SPLIT_MIN : READER_MIN,
+        rowWidth(document.querySelector('.navbar')) + 48
+      )
+    )
   const strip = rowWidth(document.querySelector('.stage-strip')) + STRIP_INSET
   const nav = rowWidth(document.querySelector('.navbar')) + NAV_RESERVE
   return Math.ceil(Math.max(STAGE_MIN, strip, nav))

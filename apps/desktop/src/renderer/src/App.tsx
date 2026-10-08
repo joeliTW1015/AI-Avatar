@@ -37,6 +37,12 @@ import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
 import { useWake } from './voice/useWake'
 
+/** Ctrl+W: a study page's reader closes its focused file first (it cancels the event), else the page. */
+function closeKey(): void {
+  const ev = new Event('study-close-tab', { cancelable: true })
+  if (window.dispatchEvent(ev)) void closeTab(useStore.getState().activeTab)
+}
+
 function App(): React.JSX.Element {
   const [name, setName] = useState('')
   const characterRev = useStore((s) => s.characterRev)
@@ -70,7 +76,7 @@ function App(): React.JSX.Element {
         toggleTalk()
       } else if (e.key.toLowerCase() === 'w' && e.ctrlKey && !e.shiftKey) {
         e.preventDefault()
-        void closeTab(st.activeTab)
+        closeKey()
       } else if (e.key.toLowerCase() === 't' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         st.setNewPageOpen(true)
@@ -102,7 +108,7 @@ function App(): React.JSX.Element {
       }
     }
     window.addEventListener('keydown', onKey)
-    const offCloseTab = window.api.onCloseTabKey(() => void closeTab(useStore.getState().activeTab))
+    const offCloseTab = window.api.onCloseTabKey(closeKey)
     // The microphone lives with the avatar: hand talk mode to the pet and take it back after.
     const offPet = window.api.onPetChanged((open) => {
       setPetOpen(open)

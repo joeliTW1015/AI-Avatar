@@ -95,6 +95,15 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 /** A centre-stage DBH moment: MISSION SUCCESSFUL / FAILED */
 export type DbhMoment = { id: number; kind: 'mission'; ok: boolean }
 
+/** Where the study reader is: a file and page, and the file beside it in a split view */
+export interface StudyFocus {
+  /** Path relative to the studied folder */
+  rel: string
+  page: number
+  pages: number
+  beside?: { rel: string; page: number; pages: number }
+}
+
 export interface Toast {
   id: number
   label: string
@@ -190,8 +199,8 @@ interface State extends LogState {
   alarmHere: boolean
   /** Study pages: Chloe's corner portrait is shown */
   studyPip: boolean
-  /** Study pages: where the reader is (sent along with every question) */
-  studyPos: { page: number; pages: number } | null
+  /** Study pages: the file(s) on screen and where in them (sent along with every question) */
+  studyFocus: StudyFocus | null
   permissions: PermissionReq[]
   toasts: Toast[]
   speech: Speech | null
@@ -235,7 +244,7 @@ interface State extends LogState {
   showTab(id: string): void
   setNewPageOpen(open: boolean): void
   setStudyView(v: State['studyView']): void
-  setStudyPos(p: State['studyPos']): void
+  setStudyFocus(f: State['studyFocus']): void
   setStudyPip(on: boolean): void
   setTimers(list: Timer[]): void
   setTimersOpen(open: boolean): void
@@ -505,7 +514,7 @@ export const useStore = create<State>((set, get) => ({
   activeTab: '',
   newPageOpen: false,
   studyView: 'both',
-  studyPos: null,
+  studyFocus: null,
   studyPip: true,
   timers: [],
   userTodos: [],
@@ -576,12 +585,8 @@ export const useStore = create<State>((set, get) => ({
   setQuestion: (question) => set({ question }),
   setChapter: (chapter) => set({ chapter }),
   setAlarmHere: (alarmHere) => set({ alarmHere }),
-  setStudyPos: (studyPos) =>
-    set((s) =>
-      s.studyPos?.page === studyPos?.page && s.studyPos?.pages === studyPos?.pages
-        ? s
-        : { studyPos }
-    ),
+  setStudyFocus: (studyFocus) =>
+    set((s) => (JSON.stringify(s.studyFocus) === JSON.stringify(studyFocus) ? s : { studyFocus })),
   setGitOpen: (gitOpen) => set({ gitOpen }),
   setExtensionsOpen: (extensionsOpen) => set({ extensionsOpen }),
   setUsageOpen: (usageOpen) => set({ usageOpen }),

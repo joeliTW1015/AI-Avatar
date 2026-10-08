@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useId, useRef } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -12,12 +12,21 @@ import { chunk, findRange, flatten, locate, paint, type ReadChunk } from './text
 /** Blocks that are read aloud one after another */
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,figcaption'
 
-const Body = memo(function Body({ text, session }: { text: string; session: string }) {
+const Body = memo(function Body({
+  text,
+  session,
+  base
+}: {
+  text: string
+  session: string
+  base: string
+}) {
   // Relative links and images resolve next to the document (served read-only by main).
+  const dir = base ? `${base.split('/').map(encodeURIComponent).join('/')}/` : ''
   const urlTransform = (url: string): string =>
     /^[a-z][a-z0-9+.-]*:|^#|^\/\//i.test(url)
       ? defaultUrlTransform(url)
-      : `studydoc://${session}/${url.replace(/^\.\//, '')}`
+      : `studydoc://${session}/${dir}${url.replace(/^\.\//, '')}`
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
@@ -36,6 +45,7 @@ const Body = memo(function Body({ text, session }: { text: string; session: stri
 export function MdReader({
   text,
   session,
+  base,
   startScroll,
   onScroll,
   highlights,
@@ -44,8 +54,10 @@ export function MdReader({
   onHighlightClick
 }: {
   text: string
-  /** The study session (for the document-relative image URLs) */
+  /** The study session and the document's folder (relative to the studied folder), for the
+   *  document-relative image URLs */
   session: string
+  base: string
   startScroll?: number
   /** The scroll position (fraction of the document) changed */
   onScroll: (fraction: number) => void
@@ -54,6 +66,7 @@ export function MdReader({
   onPos: (page: number, pages: number) => void
   onHighlightClick: (id: string, at: { x: number; y: number }) => void
 }): React.JSX.Element {
+  const owner = useId()
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const ranges = useRef<{ id: string; range: Range }[]>([])
@@ -72,9 +85,10 @@ export function MdReader({
       .filter((x): x is { id: string; range: Range } => !!x.range)
     paint(
       'study-hl',
-      ranges.current.map((r) => r.range)
+      ranges.current.map((r) => r.range),
+      owner
     )
-  }, [highlights, text])
+  }, [highlights, text, owner])
 
   useEffect(() => {
     const container = box.current!
@@ -101,7 +115,7 @@ export function MdReader({
             from = f.end
           }
           find = { query: q, hits, i: -1 }
-          paint('study-find', hits)
+          paint('study-find', hits, owner)
         }
         if (!find.hits.length) return
         find.i = (find.i + 1) % find.hits.length
@@ -122,11 +136,11 @@ export function MdReader({
       },
       showReading: (c) => {
         if (!c) {
-          paint('study-reading', [])
+          paint('study-reading', [], owner)
           return
         }
         const f = findRange(root, c.text, readFrom) ?? findRange(root, c.text)
-        paint('study-reading', f ? [f.range] : [])
+        paint('study-reading', f ? [f.range] : [], owner)
         if (!f) return
         readFrom = f.end
         const r = f.range.getBoundingClientRect()
@@ -177,9 +191,9 @@ export function MdReader({
     root.addEventListener('click', onClick)
     return () => {
       root.removeEventListener('click', onClick)
-      paint('study-reading', [])
-      paint('study-find', [])
-      paint('study-hl', [])
+      paint('study-reading', [], owner)
+      paint('study-find', [], owner)
+      paint('study-hl', [], owner)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -187,7 +201,7 @@ export function MdReader({
   return (
     <div className="md-box" ref={box}>
       <article className="md-page" ref={body}>
-        <Body text={text} session={session} />
+        <Body text={text} session={session} base={base} />
       </article>
     </div>
   )

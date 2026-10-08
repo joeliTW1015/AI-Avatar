@@ -71,7 +71,8 @@ export class SessionRegistry {
       if (!req.cwd) throw new Error('Pick a project folder')
       cwd = req.cwd
     } else {
-      if (req.mode === 'study' && !req.doc) throw new Error('Pick a PDF or Markdown file to study')
+      if (req.mode === 'study' && !req.doc && !req.folder)
+        throw new Error('Pick a folder or a file to study')
       cwd = this.newFolder(req.mode, name)
     }
     const now = Date.now()
@@ -80,7 +81,11 @@ export class SessionRegistry {
       name,
       mode: req.mode,
       cwd,
-      ...(req.doc ? { doc: req.doc } : {}),
+      ...(req.mode === 'study' && req.folder
+        ? { folder: req.folder }
+        : req.doc
+          ? { doc: req.doc }
+          : {}),
       claudeSessionId: req.claudeSessionId ?? null,
       // A new piece of work gets a chapter title with its first message ('' = still to name).
       ...(req.mode === 'work' && !req.claudeSessionId ? { chapter: '' } : {}),

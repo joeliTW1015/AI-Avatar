@@ -11,7 +11,8 @@ import type {
   TabsState,
   Timer,
   MusicState,
-  BondState
+  BondState,
+  StudyChange
 } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
@@ -87,14 +88,24 @@ const api: AppApi = {
   onMusic: (cb) => subscribe<MusicState>('music:state', cb),
   onMusicDuck: (cb) => subscribe<boolean>('music:duck', cb),
   setScene: (id) => ipcRenderer.invoke('scene:set', id),
-  studyOpen: (page) => ipcRenderer.invoke('study:open', page),
-  studyIndex: (page, pages) => ipcRenderer.invoke('study:index', page, pages),
+  studyWorkspace: (page) => ipcRenderer.invoke('study:workspace', page),
+  studySaveLayout: (page, layout) => ipcRenderer.invoke('study:layout', page, layout),
+  studyList: (page, dir) => ipcRenderer.invoke('study:list', page, dir),
+  studyOpen: (page, rel) => ipcRenderer.invoke('study:open', page, rel),
+  studyStat: (page, rels) => ipcRenderer.invoke('study:stat', page, rels),
+  studyWatch: (page, on) => ipcRenderer.invoke('study:watch', page, on),
+  onStudyChanged: (cb) => subscribe<StudyChange>('study:changed', cb),
+  studyMoved: (page, from, to) => ipcRenderer.invoke('study:moved', page, from, to),
+  studyOpenExternal: (page, rel) => ipcRenderer.invoke('study:open-external', page, rel),
+  studyAttach: (page, rel) => ipcRenderer.invoke('study:attach', page, rel),
+  studyIndex: (page, rel, pages) => ipcRenderer.invoke('study:index', page, rel, pages),
   studySaveAnnotations: (doc, a) => ipcRenderer.invoke('study:annotations', doc, a),
   studyTranslate: (text) => ipcRenderer.invoke('study:translate', text),
-  studyRead: (page, chunks, full) => ipcRenderer.invoke('study:read', page, chunks, full),
+  studyRead: (page, rel, chunks, full) => ipcRenderer.invoke('study:read', page, rel, chunks, full),
   studyStopReading: () => ipcRenderer.invoke('study:stop'),
   studyCapture: (rect) => ipcRenderer.invoke('study:capture', rect),
-  studyExportNotes: (page, withChat) => ipcRenderer.invoke('study:export', page, withChat),
+  studyExportNotes: (page, rel, withChat) =>
+    ipcRenderer.invoke('study:export', page, rel, withChat),
   listSessionFiles: (page) => ipcRenderer.invoke('files:list', page),
   openSessionFile: (path) => ipcRenderer.invoke('files:open', path),
   saveSessionFileAs: (path) => ipcRenderer.invoke('files:save-as', path),

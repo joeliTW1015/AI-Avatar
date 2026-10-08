@@ -15,13 +15,17 @@ import { pathToFileURL } from 'node:url'
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { app, net } from 'electron'
 import type { AppSession, StudyAnnotations, StudyDoc } from '../../shared/types'
+import { codeLang, studyKind } from '../../shared/studyFiles'
 import { askOnce } from '../claude/helper'
+import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 
 /** Quick study helpers (translation, summaries): a small fast model */
 export const STUDY_HELPER_MODEL = 'claude-haiku-4-5'
 /** Characters per summary chunk (~6k tokens of English; Chinese runs denser) */
 const SUMMARY_CHUNK = 16_000
+/** Largest text file the reader opens (code, notes) */
+const MAX_TEXT_BYTES = 2 * 1024 * 1024
 /** pdf.js data folders the viewer may fetch (CJK cmaps, standard fonts, image decoders) */
 const PDFJS_DIRS = new Set(['cmaps', 'standard_fonts', 'wasm', 'iccs'])
 
@@ -49,65 +53,82 @@ export function saveAnnotations(doc: string, a: StudyAnnotations): void {
   renameSync(tmp, file)
 }
 
-/** Fingerprint of the document, so the text index is only rebuilt when the file changed */
-function stamp(doc: string): string {
-  const st = statSync(doc)
-  return `${st.size}:${Math.round(st.mtimeMs)}`
+/** A file moved on disk (its tab followed it): its annotations go with it. */
+export function moveAnnotations(from: string, to: string): void {
+  const file = join(annotationsDir(), `${keyOf(from)}.json`)
+  if (!existsSync(file) || existsSync(join(annotationsDir(), `${keyOf(to)}.json`))) return
+  saveAnnotations(to, { ...loadAnnotations(from), doc: to })
+  rmSync(file, { force: true })
 }
 
-const indexMeta = (s: AppSession): string => join(s.cwd, TEXT_DIR, 'source.json')
+/** The path of a page's file: any file under a studied folder, or a single-file session's own. */
+export function docPath(s: AppSession, rel: string): string {
+  if (s.folder) return resolveIn(s.folder, rel)
+  if (!s.doc || rel !== basename(s.doc)) throw new Error('This session has no such document')
+  return s.doc
+}
 
-function indexFresh(s: AppSession): boolean {
+/**
+ * Where a file's page text goes: .text/ for a single-file session (as before), .text/<rel>/ for
+ * each file of a folder, so the tutor's grep hits name the file.
+ */
+const indexDir = (s: AppSession, rel: string): string =>
+  s.folder ? join(s.cwd, TEXT_DIR, ...rel.split('/')) : join(s.cwd, TEXT_DIR)
+
+function indexFresh(s: AppSession, rel: string, path: string): boolean {
   try {
-    const meta = JSON.parse(readFileSync(indexMeta(s), 'utf8')) as { doc: string; stamp: string }
-    return meta.doc === s.doc && meta.stamp === stamp(s.doc!)
+    const meta = JSON.parse(readFileSync(join(indexDir(s, rel), 'source.json'), 'utf8')) as {
+      doc: string
+      stamp: string
+    }
+    return meta.doc === path && meta.stamp === stamp(path)
   } catch {
     return false
   }
 }
 
-/** Open a study session's document (read-only) with its annotations. */
-export function openDoc(s: AppSession): StudyDoc {
-  if (!s.doc) throw new Error('This session has no document')
-  if (!existsSync(s.doc)) throw new Error(`The document is gone: ${s.doc}`)
-  const kind = extname(s.doc).toLowerCase() === '.pdf' ? 'pdf' : 'md'
-  const buf = readFileSync(s.doc)
+/** Open a file of a study page (read-only) with its annotations. */
+export function openDoc(s: AppSession, rel: string): StudyDoc {
+  const path = docPath(s, rel)
+  const st = stamp(path)
+  if (!st) throw new Error(`The file is gone: ${rel}`)
+  const name = basename(path)
+  const kind = studyKind(name)
+  if (!kind || kind === 'office') throw new Error(`The reader can't show ${name}`)
+  const base = { path, rel, name, kind, stamp: st, annotations: loadAnnotations(path) }
+  if (kind === 'image') {
+    // The stamp keeps a changed picture from coming out of the cache.
+    const url = `studydoc://${s.id}/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(st)}`
+    return { ...base, data: '', url, indexed: true }
+  }
+  if (kind !== 'pdf' && statSync(path).size > MAX_TEXT_BYTES)
+    throw new Error(`${name} is too large to show here (over 2 MB)`)
+  const buf = readFileSync(path)
   return {
-    path: s.doc,
-    name: basename(s.doc),
-    kind,
+    ...base,
     data:
       kind === 'pdf'
         ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
         : buf.toString('utf8'),
-    annotations: loadAnnotations(s.doc),
-    indexed: kind === 'md' || indexFresh(s)
+    ...(kind === 'code' ? { lang: codeLang(name) } : {}),
+    indexed: kind !== 'pdf' || indexFresh(s, rel, path)
   }
 }
 
-/** Write the text of every page (.text/page-0001.txt …) for the tutor to grep. */
-export function writeIndex(s: AppSession, pages: string[]): void {
-  if (!s.doc) return
-  const dir = join(s.cwd, TEXT_DIR)
-  rmSync(dir, { recursive: true, force: true })
+/** Write the text of every page (.text/[<rel>/]page-0001.txt …) for the tutor to grep. */
+export function writeIndex(s: AppSession, rel: string, pages: string[]): void {
+  const path = docPath(s, rel)
+  const dir = indexDir(s, rel)
+  if (s.folder) rmSync(dir, { recursive: true, force: true })
+  else
+    for (const f of existsSync(dir) ? readdirSync(dir) : [])
+      if (f.startsWith('page-')) rmSync(join(dir, f), { force: true })
   mkdirSync(dir, { recursive: true })
   pages.forEach((text, i) => writeFileSync(join(dir, pageFile(i + 1)), text))
   writeFileSync(
-    indexMeta(s),
-    JSON.stringify({ doc: s.doc, stamp: stamp(s.doc), pages: pages.length })
+    join(dir, 'source.json'),
+    JSON.stringify({ doc: path, stamp: stamp(path), pages: pages.length })
   )
-}
-
-/** The text of pages from–to (1-based) from the index, for summaries. */
-export function indexText(s: AppSession, from: number, to: number): string {
-  const dir = join(s.cwd, TEXT_DIR)
-  if (!existsSync(dir)) return ''
-  const out: string[] = []
-  for (let p = from; p <= to; p++) {
-    const f = join(dir, pageFile(p))
-    if (existsSync(f)) out.push(`[p.${p}]\n${readFileSync(f, 'utf8')}`)
-  }
-  return out.join('\n\n')
 }
 
 const TRANSLATE_SYSTEM = [
@@ -187,14 +208,15 @@ export async function summarize(text: string): Promise<{ summary: string; memo: 
 }
 
 /** Bookmarks, highlights and notes as Markdown, plus an optional digest of the session's chat. */
-export async function exportNotes(s: AppSession, withChat: boolean): Promise<string> {
-  const a = loadAnnotations(s.doc!)
-  const pdf = extname(s.doc!).toLowerCase() === '.pdf'
+export async function exportNotes(s: AppSession, rel: string, withChat: boolean): Promise<string> {
+  const doc = docPath(s, rel)
+  const a = loadAnnotations(doc)
+  const pdf = extname(doc).toLowerCase() === '.pdf'
   const where = (p: number): string => (pdf ? `p.${p}` : '')
   const lines = [
-    `# ${basename(s.doc!)} — 筆記`,
+    `# ${basename(doc)} — 筆記`,
     '',
-    `- 文件：${s.doc}`,
+    `- 文件：${doc}`,
     `- 匯出：${new Date().toLocaleString()}`,
     ''
   ]
@@ -260,15 +282,19 @@ export async function servePdfjs(req: Request): Promise<Response> {
   return net.fetch(pathToFileURL(file).toString())
 }
 
-/** Images and links next to a studied Markdown file: studydoc://<session id>/<relative path>. */
+/**
+ * Files of a study page for the reader (images, and images / links of Markdown files):
+ * studydoc://<session id>/<path relative to the studied folder>.
+ */
 export async function serveDocFile(
   req: Request,
   sessionOf: (id: string) => AppSession | undefined
 ): Promise<Response> {
   const url = new URL(req.url)
   const s = sessionOf(url.host)
-  if (!s?.doc) return new Response('Not found', { status: 404 })
-  const base = dirname(s.doc)
+  if (s?.mode !== 'study' || (!s.doc && !s.folder))
+    return new Response('Not found', { status: 404 })
+  const base = studyRoot(s)
   const file = join(base, normalize(decodeURIComponent(url.pathname)))
   const r = relative(base, file)
   if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
@@ -276,14 +302,4 @@ export async function serveDocFile(
   const headers = new Headers(res.headers)
   headers.set('access-control-allow-origin', '*')
   return new Response(res.body, { status: res.status, headers })
-}
-
-/** Page count recorded with the index, when there is one */
-export function indexedPages(s: AppSession): number | undefined {
-  try {
-    const dir = join(s.cwd, TEXT_DIR)
-    return readdirSync(dir).filter((f) => f.startsWith('page-')).length || undefined
-  } catch {
-    return undefined
-  }
 }

@@ -69,7 +69,7 @@ function MoreMenu(): React.JSX.Element {
 /** Stage top-left: where you are (project) and where you can go (sessions, timers, pet, settings). */
 export function NavBar(): React.JSX.Element {
   const page = useStore(activePage)
-  const where = page?.doc ?? page?.cwd ?? ''
+  const where = page?.doc ?? page?.folder ?? page?.cwd ?? ''
   const st = useStore.getState
   const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
 
@@ -88,7 +88,13 @@ export function NavBar(): React.JSX.Element {
         title={`${where}\nOpen another session or create one (Ctrl+T)`}
       >
         <span className="label">
-          {page?.mode === 'study' ? 'Document' : page?.mode === 'chat' ? 'Chat' : 'Project'}
+          {page?.mode === 'study'
+            ? page.folder
+              ? 'Folder'
+              : 'Document'
+            : page?.mode === 'chat'
+              ? 'Chat'
+              : 'Project'}
         </span>
         <span className="nav-path">{where ? shortPath(where) : 'none'}</span>
       </button>

@@ -13,7 +13,7 @@ import {
   session as electronSession
 } from 'electron'
 import { judgeAnswer, judgeMessage, worthJudging } from './regard'
-import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
+import { basename, join, normalize, relative, resolve, isAbsolute } from 'node:path'
 import { appendFileSync, existsSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -37,6 +37,8 @@ import { SessionRegistry, ownedFolder } from './sessions/registry'
 import { copyOut, inside, listFiles } from './sessions/files'
 import { STUDY_TOOLS, studySystemPrompt } from './study/prompt'
 import * as study from './study/service'
+import { StudyWatcher, listDir, resolveIn, stamp, studyRoot } from './study/files'
+import { STUDY_EXTENSIONS } from '../shared/studyFiles'
 import type {
   AppSettings,
   Attachment,
@@ -54,6 +56,9 @@ import type {
   MemoryState,
   RewindRequest,
   StudyAnnotations,
+  StudyChange,
+  StudyLayout,
+  StudyWorkspace,
   Timer,
   TodoEntry,
   UsageUnit,
@@ -178,6 +183,7 @@ function send(
     | Timer[]
     | TodoEntry[]
     | MusicState
+    | StudyChange
     | BondState
     | Briefing
     | { over: boolean; what: string }
@@ -555,7 +561,7 @@ app.whenReady().then(() => {
       // …but silent reads only next to the document and in the session's folder.
       autoAllowWithin: () => {
         const s = sess()
-        return s.doc ? [s.cwd, dirname(s.doc)] : [s.cwd]
+        return s.doc || s.folder ? [s.cwd, studyRoot(s)] : [s.cwd]
       },
       custom: () => ({ systemPrompt: studySystemPrompt(sess(), sess().pages), tools: STUDY_TOOLS })
     }
@@ -575,6 +581,7 @@ app.whenReady().then(() => {
 
   // One Claude Code session per page; events carry the page they came from.
   const registry = new SessionRegistry()
+  const studyWatchers = new Map<string, StudyWatcher>()
   const pages: Pages = new Pages(
     settings,
     registry,
@@ -621,7 +628,15 @@ app.whenReady().then(() => {
         )
       }
     },
-    () => send('tabs:changed', pages.list())
+    () => {
+      send('tabs:changed', pages.list())
+      // A closed study page stops watching its folder.
+      for (const [id, w] of studyWatchers)
+        if (!pages.get(id)) {
+          w.close()
+          studyWatchers.delete(id)
+        }
+    }
   )
   /** The active page's folder (git, extensions, attachments) */
   const cwd = (): string => {
@@ -632,17 +647,69 @@ app.whenReady().then(() => {
   protocol.handle('pdfjs', (req) => study.servePdfjs(req))
   protocol.handle('studydoc', (req) => study.serveDocFile(req, (id) => registry.get(id)))
 
-  // Study pages: the document, its text index and annotations, translation, reading aloud.
+  // Study pages: the folder or document, its files, text index and annotations, translation,
+  // reading aloud. A study page shown in the reader watches its folder (studyWatchers).
   const studySession = (pageId: string): AppSession => {
     const s = pages.sessionOf(pages.pick(pageId))
     if (s.mode !== 'study') throw new Error('Not a study page')
     return s
   }
-  ipcMain.handle('study:open', (_e, pageId: string) => study.openDoc(studySession(pageId)))
-  ipcMain.handle('study:index', (_e, pageId: string, texts: string[]) => {
+  ipcMain.handle('study:workspace', (_e, pageId: string): StudyWorkspace => {
     const s = studySession(pageId)
-    study.writeIndex(s, texts)
-    registry.update(s.id, { pages: texts.length })
+    return {
+      root: studyRoot(s),
+      ...(s.folder ? {} : { single: basename(s.doc ?? '') }),
+      layout: s.studyLayout ?? null
+    }
+  })
+  ipcMain.handle('study:layout', (_e, pageId: string, layout: StudyLayout) =>
+    registry.update(studySession(pageId).id, { studyLayout: layout })
+  )
+  ipcMain.handle('study:list', (_e, pageId: string, dir: string) =>
+    listDir(studySession(pageId), dir)
+  )
+  ipcMain.handle('study:open', (_e, pageId: string, rel: string) =>
+    study.openDoc(studySession(pageId), rel)
+  )
+  ipcMain.handle('study:stat', (_e, pageId: string, rels: string[]) => {
+    const s = studySession(pageId)
+    return Object.fromEntries(
+      rels.map((rel) => {
+        try {
+          return [rel, stamp(study.docPath(s, rel))]
+        } catch {
+          return [rel, null]
+        }
+      })
+    )
+  })
+  ipcMain.handle('study:watch', (_e, pageId: string, on: boolean) => {
+    studyWatchers.get(pageId)?.close()
+    studyWatchers.delete(pageId)
+    if (!on) return
+    const s = studySession(pageId)
+    studyWatchers.set(
+      pageId,
+      new StudyWatcher(studyRoot(s), s.cwd, (dirs, files) =>
+        send('study:changed', { page: pageId, dirs, files } satisfies StudyChange)
+      )
+    )
+  })
+  ipcMain.handle('study:moved', (_e, pageId: string, from: string, to: string) => {
+    const s = studySession(pageId)
+    if (s.folder) study.moveAnnotations(resolveIn(s.folder, from), resolveIn(s.folder, to))
+  })
+  ipcMain.handle('study:open-external', async (_e, pageId: string, rel: string) => {
+    const err = await openFileSafely(resolveIn(studyRoot(studySession(pageId)), rel))
+    if (err) throw new Error(err)
+  })
+  ipcMain.handle('study:attach', (_e, pageId: string, rel: string) =>
+    readAttachment(study.docPath(studySession(pageId), rel))
+  )
+  ipcMain.handle('study:index', (_e, pageId: string, rel: string, texts: string[]) => {
+    const s = studySession(pageId)
+    study.writeIndex(s, rel, texts)
+    if (!s.folder) registry.update(s.id, { pages: texts.length })
   })
   ipcMain.handle('study:annotations', (_e, doc: string, a: StudyAnnotations) =>
     study.saveAnnotations(doc, a)
@@ -651,10 +718,16 @@ app.whenReady().then(() => {
   let reading = 0
   ipcMain.handle(
     'study:read',
-    async (_e, pageId: string, chunks: string[], full?: { from: number; to: number }) => {
+    async (
+      _e,
+      pageId: string,
+      rel: string,
+      chunks: string[],
+      full?: { from: number; to: number }
+    ) => {
       const s = studySession(pageId)
       const run = ++reading
-      const doc = basename(s.doc ?? '')
+      const doc = basename(rel)
       const range =
         full && full.to > full.from ? `pages ${full.from}–${full.to}` : `page ${full?.from}`
       if (full)
@@ -704,10 +777,10 @@ app.whenReady().then(() => {
     reading++
     rt.narrator.hush()
   })
-  ipcMain.handle('study:export', async (_e, pageId: string, withChat: boolean) => {
+  ipcMain.handle('study:export', async (_e, pageId: string, rel: string, withChat: boolean) => {
     const s = studySession(pageId)
-    const md = await study.exportNotes(s, withChat)
-    const stem = basename(s.doc ?? 'notes').replace(/\.[^.]+$/, '')
+    const md = await study.exportNotes(s, rel, withChat)
+    const stem = basename(rel || 'notes').replace(/\.[^.]+$/, '')
     const res = await dialog.showSaveDialog(mainWindow!, {
       title: 'Export notes',
       defaultPath: join(s.cwd, `notes-${stem}.md`),
@@ -729,7 +802,7 @@ app.whenReady().then(() => {
     const res = await dialog.showOpenDialog(mainWindow!, {
       title: 'Open a document to study',
       properties: ['openFile'],
-      filters: [{ name: 'PDF or Markdown', extensions: ['pdf', 'md', 'markdown'] }]
+      filters: [{ name: 'Documents, code, text and images', extensions: STUDY_EXTENSIONS }]
     })
     return res.canceled ? null : res.filePaths[0]
   })

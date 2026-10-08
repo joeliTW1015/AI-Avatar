@@ -49,7 +49,7 @@ export function TabStrip(): React.JSX.Element | null {
               aria-selected={t.id === active}
               className="tab"
               data-mode={t.mode}
-              title={`${MODE_NAME[t.mode]} · ${t.name}\n${t.doc ?? t.cwd}${
+              title={`${MODE_NAME[t.mode]} · ${t.name}\n${t.doc ?? t.folder ?? t.cwd}${
                 STATE_TEXT[states[i]] ? `\n${STATE_TEXT[states[i]]}` : ''
               }\nCtrl+${i + 1}`}
               onClick={() => switchTab(t.id)}

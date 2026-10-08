@@ -452,8 +452,12 @@ export interface AppSession {
   mode: SessionMode
   /** Work: the project folder. Chat / study: the session's own folder (~/AI_Avatar/<Mode>/<name>) */
   cwd: string
-  /** Study: the .pdf / .md being read (absolute path; never copied) */
+  /** Study: the .pdf / .md being read (absolute path; never copied) — single-file sessions */
   doc?: string
+  /** Study: the folder being read (absolute path; never copied) — folder sessions */
+  folder?: string
+  /** Study: open file tabs, split and sidebar, as the reader left them */
+  studyLayout?: StudyLayout
   /** The Claude Code transcript, once there is one */
   claudeSessionId: string | null
   /** Study: page count of the document (known once the viewer has opened it) */
@@ -575,16 +579,79 @@ export interface StudyAnnotations {
   lastScroll?: number
 }
 
+/** How the reader shows a file */
+export type StudyDocKind = 'pdf' | 'md' | 'code' | 'image'
+/** A file in a studied folder: readable as one of those, or a converted Office file, or neither */
+export type StudyFileKind = StudyDocKind | 'office' | null
+
 /** A study page's document, as the reader opens it */
 export interface StudyDoc {
   path: string
+  /** Relative to the studied folder (folder sessions) or the file name */
+  rel: string
   name: string
-  kind: 'pdf' | 'md'
-  /** PDF bytes, or the Markdown text */
+  kind: StudyDocKind
+  /** PDF bytes, or the text (Markdown, code, plain text); images: '' (loaded from `url`) */
   data: ArrayBuffer | string
+  /** Code: the highlight.js language ('' = plain text) */
+  lang?: string
+  /** Images: studydoc:// address */
+  url?: string
+  /** Size and modification time, to notice it changed or moved on disk */
+  stamp: string
   annotations: StudyAnnotations
   /** The per-page text index matches the file (no need to extract it again) */
   indexed: boolean
+}
+
+/** An entry of a studied folder, as the file tree lists it */
+export interface StudyEntry {
+  rel: string
+  name: string
+  dir: boolean
+  kind: StudyFileKind
+  size: number
+  mtime: number
+}
+
+/** One editor group of the study reader: its file tabs (relative paths) */
+export interface StudyGroup {
+  tabs: string[]
+  active: string
+  /** The preview tab (replaced by the next file opened with a single click) */
+  preview?: string
+}
+
+export type StudySide = 'files' | 'outline' | 'marks' | 'notes'
+
+/** The study reader's layout, kept with the session */
+export interface StudyLayout {
+  /** One group, or two side by side */
+  groups: StudyGroup[]
+  /** The group with the keyboard / the one questions refer to */
+  focus: number
+  side: StudySide | null
+  /** Expanded folders of the file tree */
+  open: string[]
+  /** Split: the left group's share of the width */
+  split?: number
+}
+
+/** What a study page reads: a folder, or one file */
+export interface StudyWorkspace {
+  /** The folder (single-file sessions: the file's folder) */
+  root: string
+  /** Single-file session: its file (relative to root) */
+  single?: string
+  layout: StudyLayout | null
+}
+
+/** Files that changed on disk under a studied folder (stamp null: gone) */
+export interface StudyChange {
+  page: string
+  /** Folders whose listing changed ('' = the root) */
+  dirs: string[]
+  files: { rel: string; stamp: string | null }[]
 }
 
 /** What the New page dialog asks for */
@@ -595,6 +662,8 @@ export interface NewSessionRequest {
   cwd?: string
   /** Study: the document */
   doc?: string
+  /** Study: the folder (instead of one document) */
+  folder?: string
   /** Work: adopt an existing Claude Code session (one started in a terminal) */
   claudeSessionId?: string
 }
@@ -778,6 +847,8 @@ export interface TabInfo {
   cwd: string
   /** Study: the document */
   doc?: string
+  /** Study: the folder */
+  folder?: string
   /** Claude Code transcript id */
   sessionId: string | null
   model: string
@@ -954,13 +1025,30 @@ export interface AppApi {
   onMusicDuck(cb: (on: boolean) => void): () => void
   /** Change the stage background (also saved in settings) */
   setScene(id: SceneId): Promise<void>
-  /** Pick a .pdf / .md to study */
+  /** Pick a file to study (PDF, Markdown, code / text, image) */
   pickDocument(): Promise<string | null>
 
-  /** Study: open a page's document (with its annotations) */
-  studyOpen(page: string): Promise<StudyDoc>
+  /** Study: what a page reads (folder or single file) and its saved layout */
+  studyWorkspace(page: string): Promise<StudyWorkspace>
+  /** Study: remember the reader's layout (tabs, split, sidebar) with the session */
+  studySaveLayout(page: string, layout: StudyLayout): Promise<void>
+  /** Study: the entries of a folder of the studied tree ('' = its root) */
+  studyList(page: string, dir: string): Promise<StudyEntry[]>
+  /** Study: open a file of the page (relative path; single-file sessions: their file) */
+  studyOpen(page: string, rel: string): Promise<StudyDoc>
+  /** Study: size + mtime stamps of files (null: gone), to catch changes missed while away */
+  studyStat(page: string, rels: string[]): Promise<Record<string, string | null>>
+  /** Study: watch the page's folder while its reader is shown (changes arrive by onStudyChanged) */
+  studyWatch(page: string, on: boolean): Promise<void>
+  onStudyChanged(cb: (c: StudyChange) => void): () => void
+  /** Study: a file of the page moved (followed by its tab): its annotations move with it */
+  studyMoved(page: string, from: string, to: string): Promise<void>
+  /** Study: open a file the reader can't show with its default app */
+  studyOpenExternal(page: string, rel: string): Promise<void>
+  /** Study: a file of the page as a chat attachment (images go to the tutor as pictures) */
+  studyAttach(page: string, rel: string): Promise<Attachment>
   /** Study: store the text of every page (the tutor greps it instead of reading the PDF) */
-  studyIndex(page: string, pages: string[]): Promise<void>
+  studyIndex(page: string, rel: string, pages: string[]): Promise<void>
   studySaveAnnotations(doc: string, a: StudyAnnotations): Promise<void>
   /** Study: translate a passage into Traditional Chinese (Haiku) */
   studyTranslate(text: string): Promise<string>
@@ -969,12 +1057,17 @@ export interface AppApi {
    * document (pages from–to) — she says a line before and after, then a summary goes to memory.
    * Resolves with how many chunks were read; progress arrives as avatar 'reading' events.
    */
-  studyRead(page: string, chunks: string[], full?: { from: number; to: number }): Promise<number>
+  studyRead(
+    page: string,
+    rel: string,
+    chunks: string[],
+    full?: { from: number; to: number }
+  ): Promise<number>
   studyStopReading(): Promise<void>
   /** Study: a screenshot of part of the window (CSS pixels), as base64 PNG */
   studyCapture(rect: { x: number; y: number; width: number; height: number }): Promise<string>
   /** Study: write bookmarks, highlights and notes (and optionally a chat digest) as Markdown */
-  studyExportNotes(page: string, withChat: boolean): Promise<string | null>
+  studyExportNotes(page: string, rel: string, withChat: boolean): Promise<string | null>
   /** Files in a chat / study page's own folder (default: the active page), newest first */
   listSessionFiles(page?: string): Promise<SessionFile[]>
   /** Open a file from a chat / study folder with its default app */

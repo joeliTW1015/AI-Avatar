@@ -98,7 +98,7 @@ export function InputBar(): React.JSX.Element {
     const st = useStore.getState()
     const page = activePage(st)
     const text =
-      page?.mode === 'study' && !t.startsWith('/') ? readingPrefix(page, st.studyPos) + t : t
+      page?.mode === 'study' && !t.startsWith('/') ? readingPrefix(page, st.studyFocus) + t : t
     void window.api.send(text, files.length ? files : undefined)
   }
 
