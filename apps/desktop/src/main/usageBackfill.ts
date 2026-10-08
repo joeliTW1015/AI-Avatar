@@ -31,6 +31,8 @@ const PRICES: [prefix: string, p: Prices][] = [
   ['claude-sonnet-4', tier(3, 15, 0.3)],
   ['claude-3-7-sonnet', tier(3, 15, 0.3)],
   ['claude-3-5-sonnet', tier(3, 15, 0.3)],
+  // Haiku 5.5 charges 5x for prompts over 100k tokens; the short-prompt rate is used here
+  ['claude-haiku-5-5', tier(0.1, 0.5, 0.01)],
   ['claude-haiku-4-5', tier(1, 5, 0.1)],
   ['claude-3-5-haiku', tier(0.8, 4, 0.08)],
   ['claude-fable-5-1', tier(10, 50, 0.25)],
