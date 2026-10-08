@@ -225,6 +225,8 @@ export interface AppSettings {
     effort: EffortLevel | ''
     /** English Learning Mode: dictation skips the small-model clean-up and she corrects in detail */
     englishLearning: boolean
+    /** Speaking speed of her replies on chat pages (0.6–1.5); 0 = the voice setting's */
+    speedFactor: number
   }
   study: {
     /** Model for study pages; empty = same as claude.model */
@@ -252,7 +254,7 @@ export interface AppSettings {
     /** Reminder alarm (its own loudness, independent of the interface sounds) */
     alarm: { volume: number; /** An id from shared/alarms.ts */ sound: string }
     /** DBH touches: boot / shutdown sequence, chapter cards, ▲▼ notices */
-    dbh: { boot: boolean; chapterCards: boolean; notices: boolean }
+    dbh: { boot: boolean; bootSound: boolean; chapterCards: boolean; notices: boolean }
   }
   /** Spending alerts (0 = no limit) */
   budget: {

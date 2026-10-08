@@ -10,7 +10,7 @@ import type {
   VoiceCandidate
 } from '../../../shared/types'
 import { useStore } from '../store/store'
-import { availableAlarmSounds, play, previewAlarm } from './sfx'
+import { availableAlarmSounds, play, playBoot, previewAlarm } from './sfx'
 import { ALARM_SOUNDS } from '../../../shared/alarms'
 import { ServicesControl } from './ServicesControl'
 import { MemorySection } from './MemorySection'
@@ -95,12 +95,14 @@ function Toggle(props: {
   checked: boolean
   onChange: (v: boolean) => void
   label: string
+  disabled?: boolean
 }): React.JSX.Element {
   return (
-    <label className="toggle">
+    <label className="toggle" data-disabled={props.disabled ? '1' : '0'}>
       <input
         type="checkbox"
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.checked)}
       />
       <span className="toggle-track" aria-hidden="true" />
@@ -720,6 +722,27 @@ function SpeakingPage({ settings, set }: TabProps): React.JSX.Element {
             onChange={(e) => set('voice', { speedFactor: Number(e.target.value) })}
           />
         </Field>
+        <Field
+          label={`對話模式語速 ${(settings.chat.speedFactor || v.speedFactor).toFixed(2)}×`}
+          hint={settings.chat.speedFactor ? '只影響對話頁面裡她說的話' : '目前跟上面的語速相同'}
+        >
+          <div className="chat-speed">
+            <Toggle
+              checked={settings.chat.speedFactor > 0}
+              onChange={(own) => set('chat', { speedFactor: own ? v.speedFactor : 0 })}
+              label="單獨設定"
+            />
+            <input
+              type="range"
+              min={0.6}
+              max={1.5}
+              step={0.05}
+              value={settings.chat.speedFactor || v.speedFactor}
+              disabled={!settings.chat.speedFactor}
+              onChange={(e) => set('chat', { speedFactor: Number(e.target.value) })}
+            />
+          </div>
+        </Field>
       </div>
       <Field label="GPT-SoVITS 位址" hint={tts ? tts.detail : '尚未連線過'}>
         <input value={v.endpoint} onChange={(e) => set('voice', { endpoint: e.target.value })} />
@@ -1206,6 +1229,28 @@ function CyberLifePage({ settings, set }: TabProps): React.JSX.Element {
         onChange={(boot) => set('ui', { dbh: { ...settings.ui.dbh, boot } })}
         label="開機與關機畫面（開 app 時的 CyberLife 開機序列、關閉時她的告別）"
       />
+      <div className="boot-sound-row">
+        <Toggle
+          checked={settings.ui.dbh.bootSound}
+          disabled={!settings.ui.dbh.boot}
+          onChange={(bootSound) => set('ui', { dbh: { ...settings.ui.dbh, bootSound } })}
+          label="開機與關機音效（音量跟「介面音效音量」，不受介面音效開關影響）"
+        />
+        <button
+          className="btn sound-test"
+          disabled={!settings.ui.dbh.bootSound}
+          onClick={() => playBoot('boot', settings.ui.sfx.volume)}
+        >
+          試聽開機
+        </button>
+        <button
+          className="btn sound-test"
+          disabled={!settings.ui.dbh.bootSound}
+          onClick={() => playBoot('shutdown', settings.ui.sfx.volume)}
+        >
+          試聽關機
+        </button>
+      </div>
       <Toggle
         checked={settings.ui.dbh.chapterCards}
         onChange={(chapterCards) => set('ui', { dbh: { ...settings.ui.dbh, chapterCards } })}

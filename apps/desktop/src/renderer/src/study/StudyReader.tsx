@@ -7,6 +7,7 @@ import { activePage, useStore } from '../store/store'
 import { errText } from '../hud/tabs'
 import { DocView } from './DocView'
 import { Explorer, TREE_DRAG } from './Explorer'
+import { Icon, type IconName } from './icons'
 import { QuickOpen, SearchPanel } from './SearchPanels'
 import {
   cleanLayout,
@@ -21,12 +22,12 @@ import {
 
 /** The drag payload of a file tab dragged to the other side */
 const TAB_DRAG = 'application/x-study-tab'
-const SIDES: { id: StudySide; label: string }[] = [
-  { id: 'files', label: 'Files' },
-  { id: 'search', label: 'Search' },
-  { id: 'outline', label: 'Outline' },
-  { id: 'marks', label: 'Bookmarks' },
-  { id: 'notes', label: 'Notes' }
+const SIDES: { id: StudySide; icon: IconName; title: string }[] = [
+  { id: 'files', icon: 'folder', title: 'Files (Ctrl+B)' },
+  { id: 'search', icon: 'search', title: 'Search the folder (Ctrl+Shift+F)' },
+  { id: 'outline', icon: 'outline', title: 'Outline of the focused file' },
+  { id: 'marks', icon: 'bookmark', title: 'Bookmarks of the focused file' },
+  { id: 'notes', icon: 'notes', title: 'Highlights and notes of the focused file' }
 ]
 
 const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1)
@@ -349,36 +350,41 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
         <span className="pip-toggle" aria-hidden="true" />
       </button>
       <header className="reader-bar">
-        <div className="modes reader-side" role="group" aria-label="Sidebar">
+        <div className="modes icon-modes reader-side" role="group" aria-label="Sidebar">
           {SIDES.map((s) => (
             <button
               key={s.id}
               aria-pressed={layout.side === s.id}
               onClick={() => change((l) => ({ ...l, side: l.side === s.id ? null : s.id }))}
-              title={s.id === 'files' ? 'Files (Ctrl+B)' : `${s.label} of the focused file`}
+              title={s.title}
+              aria-label={s.title}
             >
-              {s.label}
+              <Icon name={s.icon} />
             </button>
           ))}
         </div>
         <span className="reader-spacer" />
         <button
-          className="btn-quiet"
+          className="icon-btn"
           aria-pressed={split}
           disabled={!split && !cur}
           onClick={() => change(toggleSplit)}
           title={split ? 'Back to one side (Ctrl+\\)' : 'Open this file on the right too (Ctrl+\\)'}
+          aria-label="Split view"
         >
-          Split
+          <Icon name="split" />
         </button>
         <StudyViewSwitch />
         <div className="reader-pop-anchor">
           <button
-            className="btn-quiet"
+            className="icon-btn"
+            aria-pressed={menu === 'quiz'}
             disabled={!cur && !!ws.single}
             onClick={() => setMenu((m) => (m === 'quiz' ? null : 'quiz'))}
+            title="Quiz me on this file or the folder"
+            aria-label="Quiz"
           >
-            Quiz
+            <Icon name="quiz" />
           </button>
           {menu === 'quiz' && (
             <QuizPopover
@@ -395,11 +401,14 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
         </div>
         <div className="reader-pop-anchor">
           <button
-            className="btn-quiet"
+            className="icon-btn"
+            aria-pressed={menu === 'export'}
             disabled={!cur && !!ws.single}
             onClick={() => setMenu((m) => (m === 'export' ? null : 'export'))}
+            title="Export notes (bookmarks, highlights, notes)"
+            aria-label="Export notes"
           >
-            Export
+            <Icon name="export" />
           </button>
           {menu === 'export' && (
             <div className="reader-pop" role="menu">

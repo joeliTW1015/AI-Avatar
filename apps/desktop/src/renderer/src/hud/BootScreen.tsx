@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { APP_NAME } from '../../../shared/app'
 import { useStore } from '../store/store'
 import { CyberLifeLogo } from './CyberLifeLogo'
+import { playBoot } from './sfx'
 import { useDecode } from './useDecode'
 
 /** The boot sequence plays at least this long… */
@@ -20,6 +21,8 @@ function Line({ text, delay }: { text: string; delay: number }): React.JSX.Eleme
  */
 export function BootScreen(): React.JSX.Element | null {
   const enabled = useStore((s) => s.settings?.ui.dbh.boot)
+  const bootSound = useStore((s) => s.settings?.ui.dbh.bootSound)
+  const sfxVolume = useStore((s) => s.settings?.ui.sfx.volume ?? 0.6)
   const services = useStore((s) => s.services)
   const [phase, setPhase] = useState<'on' | 'fading' | 'done'>('on')
   const [memory, setMemory] = useState<number | null>(null)
@@ -32,6 +35,14 @@ export function BootScreen(): React.JSX.Element | null {
   }, [])
 
   const finish = (): void => setPhase((p) => (p === 'on' ? 'fading' : p))
+
+  // The power-up sound, once, as soon as the settings say whether it is wanted.
+  const sounded = useRef(false)
+  useEffect(() => {
+    if (sounded.current || enabled === undefined || bootSound === undefined) return
+    sounded.current = true
+    if (enabled && bootSound) playBoot('boot', sfxVolume)
+  }, [enabled, bootSound, sfxVolume])
 
   useEffect(() => {
     if (enabled === false) {
@@ -108,7 +119,14 @@ export function BootScreen(): React.JSX.Element | null {
 /** The app is closing: a short shutdown screen while she says goodbye. */
 export function ShutdownOverlay(): React.JSX.Element | null {
   const on = useStore((s) => s.shuttingDown)
+  const sound = useStore((s) => !!s.settings?.ui.dbh.bootSound)
+  const sfxVolume = useStore((s) => s.settings?.ui.sfx.volume ?? 0.6)
   const title = useDecode(on ? 'SHUTTING DOWN' : '', 500)
+  useEffect(() => {
+    if (on && sound) playBoot('shutdown', sfxVolume)
+    // Only when the overlay appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on])
   if (!on) return null
   return (
     <div className="boot-screen shutdown-screen" data-phase="on">

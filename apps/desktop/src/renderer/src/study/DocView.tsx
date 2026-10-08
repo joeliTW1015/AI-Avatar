@@ -13,6 +13,7 @@ import { useStore } from '../store/store'
 import { errText } from '../hud/tabs'
 import { Markdown } from '../hud/Markdown'
 import { CodeReader } from './CodeReader'
+import { Icon } from './icons'
 import { ImageReader } from './ImageReader'
 import { MdReader } from './MdReader'
 import { PdfReader } from './PdfReader'
@@ -621,8 +622,13 @@ export function DocView({
         )}
         <span className="reader-spacer" />
         {textual && (
-          <button className="btn-quiet" onClick={addBookmark} title="Bookmark this place">
-            Bookmark
+          <button
+            className="icon-btn"
+            onClick={addBookmark}
+            title="Bookmark this place"
+            aria-label="Bookmark this place"
+          >
+            <Icon name="bookmarkAdd" />
           </button>
         )}
         {kind === 'image' && (
@@ -636,27 +642,34 @@ export function DocView({
         )}
         {doc && (
           <button
-            className="btn-quiet"
+            className="icon-btn"
             aria-pressed={capture}
             onClick={() => setCapture((c) => !c)}
-            title="Drag a box over the page to ask about it (a screenshot goes to the chat)"
+            title="Capture: drag a box over the page to ask about it (a screenshot goes to the chat)"
+            aria-label="Capture an area"
           >
-            Capture
+            <Icon name="capture" />
           </button>
         )}
         {textual &&
           (reading ? (
-            <button className="btn reader-stop" onClick={stopReading}>
-              Stop reading
+            <button
+              className="icon-btn reader-stop"
+              onClick={stopReading}
+              title="Stop reading"
+              aria-label="Stop reading"
+            >
+              <Icon name="stop" />
             </button>
           ) : (
             <button
-              className="btn"
+              className="icon-btn"
               disabled={!handle}
               onClick={async () => handle && void read(await handle.readFrom(), true)}
-              title="Chloe reads the file aloud from here"
+              title="Read aloud: Chloe reads the file from here"
+              aria-label="Read aloud"
             >
-              Read aloud
+              <Icon name="speaker" />
             </button>
           ))}
       </header>

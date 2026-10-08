@@ -14,7 +14,7 @@ const OVERLAYS = [
 ] as const
 /** Things that tick when the pointer passes over them, like the game's menu items */
 const HOVERABLE =
-  '.nav-link, .nav-primary, .tab, .tab-new, .dial-option, .modes button, .palette-item, .session-open, .btn'
+  '.nav-link, .nav-primary, .tab, .tab-new, .dial-option, .modes button, .palette-item, .session-open, .btn, .icon-btn'
 
 function toastSound(label: string, tone: string): Sfx {
   if (label === 'OBJECTIVE UPDATED') return 'objective'

@@ -58,7 +58,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     // Chat wants quick replies; Haiku keeps them fast.
     model: 'haiku',
     effort: '',
-    englishLearning: false
+    englishLearning: false,
+    speedFactor: 0
   },
   study: {
     model: '',
@@ -74,7 +75,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },
     alarm: { volume: 0.85, sound: 'chime' },
-    dbh: { boot: true, chapterCards: true, notices: true }
+    dbh: { boot: true, bootSound: true, chapterCards: true, notices: true }
   },
   budget: {
     dailyUsd: 0,

@@ -6,7 +6,8 @@
 # chroma-key videos; the menu sounds (ui-*: hover, click, panels, toasts) from Jake Rutigliano's
 # "Detroit Become Human - Menu sounds" (N6q0vsxHIGQ, ripped from the demo; no labels, so the
 # picks below were matched by length, brightness and pitch direction).
-# The app falls back to its synthesized sounds when a file is missing. Needs yt-dlp + ffmpeg.
+# boot.ogg / shutdown.ogg are mixed from those clips (see the end). The app falls back to its
+# synthesized sounds when a file is missing. Needs yt-dlp + ffmpeg.
 # Re-running skips clips that already exist (FORCE=1 cuts them again).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -80,4 +81,21 @@ echo "$CLIPS" | while read -r name id from to; do
   esac
   echo "[sfx] $name.ogg"
 done
+# The boot and shutdown sequences are mixed from the clips above (all game audio): boot = the panel
+# whoosh, the rising objective notes, then the unlock shimmer; shutdown = the panel closing, the
+# falling "stop listening" tone and the close sound pitched down as a low tail.
+if [ -f "$out/ui-open.ogg" ] && [ -f "$out/ui-objective.ogg" ] && [ -f "$out/unlock.ogg" ] &&
+  { [ ! -f "$out/boot.ogg" ] || [ -n "${FORCE:-}" ]; }; then
+  ffmpeg -nostdin -v error -y -i "$out/ui-open.ogg" -i "$out/ui-objective.ogg" -i "$out/unlock.ogg" \
+    -filter_complex "[0]volume=0.9[a];[1]adelay=650|650[b];[2]adelay=2250|2250,volume=0.8[c];[a][b][c]amix=inputs=3:normalize=0,afade=t=out:st=3.0:d=0.5,alimiter=limit=0.89" \
+    -ar 48000 -c:a libvorbis -q:a 6 "$out/boot.ogg"
+  echo "[sfx] boot.ogg"
+fi
+if [ -f "$out/ui-close.ogg" ] && [ -f "$out/ui-unlisten.ogg" ] &&
+  { [ ! -f "$out/shutdown.ogg" ] || [ -n "${FORCE:-}" ]; }; then
+  ffmpeg -nostdin -v error -y -i "$out/ui-close.ogg" -i "$out/ui-unlisten.ogg" -i "$out/ui-close.ogg" \
+    -filter_complex "[0]volume=0.9[a];[1]adelay=350|350[b];[2]asetrate=33600,aresample=48000,adelay=800|800,volume=0.8[c];[a][b][c]amix=inputs=3:normalize=0,afade=t=out:st=1.9:d=0.5,alimiter=limit=0.89" \
+    -ar 48000 -c:a libvorbis -q:a 6 "$out/shutdown.ogg"
+  echo "[sfx] shutdown.ogg"
+fi
 echo "[sfx] done → $out"

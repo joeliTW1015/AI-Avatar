@@ -4349,6 +4349,43 @@ html.pet body {
   padding: 4px 8px;
 }
 
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  color: var(--graphite);
+}
+.icon-btn:hover:not(:disabled) {
+  color: var(--signal);
+  border-color: var(--hairline);
+}
+.icon-btn[aria-pressed='true'] {
+  color: var(--signal);
+  border-color: var(--signal);
+  background: var(--signal-soft);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.icon-btn.reader-stop {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+.icon-btn .icon,
+.icon-modes .icon {
+  display: block;
+}
+.modes.icon-modes button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+}
+
 /* Study reader: the folder's file tree and one or two groups of file tabs (VS Code style) */
 .reader-groups {
   position: relative;
@@ -5698,6 +5735,23 @@ html.pet body {
 }
 .sound-test {
   margin-bottom: 2px;
+}
+.boot-sound-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.boot-sound-row .sound-test {
+  margin: 0;
+}
+.toggle[data-disabled='1'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.chat-speed {
+  display: grid;
+  gap: 6px;
 }
 
 /* ---------- music ---------- */

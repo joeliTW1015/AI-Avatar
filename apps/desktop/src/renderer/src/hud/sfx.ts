@@ -34,6 +34,9 @@ export type Sfx =
   | 'scan'
   | 'card'
   | 'stop'
+  // the CyberLife boot / shutdown sequences
+  | 'boot'
+  | 'shutdown'
 
 let ctx: AudioContext | null = null
 let out: GainNode | null = null
@@ -87,8 +90,11 @@ function context(): AudioContext {
   return ctx
 }
 
+/** A sound that plays even with the interface sounds off (the boot / shutdown sequences) */
+let forced = false
+
 function audio(): { c: AudioContext; dry: GainNode; wet: AudioNode } | null {
-  if (!enabled || volume <= 0) return null
+  if ((!enabled && !forced) || volume <= 0) return null
   const c = context()
   return { c, dry: out!, wet: verb! }
 }
@@ -298,6 +304,35 @@ const SOUNDS: Record<Sfx, () => void> = {
     whoosh(false, 0.1)
     tone({ freq: 880, to: 440, dur: 0.2, gain: 0.06, type: 'triangle' })
   },
+  // Power-up (≈2.6 s, like the boot screen): a low swell, a scan sweep, then a rising glassy
+  // arpeggio that resolves into a bright chord as the last status line lands.
+  boot: () => {
+    tone({ freq: 82, to: 165, dur: 2.2, gain: 0.1, attack: 0.9, wet: 0.5 })
+    whoosh(true, 0.1)
+    tone({ freq: 200, to: 1800, dur: 1.6, gain: 0.03, type: 'sawtooth', attack: 0.5, wet: 0.8 })
+    for (const [f, at] of [
+      [523, 0.45],
+      [659, 0.75],
+      [784, 1.05],
+      [988, 1.35],
+      [1319, 1.65]
+    ])
+      tone({ freq: f, dur: 0.7, gain: 0.07, detune: 7, at, wet: 0.7 })
+    for (const f of [659, 988, 1319, 1976])
+      tone({ freq: f, dur: 1.6, gain: 0.05, detune: 6, at: 2.0, attack: 0.03, wet: 0.9 })
+  },
+  // Power-down (≈2 s): a falling answer to the boot arpeggio, then the low tone fades out.
+  shutdown: () => {
+    for (const [f, at] of [
+      [1319, 0],
+      [988, 0.28],
+      [784, 0.56],
+      [523, 0.84]
+    ])
+      tone({ freq: f, dur: 0.8, gain: 0.07, detune: 7, at, wet: 0.7 })
+    whoosh(false, 0.1)
+    tone({ freq: 165, to: 55, dur: 1.9, gain: 0.09, attack: 0.05, at: 0.3, wet: 0.5 })
+  },
   glitch: () => {
     whoosh(false, 0.08)
     for (const at of [0, 0.07, 0.11])
@@ -356,6 +391,47 @@ export function play(name: Sfx): void {
   }
 }
 
+/**
+ * The boot or shutdown sound at the given interface volume — played whether or not the
+ * interface sounds are on (Settings → CyberLife has its own switch for these). The game's own
+ * clips (boot.ogg / shutdown.ogg, mixed by services/sfx/fetch-dbh-sfx.sh) when they are there,
+ * else the synthesized ones.
+ */
+export function playBoot(name: 'boot' | 'shutdown', vol: number): void {
+  if (document.visibilityState !== 'visible' || vol <= 0) return
+  ;(window as unknown as { __sfxLog?: string[] }).__sfxLog?.push(name)
+  const synth = (): void => {
+    try {
+      volume = vol
+      if (out) out.gain.value = volume * 0.35
+      forced = true
+      SOUNDS[name]()
+    } catch {
+      // audio unavailable
+    } finally {
+      forced = false
+    }
+  }
+  let c: AudioContext
+  try {
+    c = context()
+  } catch {
+    return
+  }
+  void loadClip(c, name).then((buf) => {
+    if (!buf) return synth()
+    if (!clipGain) {
+      clipGain = c.createGain()
+      clipGain.connect(c.destination)
+    }
+    clipGain.gain.value = vol * 0.8
+    const src = c.createBufferSource()
+    src.buffer = buf
+    src.connect(clipGain)
+    src.start()
+  })
+}
+
 /* ---------- game clips ---------- */
 
 /** Interface sounds cut from the game (services/sfx/fetch-dbh-sfx.sh; gitignored) */
@@ -371,6 +447,9 @@ export type Clip =
   | 'mission-success'
   | 'mission-failed'
   | 'unlock'
+  // the boot / shutdown sequences (mixed from the others)
+  | 'boot'
+  | 'shutdown'
   // the menu sounds (UI_CLIPS)
   | 'ui-hover'
   | 'ui-click'
@@ -453,6 +532,8 @@ export function preloadClips(): void {
       'mission-success',
       'mission-failed',
       'unlock',
+      'boot',
+      'shutdown',
       ...Object.values(UI_CLIPS).map((u) => u.clip)
     ] as Clip[])
       void loadClip(c, n)

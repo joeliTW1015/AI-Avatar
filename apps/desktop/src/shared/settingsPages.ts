@@ -79,8 +79,8 @@ export const GROUPS: GroupDef[] = [
       {
         id: 'speaking',
         label: 'Speaking',
-        hint: '語言、字幕、語速、串流',
-        keys: 'tts 說話 字幕 subtitle 語速 speed 串流 streaming 位址 endpoint'
+        hint: '語言、字幕、語速（對話模式可單獨設定）、串流',
+        keys: 'tts 說話 字幕 subtitle 語速 speed 對話 chat 串流 streaming 位址 endpoint'
       },
       {
         id: 'dictation',
@@ -147,8 +147,8 @@ export const GROUPS: GroupDef[] = [
       {
         id: 'cyberlife',
         label: 'CyberLife',
-        hint: '開機畫面、章節卡、▲▼ 提示',
-        keys: 'boot 開機 關機 章節 chapter 關係 提示 notices dbh'
+        hint: '開機畫面與音效、章節卡、▲▼ 提示',
+        keys: 'boot 開機 關機 音效 sound 章節 chapter 關係 提示 notices dbh'
       },
       {
         id: 'pet',

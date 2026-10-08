@@ -462,7 +462,9 @@ export class Narrator {
         .slice(0, maxSegments)
         .map((sg, i) => (forceEmotion && i === 0 ? { ...sg, emotion } : sg)) ?? null
     await voiceReady?.catch(() => undefined)
-    if (this.tts.enabled) for (const sg of segs ?? []) await this.tts.synthesize(sg.speech, true)
+    if (this.tts.enabled)
+      for (const sg of segs ?? [])
+        await this.tts.synthesize(sg.speech, true, undefined, this.speedFor(mode))
     return {
       play: async () => {
         if (!segs) {
@@ -888,6 +890,12 @@ export class Narrator {
     })
   }
 
+  /** Her speaking speed on a page of this mode: chat pages may have their own (undefined: the voice setting's) */
+  private speedFor(mode: SessionMode): number | undefined {
+    const own = this.settings().chat.speedFactor
+    return mode === 'chat' && own > 0 ? own : undefined
+  }
+
   private async speakNow(
     line: SpokenLine,
     emotion: Emotion,
@@ -903,9 +911,14 @@ export class Narrator {
     const subtitleNow = (): string | undefined =>
       wantsSubtitle(this.settings()) ? line.subtitle : undefined
     const id = randomUUID()
+    const speed = this.speedFor(mode)
     // Streaming: show the subtitle now and play audio as it is generated. Cached lines are
     // already instant, so they keep the one-shot path.
-    if (this.settings().voice.streaming && this.tts.enabled && !this.tts.cached(line.speech)) {
+    if (
+      this.settings().voice.streaming &&
+      this.tts.enabled &&
+      !this.tts.cached(line.speech, speed)
+    ) {
       // Registered before the first chunk so an early "played" report isn't missed.
       const played = this.untilPlayed(id, ((words / WORDS_PER_SEC) * 1000 + 8000) * 2)
       this.emit({
@@ -932,14 +945,15 @@ export class Narrator {
         },
         () => seq !== this.sayingSeq,
         cacheable,
-        line.lang
+        line.lang,
+        speed
       )
       await chain
       this.emit({ t: 'say-end', id })
       await played
       return ok
     }
-    const audio = await this.tts.synthesize(line.speech, cacheable, line.lang)
+    const audio = await this.tts.synthesize(line.speech, cacheable, line.lang, speed)
     const track = audio ? await this.phonemes.analyzeWav(audio) : null
     // hush() came while this one was synthesizing; drop it.
     if (seq !== this.sayingSeq) return false

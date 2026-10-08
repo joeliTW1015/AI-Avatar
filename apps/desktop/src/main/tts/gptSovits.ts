@@ -32,6 +32,10 @@ const STREAMING_MODE = 1
  * Client for GPT-SoVITS `api_v2.py` (POST /tts). Returns WAV bytes, or null when voice is off
  * or the server is unavailable, so the avatar falls back to subtitles only.
  */
+/** Cache key of a line: lines spoken at their own speed are kept apart from the usual ones */
+const cacheKey = (text: string, speed?: number): string =>
+  speed === undefined ? text : `${speed}\u0000${text}`
+
 export class GptSovitsTts {
   private cache = new Map<string, ArrayBuffer>()
   private lastOk: boolean | null = null
@@ -75,21 +79,26 @@ export class GptSovitsTts {
     }
   }
 
-  async synthesize(text: string, cacheable = false, lang?: TtsLang): Promise<ArrayBuffer | null> {
+  async synthesize(
+    text: string,
+    cacheable = false,
+    lang?: TtsLang,
+    speed?: number
+  ): Promise<ArrayBuffer | null> {
     if (!this.enabled || !text.trim()) return null
-    const cached = lang ? undefined : this.cache.get(text)
+    const cached = lang ? undefined : this.cache.get(cacheKey(text, speed))
     if (cached) return cached.slice(0)
     this.live++
     try {
-      return await this.request(text, cacheable && !lang, lang)
+      return await this.request(text, cacheable && !lang, lang, speed)
     } finally {
       this.live--
     }
   }
 
   /** Cached audio for a line, if any (cached lines play whole, without streaming). */
-  cached(text: string): ArrayBuffer | null {
-    return this.cache.get(text)?.slice(0) ?? null
+  cached(text: string, speed?: number): ArrayBuffer | null {
+    return this.cache.get(cacheKey(text, speed))?.slice(0) ?? null
   }
 
   /**
@@ -103,7 +112,9 @@ export class GptSovitsTts {
     stale: () => boolean,
     cacheable = false,
     /** Speak in this language instead of the voice setting */
-    lang?: TtsLang
+    lang?: TtsLang,
+    /** Speaking speed instead of the voice setting's */
+    speed?: number
   ): Promise<boolean> {
     if (!this.enabled || !text.trim() || !(await this.loadWeights())) return false
     this.live++
@@ -112,7 +123,7 @@ export class GptSovitsTts {
     let sampleRate = 0
     let sent = false
     try {
-      const res = await this.post(text, STREAMING_MODE, 60_000, lang)
+      const res = await this.post(text, STREAMING_MODE, 60_000, lang, speed)
       if (!res.ok || !res.body)
         throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
       const reader = res.body.getReader()
@@ -152,7 +163,7 @@ export class GptSovitsTts {
       flush(true)
       if (!sent) throw new Error('empty audio')
       if (cacheable && gen === this.generation)
-        this.cache.set(text, toWav(Buffer.concat(parts), sampleRate))
+        this.cache.set(cacheKey(text, speed), toWav(Buffer.concat(parts), sampleRate))
       this.report(true, 'GPT-SoVITS online')
       return true
     } catch (err) {
@@ -167,7 +178,8 @@ export class GptSovitsTts {
     raw: string,
     streamingMode: number,
     timeoutMs: number,
-    langOverride?: TtsLang
+    langOverride?: TtsLang,
+    speed?: number
   ): Promise<Response> {
     const v = this.ch.config.voice
     const s = this.settings().voice
@@ -187,7 +199,7 @@ export class GptSovitsTts {
         batch_size: 1,
         media_type: 'wav',
         streaming_mode: streamingMode,
-        speed_factor: s.speedFactor
+        speed_factor: speed ?? s.speedFactor
       }),
       signal: AbortSignal.timeout(timeoutMs)
     })
@@ -222,15 +234,16 @@ export class GptSovitsTts {
   private async request(
     text: string,
     cacheable: boolean,
-    lang?: TtsLang
+    lang?: TtsLang,
+    speed?: number
   ): Promise<ArrayBuffer | null> {
     if (!this.enabled || !(await this.loadWeights())) return null
     const gen = this.generation
     try {
-      const res = await this.post(text, 0, 20_000, lang)
+      const res = await this.post(text, 0, 20_000, lang, speed)
       if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`)
       const buf = await res.arrayBuffer()
-      if (cacheable && gen === this.generation) this.cache.set(text, buf.slice(0))
+      if (cacheable && gen === this.generation) this.cache.set(cacheKey(text, speed), buf.slice(0))
       this.report(true, 'GPT-SoVITS online')
       return buf
     } catch (err) {
