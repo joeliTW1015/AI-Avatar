@@ -10,7 +10,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { createRequire } from 'node:module'
-import { basename, dirname, extname, isAbsolute, join, normalize, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, normalize, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { app, net } from 'electron'
@@ -252,38 +252,100 @@ export async function summarize(text: string): Promise<{ summary: string; memo: 
   return { summary, memo }
 }
 
-/** Bookmarks, highlights and notes as Markdown, plus an optional digest of the session's chat. */
-export async function exportNotes(s: AppSession, rel: string, withChat: boolean): Promise<string> {
-  const doc = docPath(s, rel)
-  const a = loadAnnotations(doc)
-  const pdf = extname(doc).toLowerCase() === '.pdf'
-  const where = (p: number): string => (pdf ? `p.${p}` : '')
-  const lines = [
-    `# ${basename(doc)} — 筆記`,
-    '',
-    `- 文件：${doc}`,
-    `- 匯出：${new Date().toLocaleString()}`,
-    ''
-  ]
+/** A file's bookmarks, highlights and notes as Markdown sections (`h` = heading level) */
+function notesOf(doc: string, a: StudyAnnotations, h: number): string[] {
+  const paged = ['pdf', 'office'].includes(studyKind(basename(doc)) ?? '')
+  const where = (p: number): string => (paged ? `p.${p}` : '')
+  const hh = '#'.repeat(h)
+  const lines: string[] = []
   if (a.bookmarks.length) {
-    lines.push('## 書籤', '')
+    lines.push(`${hh} 書籤`, '')
     for (const b of [...a.bookmarks].sort((x, y) => x.page - y.page || (x.at ?? 0) - (y.at ?? 0)))
       lines.push(`- ${where(b.page) ? `${where(b.page)} · ` : ''}${b.label}`)
     lines.push('')
   }
   if (a.highlights.length) {
-    lines.push('## 重點與註解', '')
+    lines.push(`${hh} 重點與註解`, '')
     let page = -1
-    for (const h of [...a.highlights].sort(
-      (x, y) => x.page - y.page || x.createdAt - y.createdAt
+    for (const x of [...a.highlights].sort(
+      (p, q) => p.page - q.page || p.createdAt - q.createdAt
     )) {
-      if (pdf && h.page !== page) {
-        page = h.page
-        lines.push(`### ${where(page)}`, '')
+      if (paged && x.page !== page) {
+        page = x.page
+        lines.push(`${hh}# ${where(page)}`, '')
       }
-      lines.push(`> ${h.text.replace(/\s+/g, ' ').trim()}`, '')
-      if (h.note) lines.push(`註解：${h.note.trim()}`, '')
+      lines.push(`> ${x.text.replace(/\s+/g, ' ').trim()}`, '')
+      if (x.note) lines.push(`註解：${x.note.trim()}`, '')
     }
+  }
+  return lines
+}
+
+/** Every annotated file under a folder (that still exists), by path */
+function annotatedUnder(root: string): { doc: string; a: StudyAnnotations }[] {
+  const out: { doc: string; a: StudyAnnotations }[] = []
+  let names: string[] = []
+  try {
+    names = readdirSync(annotationsDir()).filter((n) => n.endsWith('.json'))
+  } catch {
+    return out
+  }
+  for (const n of names) {
+    try {
+      const a = JSON.parse(readFileSync(join(annotationsDir(), n), 'utf8')) as StudyAnnotations
+      const r = relative(root, a.doc ?? '')
+      if (!a.doc || !r || r.startsWith('..') || isAbsolute(r) || !existsSync(a.doc)) continue
+      if (a.bookmarks?.length || a.highlights?.length)
+        out.push({ doc: a.doc, a: { ...emptyAnnotations(a.doc), ...a } })
+    } catch {
+      // an unreadable file is skipped
+    }
+  }
+  return out.sort((x, y) => x.doc.localeCompare(y.doc, undefined, { numeric: true }))
+}
+
+/**
+ * Bookmarks, highlights and notes as Markdown — of one file, or of every file in the studied
+ * folder (a section per file) — plus an optional digest of the session's chat.
+ */
+export async function exportNotes(
+  s: AppSession,
+  rel: string,
+  withChat: boolean,
+  folder = false
+): Promise<string> {
+  const root = studyRoot(s)
+  const lines: string[] = []
+  let empty: boolean
+  if (folder && s.folder) {
+    const files = annotatedUnder(s.folder)
+    lines.push(
+      `# ${basename(s.folder)} — 筆記`,
+      '',
+      `- 資料夾：${s.folder}`,
+      `- 匯出：${new Date().toLocaleString()}`,
+      `- 檔案：${files.length}`,
+      ''
+    )
+    for (const f of files)
+      lines.push(
+        `## ${relative(root, f.doc).split(/[\\/]/).join('/')}`,
+        '',
+        ...notesOf(f.doc, f.a, 3)
+      )
+    empty = !files.length
+  } else {
+    const doc = docPath(s, rel)
+    const a = loadAnnotations(doc)
+    lines.push(
+      `# ${basename(doc)} — 筆記`,
+      '',
+      `- 文件：${doc}`,
+      `- 匯出：${new Date().toLocaleString()}`,
+      '',
+      ...notesOf(doc, a, 2)
+    )
+    empty = !a.bookmarks.length && !a.highlights.length
   }
   if (withChat && s.claudeSessionId) {
     const msgs = await getSessionMessages(s.claudeSessionId, { dir: s.cwd }).catch(() => [])
@@ -302,7 +364,7 @@ export async function exportNotes(s: AppSession, rel: string, withChat: boolean)
       .join('\n\n')
     if (said.trim()) {
       const digest = await askOnce(
-        'Turn these tutoring answers into concise study notes in Traditional Chinese (Taiwan), technical terms in English: group by topic with short headings and bullets; keep formulas (LaTeX) and key examples. Output only the notes.',
+        'Turn these tutoring answers into concise study notes in Traditional Chinese (Taiwan), technical terms in English: group by topic with short headings and bullets; keep formulas (LaTeX) and key examples; keep the file and page a point comes from when the answer says it. Output only the notes.',
         said.slice(-60_000),
         STUDY_HELPER_MODEL,
         'study'
@@ -310,8 +372,7 @@ export async function exportNotes(s: AppSession, rel: string, withChat: boolean)
       lines.push('## 對話重點', '', digest, '')
     }
   }
-  if (!a.bookmarks.length && !a.highlights.length && !withChat)
-    lines.push('_（還沒有書籤、重點或註解）_', '')
+  if (empty && !withChat) lines.push('_（還沒有書籤、重點或註解）_', '')
   return lines.join('\n')
 }
 
@@ -343,7 +404,9 @@ export async function serveDocFile(
   const file = join(base, normalize(decodeURIComponent(url.pathname)))
   const r = relative(base, file)
   if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
-  const res = await net.fetch(pathToFileURL(file).toString())
+  // A picture the document names but the folder lacks: a plain 404, not an error.
+  const res = await net.fetch(pathToFileURL(file).toString()).catch(() => null)
+  if (!res) return new Response('Not found', { status: 404 })
   const headers = new Headers(res.headers)
   headers.set('access-control-allow-origin', '*')
   return new Response(res.body, { status: res.status, headers })

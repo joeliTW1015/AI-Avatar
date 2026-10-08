@@ -4206,6 +4206,26 @@ html.pet body {
 .quiz-kinds {
   flex-wrap: wrap;
 }
+.quiz-files {
+  display: grid;
+  gap: 2px;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--hairline-soft);
+  padding: 4px 6px;
+}
+.quiz-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.quiz-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .reader-main {
   position: relative;

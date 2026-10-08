@@ -1085,7 +1085,13 @@ export interface AppApi {
   /** Study: a screenshot of part of the window (CSS pixels), as base64 PNG */
   studyCapture(rect: { x: number; y: number; width: number; height: number }): Promise<string>
   /** Study: write bookmarks, highlights and notes (and optionally a chat digest) as Markdown */
-  studyExportNotes(page: string, rel: string, withChat: boolean): Promise<string | null>
+  studyExportNotes(
+    page: string,
+    rel: string,
+    withChat: boolean,
+    /** Every annotated file of the folder, a section each */
+    folder?: boolean
+  ): Promise<string | null>
   /** Files in a chat / study page's own folder (default: the active page), newest first */
   listSessionFiles(page?: string): Promise<SessionFile[]>
   /** Open a file from a chat / study folder with its default app */

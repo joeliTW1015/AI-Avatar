@@ -825,19 +825,23 @@ app.whenReady().then(() => {
     reading++
     rt.narrator.hush()
   })
-  ipcMain.handle('study:export', async (_e, pageId: string, rel: string, withChat: boolean) => {
-    const s = studySession(pageId)
-    const md = await study.exportNotes(s, rel, withChat)
-    const stem = basename(rel || 'notes').replace(/\.[^.]+$/, '')
-    const res = await dialog.showSaveDialog(mainWindow!, {
-      title: 'Export notes',
-      defaultPath: join(s.cwd, `notes-${stem}.md`),
-      filters: [{ name: 'Markdown', extensions: ['md'] }]
-    })
-    if (res.canceled || !res.filePath) return null
-    writeFileSync(res.filePath, md)
-    return res.filePath
-  })
+  ipcMain.handle(
+    'study:export',
+    async (_e, pageId: string, rel: string, withChat: boolean, folder?: boolean) => {
+      const s = studySession(pageId)
+      const all = !!folder && !!s.folder
+      const md = await study.exportNotes(s, rel, withChat, all)
+      const stem = (all ? basename(s.folder!) : basename(rel || 'notes')).replace(/\.[^.]+$/, '')
+      const res = await dialog.showSaveDialog(mainWindow!, {
+        title: 'Export notes',
+        defaultPath: join(s.cwd, `notes-${stem}.md`),
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      })
+      if (res.canceled || !res.filePath) return null
+      writeFileSync(res.filePath, md)
+      return res.filePath
+    }
+  )
 
   ipcMain.handle('app:pick-directory', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, {

@@ -243,19 +243,30 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
     }
   }, [change])
 
-  const sendQuiz = (from: number, to: number, count: number, kind: string, pdf: boolean): void => {
-    const range = pdf ? `第 ${from}–${to} 頁` : '這份文件'
-    ask(
-      page,
-      `請根據${range}的內容出 ${count} 題${kind}來考我。一次只出一題，等我作答後再批改、詳細講解，然後出下一題。全部結束後，把題目、我的答案、正確答案和評語整理存成 quiz.md。`
-    )
+  const sendQuiz = (
+    scope: QuizScope,
+    count: number,
+    kind: string,
+    rel: string,
+    pdf: boolean
+  ): void => {
+    const how =
+      '一次只出一題，等我作答後再批改、詳細講解，然後出下一題。全部結束後，把題目、我的答案、正確答案和評語整理存成 quiz.md。'
+    const cite = '每題註明出處（檔名和頁碼）。先用 Grep 和頁面文字找出重點，不要把檔案整份讀完。'
+    const text =
+      scope.kind === 'folder'
+        ? `請根據整個資料夾的教材出 ${count} 題${kind}來考我，盡量涵蓋不同檔案的重點。${cite}${how}`
+        : scope.kind === 'files'
+          ? `請根據這幾份檔案的內容出 ${count} 題${kind}來考我：\n${scope.files.map((f) => `- ${f}`).join('\n')}\n${cite}${how}`
+          : `請根據 ${rel}${pdf ? ` 第 ${scope.from}–${scope.to} 頁` : ''}的內容出 ${count} 題${kind}來考我。${how}`
+    ask(page, text)
     setMenu(null)
   }
 
-  const exportNotes = async (rel: string, withChat: boolean): Promise<void> => {
+  const exportNotes = async (rel: string, withChat: boolean, folder = false): Promise<void> => {
     setMenu(null)
     try {
-      const to = await window.api.studyExportNotes(page.id, rel, withChat)
+      const to = await window.api.studyExportNotes(page.id, rel, withChat, folder)
       if (to) toast(`Notes saved: ${to.split(/[\\/]/).pop()}`, 'info')
     } catch (err) {
       toast(errText(err))
@@ -364,7 +375,7 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
         <div className="reader-pop-anchor">
           <button
             className="btn-quiet"
-            disabled={!cur}
+            disabled={!cur && !!ws.single}
             onClick={() => setMenu((m) => (m === 'quiz' ? null : 'quiz'))}
           >
             Quiz
@@ -372,29 +383,52 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
           {menu === 'quiz' && (
             <QuizPopover
               key={cur}
+              folder={!ws.single}
+              file={cur}
+              tabs={openFiles(layout)}
               pdf={curPdf}
               cur={curPos.page}
               pages={curPos.pages}
-              onSend={(from, to, count, kind) => sendQuiz(from, to, count, kind, curPdf)}
+              onSend={(scope, count, kind) => sendQuiz(scope, count, kind, cur, curPdf)}
             />
           )}
         </div>
         <div className="reader-pop-anchor">
           <button
             className="btn-quiet"
-            disabled={!cur}
+            disabled={!cur && !!ws.single}
             onClick={() => setMenu((m) => (m === 'export' ? null : 'export'))}
           >
             Export
           </button>
           {menu === 'export' && (
             <div className="reader-pop" role="menu">
-              <button className="reader-pop-item" onClick={() => void exportNotes(cur, false)}>
-                Notes of {baseName(cur)} (bookmarks, highlights, notes)
-              </button>
-              <button className="reader-pop-item" onClick={() => void exportNotes(cur, true)}>
-                Notes + chat digest
-              </button>
+              {cur && (
+                <>
+                  <button className="reader-pop-item" onClick={() => void exportNotes(cur, false)}>
+                    Notes of {baseName(cur)} (bookmarks, highlights, notes)
+                  </button>
+                  <button className="reader-pop-item" onClick={() => void exportNotes(cur, true)}>
+                    Notes of {baseName(cur)} + chat digest
+                  </button>
+                </>
+              )}
+              {!ws.single && (
+                <>
+                  <button
+                    className="reader-pop-item"
+                    onClick={() => void exportNotes(cur, false, true)}
+                  >
+                    Notes of the whole folder (a section per file)
+                  </button>
+                  <button
+                    className="reader-pop-item"
+                    onClick={() => void exportNotes(cur, true, true)}
+                  >
+                    Whole folder + chat digest
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -637,25 +671,76 @@ function Group({
   )
 }
 
+/** What a quiz covers: the focused file (PDF: a page range), some open files, or the whole folder */
+type QuizScope =
+  | { kind: 'file'; from: number; to: number }
+  | { kind: 'files'; files: string[] }
+  | { kind: 'folder' }
+
 function QuizPopover({
+  folder,
+  file,
+  tabs,
   pdf,
   cur,
   pages,
   onSend
 }: {
+  /** A folder session (more than one file to choose from) */
+  folder: boolean
+  /** The focused file ('' = none) */
+  file: string
+  /** Files open in tabs */
+  tabs: string[]
   pdf: boolean
   cur: number
   pages: number
-  onSend: (from: number, to: number, count: number, kind: string) => void
+  onSend: (scope: QuizScope, count: number, kind: string) => void
 }): React.JSX.Element {
+  const [scope, setScope] = useState<QuizScope['kind']>(file ? 'file' : 'folder')
+  const [picked, setPicked] = useState<string[]>(tabs)
   const [from, setFrom] = useState(cur)
   const [to, setTo] = useState(Math.min(pages, cur + 4))
   const [count, setCount] = useState(5)
   const [kind, setKind] = useState('題（選擇題和問答題混合）')
+  const ready = scope !== 'files' || picked.length > 0
   return (
     <div className="reader-pop quiz-pop">
       <div className="label">Quiz me</div>
-      {pdf && (
+      {folder && (
+        <div className="modes quiz-kinds" role="group" aria-label="Quiz on">
+          <button aria-pressed={scope === 'file'} disabled={!file} onClick={() => setScope('file')}>
+            This file
+          </button>
+          <button
+            aria-pressed={scope === 'files'}
+            disabled={tabs.length < 2}
+            onClick={() => setScope('files')}
+          >
+            Open files
+          </button>
+          <button aria-pressed={scope === 'folder'} onClick={() => setScope('folder')}>
+            Whole folder
+          </button>
+        </div>
+      )}
+      {scope === 'files' && (
+        <div className="quiz-files">
+          {tabs.map((t) => (
+            <label key={t} className="quiz-file" title={t}>
+              <input
+                type="checkbox"
+                checked={picked.includes(t)}
+                onChange={(e) =>
+                  setPicked((p) => (e.target.checked ? [...p, t] : p.filter((x) => x !== t)))
+                }
+              />
+              <span>{t}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {scope === 'file' && pdf && (
         <label className="quiz-row">
           <span>Pages</span>
           <input
@@ -699,7 +784,18 @@ function QuizPopover({
       </div>
       <button
         className="btn btn-primary"
-        onClick={() => onSend(Math.min(from, to), Math.max(from, to), count, kind.slice(1))}
+        disabled={!ready}
+        onClick={() =>
+          onSend(
+            scope === 'file'
+              ? { kind: 'file', from: Math.min(from, to), to: Math.max(from, to) }
+              : scope === 'files'
+                ? { kind: 'files', files: tabs.filter((t) => picked.includes(t)) }
+                : { kind: 'folder' },
+            count,
+            kind.slice(1)
+          )
+        }
       >
         Start quiz
       </button>

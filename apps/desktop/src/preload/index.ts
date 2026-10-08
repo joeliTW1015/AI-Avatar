@@ -108,8 +108,8 @@ const api: AppApi = {
   studyRead: (page, rel, chunks, full) => ipcRenderer.invoke('study:read', page, rel, chunks, full),
   studyStopReading: () => ipcRenderer.invoke('study:stop'),
   studyCapture: (rect) => ipcRenderer.invoke('study:capture', rect),
-  studyExportNotes: (page, rel, withChat) =>
-    ipcRenderer.invoke('study:export', page, rel, withChat),
+  studyExportNotes: (page, rel, withChat, folder) =>
+    ipcRenderer.invoke('study:export', page, rel, withChat, folder),
   listSessionFiles: (page) => ipcRenderer.invoke('files:list', page),
   openSessionFile: (path) => ipcRenderer.invoke('files:open', path),
   saveSessionFileAs: (path) => ipcRenderer.invoke('files:save-as', path),
