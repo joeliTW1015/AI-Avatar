@@ -149,7 +149,13 @@ export class UsageLog {
   async totals(
     since: number,
     until = Infinity
-  ): Promise<{ turns: number; costUsd: number; projects: string[] }> {
+  ): Promise<{
+    turns: number
+    costUsd: number
+    projects: string[]
+    inputTokens: number
+    outputTokens: number
+  }> {
     await this.writing
     let text = ''
     try {
@@ -159,6 +165,8 @@ export class UsageLog {
     }
     let turns = 0
     let costUsd = 0
+    let inputTokens = 0
+    let outputTokens = 0
     const projects = new Set<string>()
     for (const line of text.split('\n')) {
       if (!line.trim()) continue
@@ -172,10 +180,12 @@ export class UsageLog {
       if (rec.k === 'turn') {
         turns++
         costUsd += rec.costUsd
+        inputTokens += rec.input ?? 0
+        outputTokens += rec.output ?? 0
         if (rec.cwd) projects.add(rec.cwd)
       } else if (rec.k === 'helper') costUsd += rec.costUsd
     }
-    return { turns, costUsd, projects: [...projects] }
+    return { turns, costUsd, projects: [...projects], inputTokens, outputTokens }
   }
 
   /** When the user last finished a turn with Claude (null when there is no history). */

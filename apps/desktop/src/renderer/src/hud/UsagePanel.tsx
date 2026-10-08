@@ -21,7 +21,8 @@ const HELPER_NAMES = {
   memory: 'Memory consolidation',
   dictation: 'Dictation clean-up',
   git: 'Commit messages',
-  study: 'Study (translations, summaries)'
+  study: 'Study (translations, summaries)',
+  briefing: 'Daily briefing (news, weather)'
 }
 
 const pct = (part: number, whole: number): string =>

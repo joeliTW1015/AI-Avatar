@@ -71,13 +71,58 @@ export function QuestionCard(): React.JSX.Element | null {
 }
 
 const money = (v: number): string => `$${v.toFixed(v < 10 ? 2 : 0)}`
-const pct = (v: number | null): string => (v === null ? '—' : `${Math.round(v * 100)}%`)
+const tokens = (n: number): string =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n)
+const ago = (ts: number): string => {
+  const m = Math.max(1, Math.round((Date.now() - ts) / 60_000))
+  return m < 60
+    ? `${m}m ago`
+    : m < 1440
+      ? `${Math.round(m / 60)}h ago`
+      : `${Math.round(m / 1440)}d ago`
+}
+
+/** A weather / news section: a scanning placeholder while it loads, then it unfolds. */
+function FeedSection({
+  title,
+  loading,
+  children
+}: {
+  title: string
+  loading: boolean
+  children: React.ReactNode
+}): React.JSX.Element | null {
+  if (!loading && !children) return null
+  return (
+    <>
+      <dt className="label">{title}</dt>
+      <dd>
+        {loading ? (
+          <div className="feed-loading" aria-busy="true">
+            <span className="label">ANALYZING…</span>
+            <span className="feed-cells">
+              {Array.from({ length: 8 }, (_, i) => (
+                <i key={i} style={{ animationDelay: `${i * 90}ms` }} />
+              ))}
+            </span>
+            <span className="feed-scan" />
+          </div>
+        ) : (
+          <div className="feed-ready">{children}</div>
+        )}
+      </dd>
+    </>
+  )
+}
 
 /** The morning briefing: what she summarized out loud, in detail. */
 export function BriefingCard(): React.JSX.Element | null {
   const b = useStore((s) => s.briefing)
+  const feed = useStore((s) => s.briefingFeed)
   const title = useDecode(b ? 'DAILY BRIEFING' : '', 400)
   if (!b) return null
+  const loading = feed === 'loading'
+  const data = typeof feed === 'object' ? feed : null
   return (
     <div className="dbh-card briefing-card" role="region" aria-label="Daily briefing">
       <div className="dbh-card-head">
@@ -91,66 +136,83 @@ export function BriefingCard(): React.JSX.Element | null {
         </button>
       </div>
       <dl className="briefing-list">
-        <dt className="label">Yesterday</dt>
+        <dt className="label">Today</dt>
         <dd>
-          {b.yesterday.turns
-            ? `${b.yesterday.turns} turns · ${money(b.yesterday.costUsd)}${b.yesterday.projects.length ? ` · ${b.yesterday.projects.slice(0, 3).join(', ')}` : ''}`
-            : 'No work recorded'}
-        </dd>
-        {b.projects.length > 0 && (
-          <>
-            <dt className="label">Projects</dt>
-            <dd>
-              {b.projects.map((p) => (
-                <div key={p.cwd} className="briefing-row" title={p.cwd}>
-                  <span>{p.name}</span>
-                  <span className="briefing-dim">
-                    {p.changed ? `${p.changed} changed` : 'clean'}
-                    {p.ahead ? ` · ↑${p.ahead}` : ''}
-                    {p.behind ? ` · ↓${p.behind}` : ''}
-                  </span>
-                </div>
-              ))}
-            </dd>
-          </>
-        )}
-        <dt className="label">Plan usage</dt>
-        <dd>
-          5H {pct(b.usage.fiveHour)} · WEEK {pct(b.usage.week)}
-        </dd>
-        {(b.todos.open.length > 0 || b.todos.done.length > 0) && (
-          <>
-            <dt className="label">To-do</dt>
-            <dd>
-              {b.todos.open.slice(0, 4).map((t) => (
+          {b.todos.open.length ? (
+            <>
+              {b.todos.open.slice(0, 5).map((t) => (
                 <div key={t} className="briefing-row">
                   <span>{t}</span>
                 </div>
               ))}
-              {b.todos.open.length > 4 && (
-                <div className="briefing-dim">+{b.todos.open.length - 4} more</div>
+              {b.todos.open.length > 5 && (
+                <div className="briefing-dim">+{b.todos.open.length - 5} more</div>
               )}
-              {b.todos.done.length > 0 && (
-                <div className="briefing-dim">{b.todos.done.length} done yesterday</div>
+            </>
+          ) : (
+            <span className="briefing-dim">Nothing open</span>
+          )}
+        </dd>
+        <dt className="label">Yesterday</dt>
+        <dd>
+          {b.todos.done.length > 0 && (
+            <>
+              {b.todos.done.slice(0, 4).map((t) => (
+                <div key={t} className="briefing-row">
+                  <span>✓ {t}</span>
+                </div>
+              ))}
+              {b.todos.done.length > 4 && (
+                <div className="briefing-dim">+{b.todos.done.length - 4} more done</div>
               )}
-            </dd>
-          </>
-        )}
-        {b.timers.length > 0 && (
+            </>
+          )}
+          <div className="briefing-dim">
+            {b.yesterday.turns
+              ? `${b.yesterday.turns} turns · ${money(b.yesterday.costUsd)} · ${tokens(b.yesterday.inputTokens)} in / ${tokens(b.yesterday.outputTokens)} out`
+              : 'No work recorded'}
+          </div>
+        </dd>
+        {b.incoming.length > 0 && (
           <>
-            <dt className="label">Today</dt>
+            <dt className="label">Incoming</dt>
             <dd>
-              {b.timers.map((t) => (
-                <div key={`${t.label}${t.at}`} className="briefing-row">
-                  <span>{t.label}</span>
-                  <span className="briefing-dim">
-                    {new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
+              {b.incoming.map((p) => (
+                <div key={p.project} className="briefing-commits">
+                  <div className="briefing-dim">{p.project}</div>
+                  {p.commits.map((c) => (
+                    <div key={c.time + c.title} className="briefing-row">
+                      <span>{c.title}</span>
+                      <span className="briefing-dim">
+                        {c.author} · {ago(c.time)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               ))}
             </dd>
           </>
         )}
+        <FeedSection title="Weather" loading={loading}>
+          {data?.weather.length
+            ? data.weather.map((w) => (
+                <div key={w.city} className="briefing-row">
+                  <span>{w.city}</span>
+                  <span className="briefing-dim">{w.line}</span>
+                </div>
+              ))
+            : null}
+        </FeedSection>
+        <FeedSection title="News" loading={loading}>
+          {data?.news.length
+            ? data.news.map((n, i) => (
+                <div key={i} className="briefing-news">
+                  <span className="briefing-tag">{n.region}</span>
+                  <span>{n.text}</span>
+                </div>
+              ))
+            : null}
+        </FeedSection>
       </dl>
     </div>
   )

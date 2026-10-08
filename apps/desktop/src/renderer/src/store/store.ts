@@ -24,6 +24,7 @@ import type {
   MusicState,
   BondState,
   Briefing,
+  BriefingFeed,
   Question,
   NoticeKind,
   TodoItem
@@ -191,6 +192,8 @@ interface State extends LogState {
   question: Question | null
   /** The morning briefing card (until dismissed) */
   briefing: Briefing | null
+  /** The briefing's weather and news: 'loading' while they are fetched, 'none' when they could not be had */
+  briefingFeed: BriefingFeed | 'loading' | 'none'
   /** A chapter card being shown */
   chapter: { title: string; place: string; at: number } | null
   /** The app is closing */
@@ -533,6 +536,7 @@ export const useStore = create<State>((set, get) => ({
   moments: [],
   question: null,
   briefing: null,
+  briefingFeed: 'none',
   chapter: null,
   shuttingDown: false,
   alarmHere: false,
@@ -588,7 +592,8 @@ export const useStore = create<State>((set, get) => ({
     set((s) => ({ moments: [...s.moments.slice(-3), { ...m, id: ++toastSeq } as DbhMoment] }))
   },
   dropMoment: (id) => set((s) => ({ moments: s.moments.filter((m) => m.id !== id) })),
-  setBriefing: (briefing) => set({ briefing }),
+  setBriefing: (briefing) =>
+    set({ briefing, ...(briefing ? {} : { briefingFeed: 'none' as const }) }),
   setQuestion: (question) => set({ question }),
   setChapter: (chapter) => set({ chapter }),
   setAlarmHere: (alarmHere) => set({ alarmHere }),
@@ -745,7 +750,10 @@ export const useStore = create<State>((set, get) => ({
         set({ question: ev.question })
         break
       case 'briefing':
-        set({ briefing: ev.briefing })
+        set({ briefing: ev.briefing, briefingFeed: 'loading' })
+        break
+      case 'briefing-feed':
+        set({ briefingFeed: ev.feed ?? 'none' })
         break
       case 'chapter':
         set({ chapter: { title: ev.title, place: ev.place, at: ev.at } })

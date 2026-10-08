@@ -4,6 +4,7 @@ import type {
   AvatarEvent,
   AvatarMotion,
   Briefing,
+  BriefingFeed,
   Question,
   ClaudeEvent,
   Emotion,
@@ -251,31 +252,46 @@ export class Narrator {
     const n = this.settings().narrator
     if (!n.enabled || !n.speakOn.welcome) return null
     this.touch()
-    const projects = b.projects
+    const incoming = b.incoming
       .map(
         (p) =>
-          `${p.name}: ${p.changed} uncommitted files${p.ahead ? `, ${p.ahead} commits not pushed` : ''}${p.behind ? `, ${p.behind} behind` : ''}`
+          `${p.project}: ${p.commits.length} new commit${p.commits.length > 1 ? 's' : ''} from others (latest "${p.commits[0].title}" by ${p.commits[0].author})`
       )
       .join('; ')
     const event = [
       `[Morning briefing] The user just opened this app for the first time today. It is ${clock()}. ${TIME_NOTE}`,
-      `Yesterday: ${b.yesterday.turns} turns with Claude${b.yesterday.projects.length ? ` on ${b.yesterday.projects.join(', ')}` : ''}.`,
-      projects ? `Projects: ${projects}.` : 'No open projects to report.',
-      b.usage.fiveHour !== null || b.usage.week !== null
-        ? `Plan usage: 5-hour window ${Math.round((b.usage.fiveHour ?? 0) * 100)}%, week ${Math.round((b.usage.week ?? 0) * 100)}%.`
-        : '',
+      b.yesterday.turns
+        ? `Yesterday: ${b.yesterday.turns} turns with Claude, about $${b.yesterday.costUsd.toFixed(2)}.`
+        : 'Yesterday: no work with Claude.',
       b.todos.open.length || b.todos.done.length
-        ? `To-do list: ${b.todos.done.length ? `finished in the last day: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
+        ? `To-do list: ${b.todos.done.length ? `finished yesterday: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
         : '',
-      b.timers.length
-        ? `Reminders today: ${b.timers.map((t) => `"${t.label}" at ${new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', ')}.`
-        : '',
-      "Greet them as CyberLife's host and give a two-sentence briefing: the one or two things that matter most (unfinished work, open to-do items, unpushed commits, a reminder, heavy usage). The details are shown on a card, so do not list everything.",
-      'Only mention what is written above; never invent work, changes, commits or reminders. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
+      incoming ? `Teammates pushed work not pulled yet: ${incoming}.` : '',
+      "Greet them as CyberLife's host and give a two-sentence briefing: pick the one or two things that matter most (open to-do items, what got finished, new commits from others) and comment on them briefly. The details are shown on a card, so do not list everything. The weather and news come right after, so do not mention them.",
+      'Only mention what is written above; never invent work, changes or commits. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
     ]
       .filter(Boolean)
       .join('\n')
     return this.prepare(event, 'welcome', 'happy', true, 'work', 2, voiceReady)
+  }
+
+  /** Once the briefing's weather and news are in: a short remark on what stands out, not a recital. */
+  async briefingFeedRemark(feed: BriefingFeed): Promise<void> {
+    const n = this.settings().narrator
+    if (!n.enabled || !n.speakOn.welcome) return
+    const event = [
+      '[Morning briefing, weather and news] You have just given the first part of the briefing. The details are on the card; pick only what stands out.',
+      feed.weather.length
+        ? `Weather today: ${feed.weather.map((w) => `${w.city}: ${w.line}`).join('; ')}.`
+        : '',
+      feed.news.length
+        ? `Top news:\n${feed.news.map((x, i) => `${i + 1}. [${x.region}] ${x.text}`).join('\n')}`
+        : '',
+      'Say at most two sentences: one notable thing about the weather (rain, a cold or hot day, a big gap between the two cities) only if there is one, and a brief reaction to one or two of the news items. Do not list or read out everything. Stay within what is written above and add no facts. Output one line of JSON only.'
+    ]
+      .filter(Boolean)
+      .join('\n')
+    await this.remark(event, 'ack', 'neutral', false, 'work', 2)
   }
 
   /**

@@ -47,9 +47,9 @@ export class TodoService {
     return this.items.filter((t) => !t.doneAt)
   }
 
-  /** Finished since `since` (epoch ms) */
-  doneSince(since: number): TodoEntry[] {
-    return this.items.filter((t) => t.doneAt && t.doneAt >= since)
+  /** Finished since `since` (epoch ms), before `until` when given */
+  doneSince(since: number, until = Infinity): TodoEntry[] {
+    return this.items.filter((t) => t.doneAt && t.doneAt >= since && t.doneAt < until)
   }
 
   add(text: string, quiet = false): TodoEntry {

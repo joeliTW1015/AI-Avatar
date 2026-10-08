@@ -50,6 +50,8 @@ export function useSfx(): void {
       // Cards arriving on the stage
       if ((s.briefing && !prev.briefing) || (s.question && !prev.question)) play('card')
       if (s.chapter && s.chapter !== prev.chapter) play('card')
+      // The briefing's weather and news finished loading
+      if (prev.briefingFeed === 'loading' && typeof s.briefingFeed === 'object') play('complete')
       // A message sent (the active page's newest item is the user's and is new)
       const last = s.items.at(-1)
       if (

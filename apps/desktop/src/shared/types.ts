@@ -523,12 +523,35 @@ export interface Question {
 /** The morning briefing shown with her first greeting of the day */
 export interface Briefing {
   date: string
-  yesterday: { turns: number; costUsd: number; projects: string[] }
-  projects: { name: string; cwd: string; changed: number; ahead: number; behind: number }[]
-  usage: { fiveHour: number | null; week: number | null }
-  timers: { label: string; at: number }[]
-  /** The user's to-do list: what is open, and what got done in the last day */
+  /** The previous day (5 AM to 5 AM) */
+  yesterday: { turns: number; costUsd: number; inputTokens: number; outputTokens: number }
+  /** Commits other people pushed to a project's remote that are not pulled yet */
+  incoming: {
+    project: string
+    commits: { title: string; author: string; time: number }[]
+  }[]
+  /** The user's to-do list: what is open, and what got done yesterday */
   todos: { open: string[]; done: string[] }
+}
+
+/** Today's weather in one city */
+export interface BriefingWeather {
+  city: string
+  /** Her words: a short English line with the temperature and the rain */
+  line: string
+}
+
+/** A digest item: one point synthesized from several outlets */
+export interface BriefingNews {
+  text: string
+  region: 'TW' | 'INT'
+  sources: string[]
+}
+
+/** The slow part of the briefing (weather, news), sent when it is ready */
+export interface BriefingFeed {
+  weather: BriefingWeather[]
+  news: BriefingNews[]
 }
 
 /** An item on the user's own to-do list */
@@ -769,7 +792,7 @@ export interface UsageDay {
 
 /** The app's own small-model calls, per purpose */
 export interface HelperUsageTotal {
-  kind: 'narrator' | 'memory' | 'dictation' | 'git' | 'study'
+  kind: 'narrator' | 'memory' | 'dictation' | 'git' | 'study' | 'briefing'
   costUsd: number
   calls: number
   inputTokens: number
@@ -849,6 +872,8 @@ export type AvatarEvent =
   | { t: 'question'; question: Question | null }
   /** The morning briefing card */
   | { t: 'briefing'; briefing: Briefing }
+  /** Weather and news for the briefing card; null when they could not be had */
+  | { t: 'briefing-feed'; feed: BriefingFeed | null }
   /** A new chapter of work */
   | { t: 'chapter'; title: string; place: string; at: number }
   /** The app is closing: show the shutdown screen */

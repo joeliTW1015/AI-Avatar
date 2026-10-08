@@ -24,7 +24,8 @@ import { claudeCli, openTerminal } from './terminal'
 import { TimerService } from './timers'
 import { TodoService } from './todos'
 import { MusicService } from './music'
-import { BondService, today } from './bond'
+import { BondService, dayStart, today } from './bond'
+import { fetchBriefingFeed } from './briefingFeed'
 import { askOnce } from './claude/helper'
 import { QUESTIONS, nextQuestion } from './questionnaire'
 import { provideAvatarTools } from './claude/avatarTools'
@@ -1429,9 +1430,8 @@ app.whenReady().then(() => {
   let pendingQuestion: Question | null = null
 
   const buildBriefing = async (): Promise<Briefing> => {
-    const start = new Date()
-    start.setHours(0, 0, 0, 0)
-    const y = await usage.totals(start.getTime() - 86_400_000, start.getTime())
+    const start = dayStart()
+    const y = await usage.totals(start - 86_400_000, start)
     const work = [
       ...new Map(
         registry
@@ -1441,40 +1441,24 @@ app.whenReady().then(() => {
           .map((x) => [x.cwd, x] as const)
       ).values()
     ].slice(0, 4)
-    const projects = (
+    // Only what other people pushed that is not pulled yet; quiet when there is none.
+    const incoming = (
       await Promise.all(
-        work.map(async (x) => {
-          const st = await git.status(x.cwd).catch(() => null)
-          return st?.isRepo
-            ? {
-                name: x.name,
-                cwd: x.cwd,
-                changed: st.files.length,
-                ahead: st.ahead,
-                behind: st.behind
-              }
-            : null
-        })
+        work.map(async (x) => ({ project: x.name, commits: await git.incoming(x.cwd) }))
       )
-    ).filter((p): p is NonNullable<typeof p> => !!p)
-    const l = limits.get()
-    const end = start.getTime() + 86_400_000
+    ).filter((p) => p.commits.length)
     return {
       date: today(),
       yesterday: {
         turns: y.turns,
         costUsd: y.costUsd,
-        projects: y.projects.map((c) => c.split('/').pop() || c)
+        inputTokens: y.inputTokens,
+        outputTokens: y.outputTokens
       },
-      projects,
-      usage: { fiveHour: l.fiveHour?.utilization ?? null, week: l.week?.utilization ?? null },
-      timers: timers
-        .list()
-        .filter((t) => t.at < end)
-        .map((t) => ({ label: t.label, at: t.at })),
+      incoming,
       todos: {
         open: todos.open().map((t) => t.text),
-        done: todos.doneSince(Date.now() - 86_400_000).map((t) => t.text)
+        done: todos.doneSince(start - 86_400_000, start).map((t) => t.text)
       }
     }
   }
@@ -1507,12 +1491,20 @@ app.whenReady().then(() => {
       settings().narrator.enabled &&
       settings().narrator.speakOn.welcome
     ) {
+      // Weather and news take a while: they load while the boot screen plays and the card shows.
+      const feed = fetchBriefingFeed().catch((err) => {
+        console.error('[briefing] feed failed:', err)
+        return null
+      })
       const b = await buildBriefing()
       const ready = await rt.narrator.prepareBriefing(b, voiceReady)
       return async () => {
         rt.bond.briefed()
         send('avatar:event', { t: 'briefing', briefing: b })
+        void feed.then((f) => send('avatar:event', { t: 'briefing-feed', feed: f }))
         await ready?.play()
+        const f = await feed
+        if (f) await rt.narrator.briefingFeedRemark(f)
       }
     }
     const ready = await rt.narrator.prepareWelcome(await usage.lastTurnAt(), voiceReady)

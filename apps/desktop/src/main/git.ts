@@ -127,6 +127,43 @@ a blank line and a short body of bullet points explaining what changed and why, 
 trivial. Match the language of the recent commit subjects.`
 
 /** Stage everything if nothing is staged yet, then ask a small model for a message. */
+/** A commit on the remote that this checkout does not have yet */
+export interface IncomingCommit {
+  title: string
+  author: string
+  /** Epoch ms */
+  time: number
+}
+
+/**
+ * Commits other people pushed that are not in this checkout yet (fetches first; the working tree
+ * is untouched). Empty when there is no upstream, the fetch fails, or all of them are the user's.
+ */
+export async function incoming(cwd: string, limit = 3): Promise<IncomingCommit[]> {
+  const timeout = <T>(p: Promise<T>): Promise<T> =>
+    Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000))])
+  try {
+    await timeout(git(cwd, ['fetch', '--quiet']))
+    const me = (await git(cwd, ['config', 'user.email']).catch(() => '')).trim().toLowerCase()
+    const out = await git(cwd, [
+      'log',
+      'HEAD..@{u}',
+      '--format=%s%x09%an%x09%ae%x09%ct',
+      '-n',
+      '30'
+    ])
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.split('\t'))
+      .filter(([, , email]) => email?.toLowerCase() !== me)
+      .slice(0, limit)
+      .map(([title, author, , ct]) => ({ title, author, time: Number(ct) * 1000 }))
+  } catch {
+    return []
+  }
+}
+
 export async function generateMessage(cwd: string, model: string): Promise<string> {
   let staged = await git(cwd, ['diff', '--staged', '--stat'])
   if (!staged.trim()) {

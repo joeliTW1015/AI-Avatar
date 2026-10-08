@@ -40,9 +40,19 @@ const STATUSES: [number, string][] = [
 
 export const statusOf = (r: number): string => STATUSES.find(([max]) => r < max)![1]
 
+/** A day starts at 5 AM: the user often works through the night, so 3 AM still belongs to yesterday */
+const DAY_START_HOUR = 5
+
 export const today = (ts = Date.now()): string => {
-  const d = new Date(ts)
+  const d = new Date(ts - DAY_START_HOUR * 3_600_000)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** When the current day (see `today`) began, in epoch ms */
+export const dayStart = (ts = Date.now()): number => {
+  const d = new Date(ts - DAY_START_HOUR * 3_600_000)
+  d.setHours(DAY_START_HOUR, 0, 0, 0)
+  return d.getTime()
 }
 
 /** Instability change per regard stance (-3…+3): 8–12 strong, 4–6 mild */
