@@ -798,7 +798,7 @@ app.whenReady().then(() => {
       )
       // The summary takes a while; it lands in the session folder and her memory afterwards.
       void study
-        .summarize(text, studyModel(s))
+        .summarize(text)
         .then(({ summary, memo }) => {
           if (summary)
             appendFileSync(
