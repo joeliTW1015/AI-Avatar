@@ -7,6 +7,7 @@ import { activePage, useStore } from '../store/store'
 import { errText } from '../hud/tabs'
 import { DocView } from './DocView'
 import { Explorer, TREE_DRAG } from './Explorer'
+import { QuickOpen, SearchPanel } from './SearchPanels'
 import {
   cleanLayout,
   closeFile,
@@ -22,6 +23,7 @@ import {
 const TAB_DRAG = 'application/x-study-tab'
 const SIDES: { id: StudySide; label: string }[] = [
   { id: 'files', label: 'Files' },
+  { id: 'search', label: 'Search' },
   { id: 'outline', label: 'Outline' },
   { id: 'marks', label: 'Bookmarks' },
   { id: 'notes', label: 'Notes' }
@@ -38,6 +40,8 @@ export function StudyReader(): React.JSX.Element | null {
 }
 
 type Pos = { rel: string; page: number; pages: number }
+/** Go to a place in a file once it is open (a search hit) */
+export type Jump = { rel: string; page: number; line: number; query: string; n: number }
 
 /**
  * A study page's reader, VS Code style: the folder's file tree (or the outline, bookmarks and notes
@@ -58,6 +62,10 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
   const [menu, setMenu] = useState<null | 'quiz' | 'export'>(null)
   const [drop, setDrop] = useState<number | null>(null)
   const [splitAt, setSplitAt] = useState<number | null>(null)
+  const [indexing, setIndexing] = useState({ done: 0, total: 0 })
+  const [quick, setQuick] = useState(false)
+  const [searchFocus, setSearchFocus] = useState(0)
+  const [jump, setJump] = useState<Jump | null>(null)
   const groupsEl = useRef<HTMLDivElement>(null)
   /** The stamp each open file had when it was opened (to tell a change, and follow a move) */
   const stamps = useRef<Record<string, string | null>>({})
@@ -140,6 +148,17 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
       if (c.dirs.length) setTree((t) => ({ rev: t.rev + 1, dirs: c.dirs }))
       void apply(c.files)
     })
+    // Indexing done: page counts are known, so the tree's reading progress can show.
+    let indexed = false
+    const offIndex = window.api.onStudyIndexing((x) => {
+      if (x.page !== page.id) return
+      setIndexing({ done: x.done, total: x.total })
+      if (x.total) indexed = true
+      else if (indexed) {
+        indexed = false
+        setTree((t) => ({ rev: t.rev + 1, dirs: ['*'] }))
+      }
+    })
     const onFocus = (): void => {
       setTree((t) => ({ rev: t.rev + 1, dirs: ['*'] }))
       const l = layoutRef.current
@@ -152,6 +171,7 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
     window.addEventListener('focus', onFocus)
     return () => {
       off()
+      offIndex()
       window.removeEventListener('focus', onFocus)
       void window.api.studyWatch(page.id, false).catch(() => {})
     }
@@ -190,10 +210,19 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
   // Keys: Ctrl+\ split, Ctrl+B sidebar; Ctrl+W (sent by main) closes the focused file first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        change((l) => ({ ...l, side: 'search' }))
+        setSearchFocus((n) => n + 1)
+        return
+      }
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
       if (e.key === '\\') {
         e.preventDefault()
         change(toggleSplit)
+      } else if (e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setQuick(true)
       } else if (e.key.toLowerCase() === 'b') {
         e.preventDefault()
         change((l) => ({ ...l, side: l.side ? null : 'files' }))
@@ -381,6 +410,8 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
                 open={layout.open}
                 active={cur}
                 changed={tree}
+                office={ws.office}
+                indexing={indexing}
                 onToggle={(dir) =>
                   change((l) => ({
                     ...l,
@@ -388,6 +419,16 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
                   }))
                 }
                 onOpen={(rel, pin) => change((l) => openFile(l, rel, pin))}
+              />
+            ) : layout.side === 'search' ? (
+              <SearchPanel
+                page={page.id}
+                focusRev={searchFocus}
+                rev={tree.rev}
+                onPick={(hit, query) => {
+                  change((l) => openFile(l, hit.rel, true))
+                  setJump((j) => ({ ...hit, query, n: (j?.n ?? 0) + 1 }))
+                }}
               />
             ) : (
               <div className="reader-side-slot" ref={setSideEl} />
@@ -417,6 +458,7 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
               side={i === layout.focus ? layout.side : null}
               sideEl={i === layout.focus ? sideEl : null}
               drop={drop === i}
+              jump={i === layout.focus ? jump : null}
               labelOf={labelOf}
               onFocus={() => i !== layout.focus && change((l) => ({ ...l, focus: i }))}
               onActivate={(rel) => change((l) => openFile(l, rel, false, i))}
@@ -444,6 +486,17 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
           {drop === 1 && !split && <div className="reader-drop-right" />}
         </div>
       </div>
+      {quick && (
+        <QuickOpen
+          page={page.id}
+          office={ws.office}
+          onClose={() => setQuick(false)}
+          onOpen={(rel) => {
+            setQuick(false)
+            change((l) => openFile(l, rel, true))
+          }}
+        />
+      )}
     </section>
   )
 }
@@ -460,6 +513,7 @@ function Group({
   side,
   sideEl,
   drop,
+  jump,
   labelOf,
   onFocus,
   onActivate,
@@ -482,6 +536,7 @@ function Group({
   side: StudySide | null
   sideEl: HTMLElement | null
   drop: boolean
+  jump: Jump | null
   labelOf: (rel: string) => string
   onFocus: () => void
   onActivate: (rel: string) => void
@@ -558,6 +613,7 @@ function Group({
             page={page}
             rel={active}
             rev={rev[active] ?? 0}
+            jump={jump?.rel === active ? jump : null}
             side={side}
             sideEl={sideEl}
             onPos={(p, n) => onPos(active, p, n)}
@@ -569,7 +625,8 @@ function Group({
           <div className="reader-group-empty">
             <span className="label">No file open</span>
             <span>
-              Pick a file in Files (Ctrl+B). Click to preview it, double-click to keep it.
+              Pick a file in Files (Ctrl+B) or by name (Ctrl+K). Click to preview it, double-click
+              to keep it.
             </span>
             <span>Drag a tab or a file to the right edge to read two side by side (Ctrl+\).</span>
           </div>

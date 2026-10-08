@@ -14,9 +14,10 @@ import { basename, dirname, extname, isAbsolute, join, normalize, relative } fro
 import { pathToFileURL } from 'node:url'
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { app, net } from 'electron'
-import type { AppSession, StudyAnnotations, StudyDoc } from '../../shared/types'
+import type { AppSession, StudyAnnotations, StudyDoc, StudyEntry } from '../../shared/types'
 import { codeLang, studyKind } from '../../shared/studyFiles'
 import { askOnce } from '../claude/helper'
+import { pdfTextTool, toPdf } from './convert'
 import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 
@@ -53,6 +54,27 @@ export function saveAnnotations(doc: string, a: StudyAnnotations): void {
   renameSync(tmp, file)
 }
 
+/**
+ * The file tree's marks: how many highlights and bookmarks a file has and how far it was read
+ * (PDF / Office: last page of the indexed page count; text: scroll position).
+ */
+export function withMarks(s: AppSession, entries: StudyEntry[]): StudyEntry[] {
+  const root = studyRoot(s)
+  return entries.map((e) => {
+    if (e.dir || !e.kind) return e
+    const path = join(root, ...e.rel.split('/'))
+    if (!existsSync(join(annotationsDir(), `${keyOf(path)}.json`))) return e
+    const a = loadAnnotations(path)
+    const notes = a.highlights.length + a.bookmarks.length
+    let read: number | undefined
+    if (e.kind === 'pdf' || e.kind === 'office') {
+      const pages = indexedPageCount(s, e.rel, path)
+      if (pages && a.lastPage) read = Math.min(1, a.lastPage / pages)
+    } else if (a.lastScroll !== undefined) read = a.lastScroll
+    return notes || read ? { ...e, marks: { notes, ...(read ? { read } : {}) } } : e
+  })
+}
+
 /** A file moved on disk (its tab followed it): its annotations go with it. */
 export function moveAnnotations(from: string, to: string): void {
   const file = join(annotationsDir(), `${keyOf(from)}.json`)
@@ -75,7 +97,7 @@ export function docPath(s: AppSession, rel: string): string {
 const indexDir = (s: AppSession, rel: string): string =>
   s.folder ? join(s.cwd, TEXT_DIR, ...rel.split('/')) : join(s.cwd, TEXT_DIR)
 
-function indexFresh(s: AppSession, rel: string, path: string): boolean {
+export function indexFresh(s: AppSession, rel: string, path: string): boolean {
   try {
     const meta = JSON.parse(readFileSync(join(indexDir(s, rel), 'source.json'), 'utf8')) as {
       doc: string
@@ -87,14 +109,18 @@ function indexFresh(s: AppSession, rel: string, path: string): boolean {
   }
 }
 
-/** Open a file of a study page (read-only) with its annotations. */
-export function openDoc(s: AppSession, rel: string): StudyDoc {
+/** Folder sessions are indexed in the background (pdftotext); the viewer need not extract text. */
+const indexedByMain = (s: AppSession): boolean => !!s.folder && !!pdfTextTool()
+
+/** Open a file of a study page (read-only) with its annotations; Office files come as PDFs. */
+export async function openDoc(s: AppSession, rel: string): Promise<StudyDoc> {
   const path = docPath(s, rel)
   const st = stamp(path)
   if (!st) throw new Error(`The file is gone: ${rel}`)
   const name = basename(path)
-  const kind = studyKind(name)
-  if (!kind || kind === 'office') throw new Error(`The reader can't show ${name}`)
+  const found = studyKind(name)
+  if (!found) throw new Error(`The reader can't show ${name}`)
+  const kind = found === 'office' ? 'pdf' : found
   const base = { path, rel, name, kind, stamp: st, annotations: loadAnnotations(path) }
   if (kind === 'image') {
     // The stamp keeps a changed picture from coming out of the cache.
@@ -103,7 +129,7 @@ export function openDoc(s: AppSession, rel: string): StudyDoc {
   }
   if (kind !== 'pdf' && statSync(path).size > MAX_TEXT_BYTES)
     throw new Error(`${name} is too large to show here (over 2 MB)`)
-  const buf = readFileSync(path)
+  const buf = readFileSync(found === 'office' ? await toPdf(path) : path)
   return {
     ...base,
     data:
@@ -111,8 +137,27 @@ export function openDoc(s: AppSession, rel: string): StudyDoc {
         ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
         : buf.toString('utf8'),
     ...(kind === 'code' ? { lang: codeLang(name) } : {}),
-    indexed: kind !== 'pdf' || indexFresh(s, rel, path)
+    indexed: kind !== 'pdf' || indexedByMain(s) || indexFresh(s, rel, path)
   }
+}
+
+/** The page count recorded with a file's text index when it is still current */
+export function indexedPageCount(s: AppSession, rel: string, path: string): number | undefined {
+  try {
+    const meta = JSON.parse(readFileSync(join(indexDir(s, rel), 'source.json'), 'utf8')) as {
+      doc: string
+      stamp: string
+      pages: number
+    }
+    return meta.doc === path && meta.stamp === stamp(path) ? meta.pages : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** A file's text index is gone with the file. */
+export function dropIndex(s: AppSession, rel: string): void {
+  if (s.folder) rmSync(indexDir(s, rel), { recursive: true, force: true })
 }
 
 /** Write the text of every page (.text/[<rel>/]page-0001.txt …) for the tutor to grep. */

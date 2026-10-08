@@ -17,6 +17,8 @@ import { ImageReader } from './ImageReader'
 import { MdReader } from './MdReader'
 import { PdfReader } from './PdfReader'
 import type { OutlineItem, ReaderHandle } from './reader'
+import type { Jump } from './StudyReader'
+import { studyKind } from '../../../shared/studyFiles'
 import { chunk, flatOffsets, readableText, type ReadChunk } from './text'
 
 const uid = (): string => Math.random().toString(36).slice(2, 10)
@@ -72,6 +74,7 @@ export function DocView({
   page,
   rel,
   rev,
+  jump,
   side,
   sideEl,
   onPos,
@@ -83,6 +86,8 @@ export function DocView({
   rel: string
   /** Bumped when the file changed on disk: it is opened again where the reader was */
   rev: number
+  /** A place to go to once the file is open (a search hit) */
+  jump: Jump | null
   /** The sidebar section to fill (only the focused group gets one) */
   side: StudySide | null
   sideEl: HTMLElement | null
@@ -408,6 +413,20 @@ export function DocView({
     if (side === 'outline' && handle && outline === null) void handle.outline().then(setOutline)
   }, [side, handle, outline])
 
+  // A search hit: its page (PDF) or line (code), then the words themselves. The reader restores
+  // its saved position first, so go a moment later.
+  const jumped = useRef(0)
+  useEffect(() => {
+    if (!jump || !handle || jumped.current === jump.n) return
+    jumped.current = jump.n
+    const t = setTimeout(() => {
+      if (jump.page) handle.goTo(jump.page)
+      if (jump.line && doc?.kind === 'code') handle.goTo(jump.line)
+      else if (jump.query) handle.find(jump.query)
+    }, 450)
+    return () => clearTimeout(t)
+  }, [jump, handle, doc])
+
   // Escape: close popups first, then stop capturing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -625,7 +644,11 @@ export function DocView({
 
       <div className="reader-doc" onMouseUp={onMouseUp}>
         {error && <div className="reader-error">{error}</div>}
-        {!doc && !error && <div className="reader-empty">Opening…</div>}
+        {!doc && !error && (
+          <div className="reader-empty">
+            {studyKind(rel) === 'office' ? 'Converting with LibreOffice…' : 'Opening…'}
+          </div>
+        )}
         {doc?.kind === 'pdf' && ann && (
           <PdfReader
             key={doc.stamp}

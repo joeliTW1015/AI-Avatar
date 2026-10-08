@@ -95,6 +95,10 @@ const api: AppApi = {
   studyStat: (page, rels) => ipcRenderer.invoke('study:stat', page, rels),
   studyWatch: (page, on) => ipcRenderer.invoke('study:watch', page, on),
   onStudyChanged: (cb) => subscribe<StudyChange>('study:changed', cb),
+  onStudyIndexing: (cb) =>
+    subscribe<{ page: string; done: number; total: number }>('study:indexing', cb),
+  studyFiles: (page) => ipcRenderer.invoke('study:files', page),
+  studySearch: (page, query) => ipcRenderer.invoke('study:search', page, query),
   studyMoved: (page, from, to) => ipcRenderer.invoke('study:moved', page, from, to),
   studyOpenExternal: (page, rel) => ipcRenderer.invoke('study:open-external', page, rel),
   studyAttach: (page, rel) => ipcRenderer.invoke('study:attach', page, rel),

@@ -612,6 +612,16 @@ export interface StudyEntry {
   kind: StudyFileKind
   size: number
   mtime: number
+  /** Highlights + bookmarks in it, and how far it has been read (0…1) */
+  marks?: { notes: number; read?: number }
+}
+
+/** A search hit in a studied folder: a PDF page (line 0) or a line of a text file (page 0) */
+export interface StudySearchHit {
+  rel: string
+  page: number
+  line: number
+  text: string
 }
 
 /** One editor group of the study reader: its file tabs (relative paths) */
@@ -622,7 +632,7 @@ export interface StudyGroup {
   preview?: string
 }
 
-export type StudySide = 'files' | 'outline' | 'marks' | 'notes'
+export type StudySide = 'files' | 'search' | 'outline' | 'marks' | 'notes'
 
 /** The study reader's layout, kept with the session */
 export interface StudyLayout {
@@ -643,6 +653,8 @@ export interface StudyWorkspace {
   root: string
   /** Single-file session: its file (relative to root) */
   single?: string
+  /** LibreOffice is there: Office files open (as PDFs) */
+  office: boolean
   layout: StudyLayout | null
 }
 
@@ -1041,6 +1053,12 @@ export interface AppApi {
   /** Study: watch the page's folder while its reader is shown (changes arrive by onStudyChanged) */
   studyWatch(page: string, on: boolean): Promise<void>
   onStudyChanged(cb: (c: StudyChange) => void): () => void
+  /** Study: background indexing of the folder's PDFs / Office files (0 / 0: idle) */
+  onStudyIndexing(cb: (s: { page: string; done: number; total: number }) => void): () => void
+  /** Study: every file of the page's folder (relative paths), for quick open */
+  studyFiles(page: string): Promise<string[]>
+  /** Study: find text in the page's files (PDF pages through the index, text files directly) */
+  studySearch(page: string, query: string): Promise<StudySearchHit[]>
   /** Study: a file of the page moved (followed by its tab): its annotations move with it */
   studyMoved(page: string, from: string, to: string): Promise<void>
   /** Study: open a file the reader can't show with its default app */

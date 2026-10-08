@@ -13,6 +13,7 @@ export interface ReaderHandle {
   /** Current page (1-based; Markdown: 1) and page count */
   page(): number
   pages(): number
+  /** Go to a page (code: a line) */
   goTo(page: number): void
   /** Change the zoom by steps (PDF) */
   zoom(steps: number): void

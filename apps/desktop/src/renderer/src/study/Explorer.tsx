@@ -26,6 +26,8 @@ export function Explorer({
   open,
   active,
   changed,
+  office,
+  indexing,
   onToggle,
   onOpen
 }: {
@@ -37,6 +39,10 @@ export function Explorer({
   active: string
   /** Folders that changed on disk ('*' = all), bumped with `rev` */
   changed: { rev: number; dirs: string[] }
+  /** LibreOffice is there: Office files open as PDFs */
+  office: boolean
+  /** Background indexing of the folder's pages */
+  indexing: { done: number; total: number }
   onToggle: (dir: string) => void
   onOpen: (rel: string, pin: boolean) => void
 }): React.JSX.Element {
@@ -96,13 +102,21 @@ export function Explorer({
   return (
     <div className="explorer">
       <div className="explorer-head label" title={title}>
-        {title}
+        <span className="explorer-title">{title}</span>
+        {indexing.total > 0 && (
+          <span
+            className="explorer-indexing"
+            title="Reading the text of the folder's PDF and Office pages, for search and the tutor"
+          >
+            Indexing {indexing.done}/{indexing.total}
+          </span>
+        )}
       </div>
       {error && <div className="reader-error">{error}</div>}
       {!error && !entries[''] && <div className="reader-empty">Loading…</div>}
       {entries['']?.length === 0 && <div className="reader-empty">This folder is empty.</div>}
       {rows.map(({ e, depth }) => {
-        const readable = !e.dir && e.kind !== null && e.kind !== 'office'
+        const readable = !e.dir && e.kind !== null && (e.kind !== 'office' || office)
         return (
           <button
             key={e.rel}
@@ -133,6 +147,19 @@ export function Explorer({
             </span>
             {!e.dir && <span className="tree-kind">{e.kind ? MARK[e.kind] : '·'}</span>}
             <span className="tree-name">{e.name}</span>
+            {!!e.marks?.notes && (
+              <span
+                className="tree-dot"
+                title={`${e.marks.notes} highlight${e.marks.notes > 1 ? 's' : ''} / bookmark${e.marks.notes > 1 ? 's' : ''}`}
+              />
+            )}
+            {!!e.marks?.read && (
+              <span
+                className="tree-read"
+                style={{ width: `${Math.round(e.marks.read * 100)}%` }}
+                aria-hidden="true"
+              />
+            )}
           </button>
         )
       })}

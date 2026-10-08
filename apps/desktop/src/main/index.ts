@@ -13,7 +13,7 @@ import {
   session as electronSession
 } from 'electron'
 import { judgeAnswer, judgeMessage, worthJudging } from './regard'
-import { basename, join, normalize, relative, resolve, isAbsolute } from 'node:path'
+import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
 import { appendFileSync, existsSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -38,6 +38,8 @@ import { copyOut, inside, listFiles } from './sessions/files'
 import { STUDY_TOOLS, studySystemPrompt } from './study/prompt'
 import * as study from './study/service'
 import { StudyWatcher, listDir, resolveIn, stamp, studyRoot } from './study/files'
+import { StudyIndexer, search as studySearch, walkFiles } from './study/indexer'
+import { officeTool } from './study/convert'
 import { STUDY_EXTENSIONS } from '../shared/studyFiles'
 import type {
   AppSettings,
@@ -184,6 +186,7 @@ function send(
     | TodoEntry[]
     | MusicState
     | StudyChange
+    | { page: string; done: number; total: number }
     | BondState
     | Briefing
     | { over: boolean; what: string }
@@ -582,6 +585,8 @@ app.whenReady().then(() => {
   // One Claude Code session per page; events carry the page they came from.
   const registry = new SessionRegistry()
   const studyWatchers = new Map<string, StudyWatcher>()
+  /** Background page-text indexing per study page (kept while the page is open) */
+  const studyIndexers = new Map<string, StudyIndexer>()
   const pages: Pages = new Pages(
     settings,
     registry,
@@ -636,6 +641,11 @@ app.whenReady().then(() => {
           w.close()
           studyWatchers.delete(id)
         }
+      for (const [id, x] of studyIndexers)
+        if (!pages.get(id)) {
+          x.stop()
+          studyIndexers.delete(id)
+        }
     }
   )
   /** The active page's folder (git, extensions, attachments) */
@@ -659,14 +669,23 @@ app.whenReady().then(() => {
     return {
       root: studyRoot(s),
       ...(s.folder ? {} : { single: basename(s.doc ?? '') }),
+      office: !!officeTool(),
       layout: s.studyLayout ?? null
     }
   })
   ipcMain.handle('study:layout', (_e, pageId: string, layout: StudyLayout) =>
     registry.update(studySession(pageId).id, { studyLayout: layout })
   )
-  ipcMain.handle('study:list', (_e, pageId: string, dir: string) =>
-    listDir(studySession(pageId), dir)
+  ipcMain.handle('study:list', (_e, pageId: string, dir: string) => {
+    const s = studySession(pageId)
+    return study.withMarks(s, listDir(s, dir))
+  })
+  ipcMain.handle('study:files', (_e, pageId: string) => {
+    const s = studySession(pageId)
+    return s.folder ? walkFiles(s.folder, s.cwd, 20_000) : [basename(s.doc ?? '')]
+  })
+  ipcMain.handle('study:search', (_e, pageId: string, query: string) =>
+    studySearch(studySession(pageId), query)
   )
   ipcMain.handle('study:open', (_e, pageId: string, rel: string) =>
     study.openDoc(studySession(pageId), rel)
@@ -688,11 +707,24 @@ app.whenReady().then(() => {
     studyWatchers.delete(pageId)
     if (!on) return
     const s = studySession(pageId)
+    let indexer = studyIndexers.get(pageId)
+    if (!indexer) {
+      const appId = s.id
+      indexer = new StudyIndexer(
+        () => registry.get(appId)!,
+        (done, total) => send('study:indexing', { page: pageId, done, total })
+      )
+      studyIndexers.set(pageId, indexer)
+    }
+    // Catch up with what changed while the reader was hidden.
+    indexer.scan()
+    const idx = indexer
     studyWatchers.set(
       pageId,
-      new StudyWatcher(studyRoot(s), s.cwd, (dirs, files) =>
+      new StudyWatcher(studyRoot(s), s.cwd, (dirs, files) => {
+        idx.changed(files)
         send('study:changed', { page: pageId, dirs, files } satisfies StudyChange)
-      )
+      })
     )
   })
   ipcMain.handle('study:moved', (_e, pageId: string, from: string, to: string) => {
@@ -711,9 +743,25 @@ app.whenReady().then(() => {
     study.writeIndex(s, rel, texts)
     if (!s.folder) registry.update(s.id, { pages: texts.length })
   })
-  ipcMain.handle('study:annotations', (_e, doc: string, a: StudyAnnotations) =>
+  // Saved annotations change the file tree's marks: its folder is listed again (at most every 1.5 s).
+  const marksDue = new Map<string, ReturnType<typeof setTimeout>>()
+  ipcMain.handle('study:annotations', (_e, doc: string, a: StudyAnnotations) => {
     study.saveAnnotations(doc, a)
-  )
+    for (const pageId of studyWatchers.keys()) {
+      const s = pages.get(pageId) && pages.sessionOf(pages.get(pageId)!)
+      if (!s?.folder || !inside(s.folder, doc)) continue
+      const dir = relative(s.folder, dirname(doc)).split(/[\\/]/).filter(Boolean).join('/')
+      const key = `${pageId}:${dir}`
+      if (marksDue.has(key)) continue
+      marksDue.set(
+        key,
+        setTimeout(() => {
+          marksDue.delete(key)
+          send('study:changed', { page: pageId, dirs: [dir], files: [] } satisfies StudyChange)
+        }, 1500)
+      )
+    }
+  })
   ipcMain.handle('study:translate', (_e, text: string) => study.translate(text))
   let reading = 0
   ipcMain.handle(

@@ -90,7 +90,11 @@ export function CodeReader({
     const handle: ReaderHandle = {
       page: () => 1,
       pages: () => 1,
-      goTo: () => {},
+      // Code has no pages: go to a line (search hits).
+      goTo: (line) => {
+        const lineH = parseFloat(getComputedStyle(root).lineHeight) || 20
+        container.scrollTo({ top: Math.max(0, (line - 4) * lineH), behavior: 'smooth' })
+      },
       zoom: (steps) => setFont((f) => Math.max(0, Math.min(FONT_STEPS.length - 1, f + steps))),
       find: (query, again) => {
         const q = query.trim()
