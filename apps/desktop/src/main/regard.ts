@@ -58,7 +58,7 @@ export async function judgeMessage(text: string): Promise<Regard | null> {
   const out = await askOnce(
     MESSAGE_RULES,
     `<<<${text.slice(0, 1200)}>>>`,
-    'claude-haiku-4-5',
+    'claude-haiku-5-5',
     'narrator'
   )
   return parse(out)
@@ -79,7 +79,7 @@ export async function judgeAnswer(question: string, answer: string): Promise<num
   const out = await askOnce(
     ANSWER_RULES,
     `Question: ${question}\nAnswer: <<<${answer.slice(0, 1000)}>>>`,
-    'claude-haiku-4-5',
+    'claude-haiku-5-5',
     'narrator'
   )
   return parse(out)?.stance ?? null

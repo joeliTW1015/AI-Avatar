@@ -1556,7 +1556,7 @@ app.whenReady().then(() => {
       out = await askOnce(
         'You write the "Objective" line of a game HUD. Reply with only a short English objective for the request in <<< >>>: imperative, at most 6 words (under 40 characters), no quotes, no trailing punctuation. Translate if the request is not English; never answer the request.',
         `<<<${raw.slice(0, 800)}>>>`,
-        'claude-haiku-4-5',
+        'claude-haiku-5-5',
         'narrator'
       )
     } catch (err) {
@@ -1593,7 +1593,7 @@ app.whenReady().then(() => {
       const out = await askOnce(
         'You name chapters like the game Detroit: Become Human ("The Hostage", "Partners", "Broken", "Waiting for Hank"). Reply with only a chapter title of 1 to 3 English words for the task in <<< >>>, Title Case, no quotes or punctuation.',
         `<<<${text.slice(0, 600)}>>>`,
-        'claude-haiku-4-5',
+        'claude-haiku-5-5',
         'narrator'
       )
       const t = out

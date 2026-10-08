@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   narrator: {
     enabled: true,
-    model: 'claude-haiku-4-5',
+    model: 'claude-haiku-5-5',
     promptTemplate: DEFAULT_PROMPT_TEMPLATE,
     maxSpeech: 32,
     maxSubtitle: 70,
@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   chat: {
     // Chat wants quick replies; Haiku keeps them fast.
-    model: 'haiku',
+    model: 'claude-haiku-5-5',
     effort: '',
     englishLearning: false,
     speedFactor: 0

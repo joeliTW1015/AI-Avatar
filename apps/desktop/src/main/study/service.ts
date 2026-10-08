@@ -22,7 +22,7 @@ import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 
 /** Quick study helpers (translation, summaries): a small fast model */
-export const STUDY_HELPER_MODEL = 'claude-haiku-4-5'
+export const STUDY_HELPER_MODEL = 'claude-haiku-5-5'
 /** Characters per summary chunk (~6k tokens of English; Chinese runs denser) */
 const SUMMARY_CHUNK = 16_000
 /** Largest text file the reader opens (code, notes) */
