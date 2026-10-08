@@ -659,6 +659,9 @@ app.whenReady().then(() => {
 
   // Study pages: the folder or document, its files, text index and annotations, translation,
   // reading aloud. A study page shown in the reader watches its folder (studyWatchers).
+  /** The model the study page itself uses (its own pick, else Study's, else Claude Code's); empty = CLI default */
+  const studyModel = (s: AppSession): string =>
+    s.model || settings().study.model || settings().claude.model
   const studySession = (pageId: string): AppSession => {
     const s = pages.sessionOf(pages.pick(pageId))
     if (s.mode !== 'study') throw new Error('Not a study page')
@@ -795,7 +798,7 @@ app.whenReady().then(() => {
       )
       // The summary takes a while; it lands in the session folder and her memory afterwards.
       void study
-        .summarize(text)
+        .summarize(text, studyModel(s))
         .then(({ summary, memo }) => {
           if (summary)
             appendFileSync(
@@ -830,7 +833,7 @@ app.whenReady().then(() => {
     async (_e, pageId: string, rel: string, withChat: boolean, folder?: boolean) => {
       const s = studySession(pageId)
       const all = !!folder && !!s.folder
-      const md = await study.exportNotes(s, rel, withChat, all)
+      const md = await study.exportNotes(s, rel, withChat, all, studyModel(s))
       const stem = (all ? basename(s.folder!) : basename(rel || 'notes')).replace(/\.[^.]+$/, '')
       const res = await dialog.showSaveDialog(mainWindow!, {
         title: 'Export notes',

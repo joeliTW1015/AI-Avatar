@@ -22,6 +22,7 @@ import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 
 /** Quick study helpers (translation, summaries): a small fast model */
+/** Translation always uses this; summaries and notes use the page's own model (empty = default) */
 export const STUDY_HELPER_MODEL = 'claude-haiku-5-5'
 /** Characters per summary chunk (~6k tokens of English; Chinese runs denser) */
 const SUMMARY_CHUNK = 16_000
@@ -219,7 +220,10 @@ const SUMMARY_MEMORY =
   'You condense a document summary (given in the message) into a note of at most 60 words of plain English: what the document is about and its main points. Output only the note, never a question or a refusal.'
 
 /** Summarize a long text in parts (never all at once), then merge; plus a short memory note. */
-export async function summarize(text: string): Promise<{ summary: string; memo: string }> {
+export async function summarize(
+  text: string,
+  model: string
+): Promise<{ summary: string; memo: string }> {
   const parts: string[] = []
   for (let i = 0; i < text.length; i += SUMMARY_CHUNK) parts.push(text.slice(i, i + SUMMARY_CHUNK))
   const partial: string[] = []
@@ -228,7 +232,7 @@ export async function summarize(text: string): Promise<{ summary: string; memo: 
       await askOnce(
         SUMMARY_PART,
         `Document text:\n"""\n${p}\n"""\n\nSummarize it now.`,
-        STUDY_HELPER_MODEL,
+        model,
         'study'
       )
     )
@@ -237,7 +241,7 @@ export async function summarize(text: string): Promise<{ summary: string; memo: 
       ? await askOnce(
           SUMMARY_JOIN,
           `Partial summaries:\n\n${partial.join('\n\n---\n\n')}\n\nMerge them now.`,
-          STUDY_HELPER_MODEL,
+          model,
           'study'
         )
       : (partial[0] ?? '')
@@ -245,7 +249,7 @@ export async function summarize(text: string): Promise<{ summary: string; memo: 
     ? await askOnce(
         SUMMARY_MEMORY,
         `Summary of the document:\n\n${summary}\n\nWrite the note now.`,
-        STUDY_HELPER_MODEL,
+        model,
         'study'
       )
     : ''
@@ -312,7 +316,8 @@ export async function exportNotes(
   s: AppSession,
   rel: string,
   withChat: boolean,
-  folder = false
+  folder: boolean,
+  model: string
 ): Promise<string> {
   const root = studyRoot(s)
   const lines: string[] = []
@@ -366,7 +371,7 @@ export async function exportNotes(
       const digest = await askOnce(
         'Turn these tutoring answers into concise study notes in Traditional Chinese (Taiwan), technical terms in English: group by topic with short headings and bullets; keep formulas (LaTeX) and key examples; keep the file and page a point comes from when the answer says it. Output only the notes.',
         said.slice(-60_000),
-        STUDY_HELPER_MODEL,
+        model,
         'study'
       )
       lines.push('## 對話重點', '', digest, '')

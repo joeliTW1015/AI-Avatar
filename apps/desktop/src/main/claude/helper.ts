@@ -24,7 +24,7 @@ export async function askOnce(
     prompt,
     options: {
       ...cliOptions(),
-      model,
+      ...(model ? { model } : {}),
       systemPrompt: system,
       tools: [],
       settingSources: [],
@@ -107,7 +107,7 @@ export class WarmHelper {
       prompt: input,
       options: {
         ...cliOptions(),
-        model,
+        ...(model ? { model } : {}),
         systemPrompt: this.system(),
         tools: [],
         settingSources: [],
