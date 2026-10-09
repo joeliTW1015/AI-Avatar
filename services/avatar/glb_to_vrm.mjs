@@ -216,13 +216,22 @@ for (const m of json.materials ?? []) {
   // tint (linear factors, measured against the main-menu references) into the base colour.
   const tint = (factor, extra = {}) =>
     (m.pbrMetallicRoughness = { ...(m.pbrMetallicRoughness ?? {}), baseColorFactor: factor, ...extra })
-  if (m.name === 'hair') tint([1.35, 1.0, 0.6, 1])
-  // Eyes: the menu Chloe has pale blue-grey irises and wet, mirror-like corneas.
-  if (m.name === 'eyes') tint([0.9, 1.0, 1.15, 1], { roughnessFactor: 0.08 })
-  // The inner-eye corner texture reads magenta under bright light; pull it toward flesh pink.
-  if (m.name === 'caruncle') tint([0.95, 0.9, 0.8, 1])
-  // Skin: slightly cooler and less red, toward the menu shot's porcelain tone.
-  if (['head', 'body', 'arms'].includes(m.name)) tint([0.95, 0.97, 1.0, 1])
+  // The look tuning below is Chloe's (other rips keep their own colours).
+  if (name === 'Chloe') {
+    if (m.name === 'hair') tint([1.35, 1.0, 0.6, 1])
+    // Eyes: the menu Chloe has pale blue-grey irises and wet, mirror-like corneas.
+    if (m.name === 'eyes') tint([0.9, 1.0, 1.15, 1], { roughnessFactor: 0.08 })
+    // The inner-eye corner texture reads magenta under bright light; pull it toward flesh pink.
+    if (m.name === 'caruncle') tint([0.95, 0.9, 0.8, 1])
+    // Skin: slightly cooler and less red, toward the menu shot's porcelain tone.
+    if (['head', 'body', 'arms'].includes(m.name)) tint([0.95, 0.97, 1.0, 1])
+  } else {
+    if (m.name === 'eyes') tint([1, 1, 1, 1], { roughnessFactor: 0.08 })
+    // Connor's dark brown hair read grey under the bright menu light.
+    if (m.name === 'hair') tint([0.75, 0.6, 0.48, 1])
+    // Connor's charcoal jacket: the bright menu room washed it out to light grey.
+    if (m.name === 'jacket') tint([0.7, 0.7, 0.72, 1], { roughnessFactor: 0.75 })
+  }
 }
 
 json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), 'VRMC_vrm'])]

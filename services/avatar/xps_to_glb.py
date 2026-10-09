@@ -1,6 +1,6 @@
-"""Convert an XNALara/XPS .mesh.ascii (game rip with a facial rig) into a GLB ready for VRM.
+"""Convert an XNALara/XPS mesh (.mesh.ascii or binary .mesh; game rip with a facial rig) into a GLB ready for VRM.
 
-Run headless:  blender -b --factory-startup --python xps_to_glb.py -- <in.mesh.ascii> <out.glb>
+Run headless:  blender -b --factory-startup --python xps_to_glb.py -- <in.mesh[.ascii]> <out.glb> [character]
 
 Steps: import skeleton + meshes + textures, re-pose A-pose to T-pose (VRM animations assume a
 T-pose rest), then pose the game's own face bones into each VRM expression and bake them as
@@ -18,6 +18,22 @@ from mathutils import Matrix, Vector
 argv = sys.argv[sys.argv.index("--") + 1 :]
 SRC, OUT = argv[0], argv[1]
 TEX_DIR = os.path.dirname(SRC)
+
+# Per-character fixes for rips of the same game skeleton (Chloe's rip is the reference).
+PROFILES = {
+    "connor": {
+        # This rip is ~1.5x life size; the expression offsets are in metres for a life-size head.
+        "jaw_height": 1.66,
+        # The RK900 rip ships Connor's own RK800 jacket as an alternate (its eye_d is already his brown).
+        "textures": {"jacket_colored.jpg": "RK800/rk800_d.jpg"},
+    },
+}
+PROFILE = PROFILES.get(argv[2].lower() if len(argv) > 2 else "", {})
+# Names this rip spells differently from the reference rip
+BONE_ALIASES = {"root ground": "root_ground", "jaw": "Jaw", "Bip_SpineBase": "SpineBase",
+                "Bip_FaceMouthCornerBase_L": "FaceMouthCornerBase_L",
+                "Bip_FaceMouthCornerBase_R": "FaceMouthCornerBase_R"}
+MESH_ALIASES = {"hair1": "hair", "eyebrows": "brows", "eye": "eyes", "hands": "arms"}
 
 # ---------------------------------------------------------------- expression table
 # Offsets are in metres in Blender armature space (+X character's left, -Y forward, +Z up).
@@ -263,15 +279,117 @@ def to_blender(v):
     return Vector((v[0], -v[2], v[1]))
 
 
-def import_xps(path):
+def parse_ascii(path):
+    """-> bones [(name, parent, pos)], meshes [(name, textures, verts, norms, uvs, [(bone idx, w)…], faces)]"""
     it = read_lines(path)
     nb = int(next(it))
     bones = []
     for _ in range(nb):
         name = next(it)
         parent = int(next(it))
-        pos = to_blender([float(x) for x in next(it).split()])
-        bones.append((name, parent, pos))
+        bones.append((name, parent, [float(x) for x in next(it).split()]))
+    meshes = []
+    for _ in range(int(next(it))):
+        mname = next(it)
+        uvl = int(next(it))
+        nt = int(next(it))
+        textures = []
+        for _ in range(nt):
+            textures.append(next(it))
+            next(it)  # uv layer index
+        verts, norms, uvs, weights = [], [], [], []
+        for _ in range(int(next(it))):
+            verts.append([float(x) for x in next(it).split()])
+            norms.append([float(x) for x in next(it).split()])
+            next(it)  # vertex colour
+            uvs.append([float(x) for x in next(it).split()])
+            for _ in range(uvl - 1):
+                next(it)
+            idx = [int(x) for x in next(it).split()]
+            w = [float(x) for x in next(it).split()]
+            weights.append(list(zip(idx, w)))
+        faces = [tuple(int(x) for x in next(it).split()) for _ in range(int(next(it)))]
+        meshes.append((mname, textures, verts, norms, uvs, weights, faces))
+    return bones, meshes
+
+
+class _Bin:
+    def __init__(self, data):
+        self.b, self.p = data, 0
+
+    def take(self, fmt):
+        import struct
+
+        v = struct.unpack_from("<" + fmt, self.b, self.p)
+        self.p += struct.calcsize("<" + fmt)
+        return v
+
+    def str(self):
+        n = shift = 0
+        while True:  # .NET 7-bit length prefix
+            c = self.b[self.p]
+            self.p += 1
+            n |= (c & 0x7F) << shift
+            shift += 7
+            if c < 0x80:
+                break
+        self.p += n
+        return self.b[self.p - n : self.p].decode("utf-8", "replace")
+
+
+def parse_binary(path):
+    """Binary XPS .mesh (layout as in the XNALaraMesh add-on); same result as parse_ascii."""
+    with open(path, "rb") as f:
+        r = _Bin(f.read())
+    (first,) = r.take("I")
+    major = minor = 0
+    if first == 323232:  # header: version, tool strings, then a settings block of 4-byte words
+        major, minor = r.take("HH")
+        r.str()
+        (settings,) = r.take("I")
+        r.str(), r.str(), r.str()
+        r.p += settings * 4
+        (nb,) = r.take("I")
+    else:
+        nb = first
+    tangents = first != 323232 or (major <= 2 and minor <= 12)
+    variable = major >= 3
+    bones = []
+    for _ in range(nb):
+        name = r.str()
+        (parent,) = r.take("h")
+        bones.append((name, parent, list(r.take("3f"))))
+    meshes = []
+    for _ in range(r.take("I")[0]):
+        mname = r.str()
+        (uvl,) = r.take("I")
+        textures = []
+        for _ in range(r.take("I")[0]):
+            textures.append(r.str())
+            r.take("I")  # uv layer index
+        verts, norms, uvs, weights = [], [], [], []
+        for _ in range(r.take("I")[0]):
+            verts.append(r.take("3f"))
+            norms.append(r.take("3f"))
+            r.take("4B")  # vertex colour
+            uvs.append(r.take("2f"))
+            r.p += 8 * (uvl - 1) + (16 * uvl if tangents else 0)
+            k = r.take("H")[0] if variable else 4
+            weights.append(list(zip(r.take(f"{k}H"), r.take(f"{k}f"))) if nb else [])
+        faces = [r.take("3I") for _ in range(r.take("I")[0])]
+        meshes.append((mname, textures, verts, norms, uvs, weights, faces))
+    return bones, meshes
+
+
+def import_xps(path):
+    raw_bones, raw_meshes = parse_ascii(path) if path.endswith(".ascii") else parse_binary(path)
+    names = [BONE_ALIASES.get(n, n) for n, _, _ in raw_bones]
+    # Scale to life size: the expression offsets are in metres for the reference head.
+    scale = 1.0
+    if "jaw_height" in PROFILE:
+        scale = PROFILE["jaw_height"] / raw_bones[names.index("Jaw")][2][1]
+    bones = [(names[i], p, to_blender([c * scale for c in pos])) for i, (_, p, pos) in enumerate(raw_bones)]
+    nb = len(bones)
 
     arm_data = bpy.data.armatures.new("Armature")
     arm = bpy.data.objects.new("Armature", arm_data)
@@ -294,42 +412,29 @@ def import_xps(path):
         if p >= 0:
             ebs[i].parent = ebs[p]
     bpy.ops.object.mode_set(mode="OBJECT")
-    names = [b[0] for b in bones]
 
-    nm = int(next(it))
     meshes = []
-    for _ in range(nm):
-        mname = next(it)
-        uvl = int(next(it))
-        nt = int(next(it))
-        textures = []
-        for _ in range(nt):
-            textures.append(next(it))
-            next(it)  # uv layer index
-        nv = int(next(it))
-        verts, norms, uvs, weights = [], [], [], []
-        for _ in range(nv):
-            verts.append(to_blender([float(x) for x in next(it).split()]))
-            norms.append(to_blender([float(x) for x in next(it).split()]))
-            next(it)  # vertex colour
-            uv = [float(x) for x in next(it).split()]
-            for _ in range(uvl - 1):
-                next(it)
-            uvs.append((uv[0], 1 - uv[1]))
-            idx = [int(x) for x in next(it).split()]
-            w = [float(x) for x in next(it).split()]
-            weights.append([(names[b], ww) for b, ww in zip(idx, w) if ww > 0])
-        nf = int(next(it))
-        faces = []
-        for _ in range(nf):
-            a, b, c = (int(x) for x in next(it).split())
-            faces.append((a, c, b))  # XPS winds clockwise
-        meshes.append(build_mesh(mname, verts, norms, uvs, weights, faces, textures, arm))
+    for mname, textures, verts, norms, uvs, weights, faces in raw_meshes:
+        diffuse = next((t for t in textures if "_d" in t), textures[0] if textures else None)
+        if diffuse and not texture_path(diffuse):
+            print(f"[xps] skipped {mname}: its texture {diffuse} is missing", flush=True)
+            continue
+        meshes.append(build_mesh(
+            mname,
+            [to_blender([c * scale for c in v]) for v in verts],
+            [to_blender(n) for n in norms],
+            [(u, 1 - v) for u, v in uvs],
+            [[(names[b], w) for b, w in ws if w > 0] for ws in weights],
+            [(a, c, b) for a, b, c in faces],  # XPS winds clockwise
+            textures,
+            arm,
+        ))
     return arm, meshes
 
 
 def build_mesh(mname, verts, norms, uvs, weights, faces, textures, arm):
     short = mname.split("_")[1] if "_" in mname else mname
+    short = MESH_ALIASES.get(short, short)
     me = bpy.data.meshes.new(short)
     me.from_pydata([tuple(v) for v in verts], [], faces)
     uv_layer = me.uv_layers.new(name="UVMap")
@@ -353,9 +458,14 @@ def build_mesh(mname, verts, norms, uvs, weights, faces, textures, arm):
     return ob
 
 
+def texture_path(name):
+    p = os.path.join(TEX_DIR, PROFILE.get("textures", {}).get(name, name))
+    return p if os.path.exists(p) else None
+
+
 def load_image(name):
-    p = os.path.join(TEX_DIR, name)
-    return bpy.data.images.load(p) if os.path.exists(p) else None
+    p = texture_path(name)
+    return bpy.data.images.load(p) if p else None
 
 
 def make_material(short, textures):
@@ -389,7 +499,7 @@ def make_material(short, textures):
         bsdf.inputs["Roughness"].default_value = 0.15
     if short == "mouth":
         bsdf.inputs["Roughness"].default_value = 0.3
-    if short == "head" and img:
+    if short == "head" and img and not PROFILE:  # LIP_BOX and the gloss are tuned to Chloe
         rough = lip_roughness(img)
         rtex = nt.nodes.new("ShaderNodeTexImage")
         rtex.image = rough
@@ -482,9 +592,11 @@ def align_chain(arm, chain, target_dir):
 
 
 def to_t_pose(arm, meshes):
-    # Arms: upper arm, forearm, hand. Right side bones are partly mislabelled (_L), so walk by parent.
-    left = ["UpperArm_L.001", "Forearm_L", "Hand_L", "Bip_FMiddle01_L"]
-    right = ["UpperArm_L", "Forearm_R", "Hand_R", "Bip_FMiddle01_R"]
+    # Arms: upper arm, forearm, hand. In Chloe's rip the right side bones are partly mislabelled
+    # (_L), so walk by parent; other rips name both sides properly.
+    mislabelled = "UpperArm_L.001" in arm.pose.bones
+    left = ["UpperArm_L.001" if mislabelled else "UpperArm_L", "Forearm_L", "Hand_L", "Bip_FMiddle01_L"]
+    right = ["UpperArm_L" if mislabelled else "UpperArm_R", "Forearm_R", "Hand_R", "Bip_FMiddle01_R"]
     align_chain(arm, left, Vector((1, 0, 0)))
     align_chain(arm, right, Vector((-1, 0, 0)))
     bpy.context.view_layer.objects.active = None
@@ -749,7 +861,7 @@ def main():
     if hair:
         densify_hair(hair)
         print("[xps] hair alpha densified", flush=True)
-        if not os.environ.get("NO_STRAY"):
+        if not PROFILE and not os.environ.get("NO_STRAY"):  # stray_hair.json marks Chloe's hair
             print(f"[xps] stray hair faces removed: {remove_stray_hair(hair)}", flush=True)
     bake_expressions(arm, meshes)
     bpy.ops.export_scene.gltf(

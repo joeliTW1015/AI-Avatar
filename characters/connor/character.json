@@ -11,7 +11,9 @@
     "engine": "gpt-sovits",
     "refAudio": "voice_ref.wav",
     "promptText": "I want to thank you for last night, Lieutenant. Without your intervention, I probably would have been destroyed.",
-    "promptLang": "en"
+    "promptLang": "en",
+    "sovitsWeights": "voice/models/sovits.pth",
+    "gptWeights": "voice/models/gpt.ckpt"
   },
   "wake": {
     "words": [
