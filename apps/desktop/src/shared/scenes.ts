@@ -67,6 +67,8 @@ export interface SplatScene {
   dark?: boolean
   /** When thumb.jpg was written (0: none yet) — also busts the image cache */
   thumb: number
+  /** Who made it and its license (CC-BY scans must credit the author) */
+  credit?: string
 }
 
 /**
@@ -88,7 +90,17 @@ export interface SplatPlacement {
 
 export type SplatMeta = Omit<SplatScene, 'id' | 'thumb'> & SplatPlacement
 
-export const SPLAT_EXTS = ['spz', 'ply', 'splat', 'ksplat', 'sog'] as const
+/** rad: Spark's LoD format (services/scenes/build-lod.sh), streamed */
+export const SPLAT_EXTS = ['spz', 'ply', 'splat', 'ksplat', 'sog', 'rad'] as const
+
+/** A 360° photo turned to the user's liking (Settings ui.sceneViews; missing = the look's own) */
+export interface SceneView {
+  id: BuiltinSceneId
+  /** Point of the photo behind her (0…1 across) */
+  center?: number
+  /** How far down to look (rad) */
+  pitch?: number
+}
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
 

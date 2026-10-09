@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     stage3d: true,
     followCursor: true,
     scene: 'window-light',
+    sceneViews: [],
     notifications: { permission: true, done: true },
     pet: { width: 320, height: 460 },
     sfx: { enabled: true, volume: 0.6 },

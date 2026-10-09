@@ -16,8 +16,15 @@ import { setVoiceLevel } from './voiceLevel'
 import { FaceRig } from './faceRig'
 import { LipSync, VISEMES, type MouthFrame } from './lipSync'
 import { MENU, MenuLook } from './menuLook'
-import { Backdrop } from './backdrop'
-import type { SceneId } from '../../../shared/scenes'
+import { Backdrop, type Adjustable } from './backdrop'
+import type { SceneId, SceneView } from '../../../shared/scenes'
+import type { Placement } from './splat'
+
+/** Mouse input on the stage while the Adjust panel is open (pixels; fine = Shift held) */
+export interface AdjustInput {
+  drag(dx: number, dy: number, button: number, fine: boolean): void
+  wheel(dy: number, fine: boolean): void
+}
 import { refineMaterials } from './materials'
 import { speechStreams } from './speechStreams'
 import { SpeechMotion } from './speechMotion'
@@ -69,7 +76,8 @@ export class Viewer {
   /** A thumbnail wanted from the next frame (without her) */
   private thumbWant: ((jpeg: Blob | null) => void) | null = null
   private scene = new THREE.Scene()
-  private camera = new THREE.PerspectiveCamera(22, 1, 0.1, 20)
+  /** Far plane 400 m: 3D scans of whole places (a castle seen from its meadow) must not be cut off */
+  private camera = new THREE.PerspectiveCamera(22, 1, 0.1, 400)
   private timer = new THREE.Timer()
   private vrm: VRM | null = null
   private mixer: THREE.AnimationMixer | null = null
@@ -203,6 +211,7 @@ export class Viewer {
     this.resizeObs.disconnect()
     window.removeEventListener('pointermove', this.onPointer)
     this.canvas.removeEventListener('dblclick', this.reframe)
+    this.endAdjust()
     this.controls.dispose()
     this.backdrop?.dispose()
     this.menu.dispose()
@@ -335,6 +344,82 @@ export class Viewer {
     if (this.look === 'menu') void this.backdrop?.show(id, again)
   }
 
+  /** 360° photo angles chosen by the user (Settings ui.sceneViews) */
+  setSceneViews(views: SceneView[]): void {
+    this.backdrop?.setViews(views)
+  }
+
+  /** What the Adjust panel can change in the scene shown */
+  adjustable(): Adjustable | null {
+    return this.look === 'menu' ? (this.backdrop?.adjustable() ?? null) : null
+  }
+
+  setPlacement(p: Placement): void {
+    this.backdrop?.setPlacement(p)
+  }
+
+  setView(center: number, pitch: number): void {
+    this.backdrop?.setView(center, pitch)
+  }
+
+  refreshSceneLight(): Promise<void> {
+    return this.backdrop?.refreshEnv() ?? Promise.resolve()
+  }
+
+  private adjust: { input: AdjustInput; x: number; y: number; button: number } | null = null
+
+  /**
+   * Adjust mode: the camera goes back to the standard framing and stays put; drags and the wheel
+   * on the stage go to `input` instead of turning or zooming the camera.
+   */
+  beginAdjust(input: AdjustInput): void {
+    this.endAdjust()
+    this.adjust = { input, x: 0, y: 0, button: -1 }
+    this.controls.enabled = false
+    this.reframe()
+    this.canvas.addEventListener('pointerdown', this.adjustDown)
+    this.canvas.addEventListener('wheel', this.adjustWheel, { passive: false })
+    this.canvas.addEventListener('contextmenu', this.noMenu)
+    window.addEventListener('pointermove', this.adjustMove)
+    window.addEventListener('pointerup', this.adjustUp)
+  }
+
+  endAdjust(): void {
+    if (!this.adjust) return
+    this.adjust = null
+    this.controls.enabled = this.active && !this.pet
+    this.canvas.removeEventListener('pointerdown', this.adjustDown)
+    this.canvas.removeEventListener('wheel', this.adjustWheel)
+    this.canvas.removeEventListener('contextmenu', this.noMenu)
+    window.removeEventListener('pointermove', this.adjustMove)
+    window.removeEventListener('pointerup', this.adjustUp)
+  }
+
+  private adjustDown = (e: PointerEvent): void => {
+    if (!this.adjust) return
+    Object.assign(this.adjust, { x: e.clientX, y: e.clientY, button: e.button })
+    e.preventDefault()
+  }
+
+  private adjustMove = (e: PointerEvent): void => {
+    const a = this.adjust
+    if (!a || a.button < 0) return
+    a.input.drag(e.clientX - a.x, e.clientY - a.y, a.button, e.shiftKey)
+    a.x = e.clientX
+    a.y = e.clientY
+  }
+
+  private adjustUp = (): void => {
+    if (this.adjust) this.adjust.button = -1
+  }
+
+  private adjustWheel = (e: WheelEvent): void => {
+    e.preventDefault()
+    this.adjust?.input.wheel(e.deltaY, e.shiftKey)
+  }
+
+  private noMenu = (e: Event): void => e.preventDefault()
+
   /** A 16:9 JPEG of the stage without her, from the next frame (scene thumbnails). */
   captureThumb(): Promise<Blob | null> {
     return new Promise((resolve) => {
@@ -381,7 +466,7 @@ export class Viewer {
   /** Turn the 3D stage on or off: off stops rendering and disables mouse zoom and rotation. */
   setActive(on: boolean): void {
     this.active = on
-    this.controls.enabled = on && !this.pet
+    this.controls.enabled = on && !this.pet && !this.adjust
     if (on) {
       this.timer.update()
       this.voice = 0

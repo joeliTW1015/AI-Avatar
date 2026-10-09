@@ -13,7 +13,7 @@ characters/<name>/     character.json, persona.md, model.vrm, animations, voice_
 services/tts/          GPT-SoVITS install/start, extract-voice.sh, train-voice.sh
 services/stt/          faster-whisper dictation server
 services/avatar/       XPS → GLB (Blender) → VRM conversion
-services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored); fetch-splats.sh: sample 3D scans → ~/AI_Avatar/Scenes/
+services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored); fetch-splats.sh: sample 3D scans → ~/AI_Avatar/Scenes/; build-lod.sh: big splat file / .zip → streamed Spark LoD .rad (installs Rust once)
 services/music/        fetch-placeholder.sh: placeholder music → ~/AI_Avatar/Music/<Category>/
 services/sfx/          fetch-dbh-sfx.sh: the game's notice + menu sounds → characters/_shared/sfx/ (gitignored)
 services/desktop/      install.sh: build the AppImage, install launcher + icons (re-run after code changes)

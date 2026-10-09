@@ -40,6 +40,7 @@ import {
   SPLAT_EXTS
 } from '../shared/scenes'
 import { SplatLibrary } from './scenes'
+import { fileResponse } from './fileResponse'
 import { stripAppPrefix } from '../shared/appPrefix'
 import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
@@ -150,7 +151,13 @@ protocol.registerSchemesAsPrivileged([
   // Stage backgrounds (assets/scenes, and the 3D scans in ~/AI_Avatar/Scenes) and the music library (played by <audio>, with seeking).
   {
     scheme: 'scene',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true
+    }
   },
   {
     scheme: 'music',
@@ -467,6 +474,8 @@ app.whenReady().then(() => {
     const r = relative(base, file)
     if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
     if (!existsSync(file)) return new Response('Not found', { status: 404 })
+    // Scans: ranges, for Spark's paged LoD files.
+    if (scan) return fileResponse(req, file, 'application/octet-stream')
     const res = await net.fetch(pathToFileURL(file).toString())
     const headers = new Headers(res.headers)
     headers.set('access-control-allow-origin', '*')
@@ -1348,7 +1357,7 @@ app.whenReady().then(() => {
     const res = await dialog.showOpenDialog(mainWindow!, {
       title: 'Import a 3D scan (Gaussian splats)',
       properties: ['openFile'],
-      filters: [{ name: 'Gaussian splats', extensions: [...SPLAT_EXTS] }]
+      filters: [{ name: 'Gaussian splats', extensions: [...SPLAT_EXTS, 'zip'] }]
     })
     if (res.canceled || !res.filePaths[0]) return null
     const scene = await splats.import(res.filePaths[0])

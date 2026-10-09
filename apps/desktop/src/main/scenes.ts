@@ -1,7 +1,10 @@
 import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { repoRoot } from './character'
+import { cleanEnv } from './terminal'
 import {
   SPLAT_EXTS,
   isSplatScene,
@@ -19,6 +22,16 @@ export function splatsRoot(): string {
 
 const isSplatFile = (name: string): boolean =>
   (SPLAT_EXTS as readonly string[]).includes(extname(name).slice(1).toLowerCase())
+
+/** Bigger than this (or a .zip download) is turned into a streamed LoD .rad on import */
+const LOD_BYTES = 200 * 1024 * 1024
+
+/** Spark's build-lod, built once by services/scenes/build-lod.sh --setup */
+const lodTool = (): string =>
+  join(
+    process.env.XDG_CACHE_HOME || join(homedir(), '.cache'),
+    'ai-avatar/spark/rust/target/release/build-lod'
+  )
 
 /** File names → a folder name: lower case, dashes, at most 48 characters */
 const slugOf = (name: string): string =>
@@ -71,6 +84,7 @@ export class SplatLibrary {
         name: m.name,
         ...(m.zh ? { zh: m.zh } : {}),
         ...(m.dark ? { dark: true } : {}),
+        ...(m.credit ? { credit: m.credit } : {}),
         thumb: Math.round(thumb?.mtimeMs ?? 0)
       })
     }
@@ -81,23 +95,48 @@ export class SplatLibrary {
     return !!(await this.meta(id).catch(() => null))
   }
 
-  /** Copy a splat file in as a new scene, named after the file. */
+  /**
+   * Bring a splat file in as a new scene, named after the file: copied as it is, or — for big
+   * files and .zip downloads — turned into a streamed LoD .rad by build-lod.sh (minutes).
+   */
   async import(path: string): Promise<SplatScene> {
-    if (!isSplatFile(path)) throw new Error(`Not a splat file: ${basename(path)}`)
     const ext = extname(path).toLowerCase()
-    const name = basename(path, extname(path))
+    const zip = ext === '.zip'
+    if (!zip && !isSplatFile(path)) throw new Error(`Not a splat file: ${basename(path)}`)
+    const name = basename(path, extname(path)).replace(/ *\(\d+\)$/, '')
     const base = slugOf(name)
     let slug = base
     for (let i = 2; existsSync(join(this.root, slug)); i++) slug = `${base}-${i}`
     const dir = join(this.root, slug)
-    await mkdir(dir, { recursive: true })
-    const file = `scene${ext}`
-    await copyFile(path, join(dir, file))
-    await writeFile(join(dir, 'scene.json'), JSON.stringify({ name, file }, null, 2) + '\n')
+    if (zip || (ext !== '.rad' && statSync(path).size > LOD_BYTES)) {
+      if (!existsSync(lodTool()))
+        throw new Error(
+          'Big scans need Spark’s LoD tool: run services/scenes/build-lod.sh --setup once (installs Rust)'
+        )
+      await this.buildLod(path, slug, name)
+    } else {
+      await mkdir(dir, { recursive: true })
+      const file = `scene${ext}`
+      await copyFile(path, join(dir, file))
+      await writeFile(join(dir, 'scene.json'), JSON.stringify({ name, file }, null, 2) + '\n')
+    }
     const id: SplatSceneId = `splat:${slug}`
     const scene = (await this.list()).find((s) => s.id === id)
     if (!scene) throw new Error(`Could not import ${basename(path)}`)
     return scene
+  }
+
+  private buildLod(path: string, slug: string, name: string): Promise<void> {
+    const script = join(repoRoot(), 'services/scenes/build-lod.sh')
+    return new Promise((resolve, reject) =>
+      execFile(
+        script,
+        [path, slug, name],
+        { env: { ...cleanEnv(), AVATAR_SPLATS_DIR: this.root }, maxBuffer: 16 * 1024 * 1024 },
+        (err, _out, stderr) =>
+          err ? reject(new Error(stderr.trim().split('\n').pop() || err.message)) : resolve()
+      )
+    )
   }
 
   /** Merge into scene.json (undefined values are dropped, so placement can be reset). */

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { activePage, useStore } from '../store/store'
+import { canAdjustScene } from '../stage/scenes'
 
 const shortPath = (p: string): string => {
   const parts = p.split(/[\\/]/).filter(Boolean)
@@ -11,6 +12,8 @@ function MoreMenu(): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const st = useStore.getState
+  const scene = useStore((s) => s.settings?.ui.scene ?? 'window-light')
+  const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
 
   // Esc and clicks outside close it (Esc never reaches the app's interrupt shortcut).
   useEffect(() => {
@@ -68,6 +71,14 @@ function MoreMenu(): React.JSX.Element {
           </button>
           <button role="menuitem" onClick={go(() => st().setUsageOpen(true))}>
             Usage<kbd>Ctrl+U</kbd>
+          </button>
+          <button
+            role="menuitem"
+            disabled={!stage3d || !canAdjustScene(scene)}
+            title="Where she stands in the background, which way she faces"
+            onClick={go(() => st().setSceneAdjust(scene))}
+          >
+            Adjust background
           </button>
         </div>
       )}

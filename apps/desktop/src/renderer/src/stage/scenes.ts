@@ -325,6 +325,10 @@ export const lookFor = (id: SceneId, dark = false): SceneLook =>
     ? { id, kind: 'splat', blur: 0, gain: 1, light: dark ? SPLAT_DARK_LIGHT : SPLAT_LIGHT }
     : SCENE_LOOKS[id]
 
+/** Backgrounds the Adjust panel can move: 3D scans and the 360° photos */
+export const canAdjustScene = (id: SceneId): boolean =>
+  isSplatScene(id) || ['pano', 'window'].includes(SCENE_LOOKS[id].kind)
+
 /** Files of a scene, served by main's scene: protocol */
 export const sceneUrl = (id: SceneId, file: string): string =>
   isSplatScene(id)

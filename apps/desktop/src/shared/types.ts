@@ -1,5 +1,5 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
-import type { SceneId, SplatMeta, SplatScene, SplatSceneId } from './scenes'
+import type { SceneId, SceneView, SplatMeta, SplatScene, SplatSceneId } from './scenes'
 import type { UiAction } from './appControl'
 import type { PadAction } from './gamepad'
 
@@ -246,6 +246,8 @@ export interface AppSettings {
     followCursor: boolean
     /** The stage background (a 3D place or a colour); the pet is always transparent */
     scene: SceneId
+    /** 360° photos turned / tilted in the Adjust panel (3D scans keep theirs in scene.json) */
+    sceneViews: SceneView[]
     /** Desktop notifications while the window is in the background */
     notifications: { permission: boolean; done: boolean }
     /** Pet-mode window size (Wayland gives apps no say over position) */

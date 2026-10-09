@@ -29,8 +29,15 @@ import { BondSection } from './BondSection'
 import { CyberLifeLogo } from './CyberLifeLogo'
 import { APP_NAME } from '../../../shared/app'
 import { errText } from './tabs'
-import { SCENES, splatSlug, type BuiltinSceneId, type SplatScene } from '../../../shared/scenes'
-import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
+import { formatDuration } from '../../../shared/format'
+import {
+  SCENES,
+  splatSlug,
+  type BuiltinSceneId,
+  type SceneId,
+  type SplatScene
+} from '../../../shared/scenes'
+import { SCENE_LOOKS, canAdjustScene, sceneUrl } from '../stage/scenes'
 import { Decode } from './Decode'
 import {
   ALL_PAGES,
@@ -1058,22 +1065,55 @@ function sceneThumb(id: BuiltinSceneId): React.CSSProperties {
   return { backgroundImage: `url(${sceneUrl(id, 'thumb.jpg')})` }
 }
 
+/** Show a background and open its Adjust panel on the stage (Settings steps aside). */
+function adjustScene(id: SceneId, set: TabProps['set']): void {
+  set('ui', { scene: id })
+  const st = useStore.getState()
+  st.setSettingsOpen(false)
+  st.setSceneAdjust(id)
+}
+
+function AdjustButton({ id, set }: { id: SceneId; set: TabProps['set'] }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className="btn-quiet"
+      onClick={() => adjustScene(id, set)}
+      title="Turn / move it behind her / 調整方位與位置"
+    >
+      Adjust
+    </button>
+  )
+}
+
 function BackgroundPage({ settings, set }: TabProps): React.JSX.Element {
   const group = (g: 'place' | 'color'): React.JSX.Element => (
     <div className="scene-grid">
-      {SCENES.filter((x) => x.group === g).map((x) => (
-        <button
-          key={x.id}
-          type="button"
-          className="scene-card"
-          aria-pressed={settings.ui.scene === x.id}
-          onClick={() => set('ui', { scene: x.id })}
-          title={x.zh}
-        >
-          <span className="scene-thumb" style={sceneThumb(x.id)} />
-          <span className="label">{x.name}</span>
-        </button>
-      ))}
+      {SCENES.filter((x) => x.group === g).map((x) => {
+        const card = (
+          <button
+            key={x.id}
+            type="button"
+            className="scene-card"
+            aria-pressed={settings.ui.scene === x.id}
+            onClick={() => set('ui', { scene: x.id })}
+            title={x.zh}
+          >
+            <span className="scene-thumb" style={sceneThumb(x.id)} />
+            <span className="label">{x.name}</span>
+          </button>
+        )
+        return canAdjustScene(x.id) ? (
+          <div key={x.id} className="scan-card">
+            {card}
+            <span className="scan-actions">
+              <AdjustButton id={x.id} set={set} />
+            </span>
+          </div>
+        ) : (
+          card
+        )
+      })}
     </div>
   )
   return (
@@ -1101,6 +1141,17 @@ function ScanCards({ settings, set }: TabProps): React.JSX.Element {
   const scans = useStore((s) => s.splatScenes)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Big files are turned into a streamed LoD first (minutes): show how long it has taken.
+  const [busyFor, setBusyFor] = useState(0)
+  useEffect(() => {
+    if (!busy) return
+    const t0 = Date.now()
+    const timer = window.setInterval(() => setBusyFor(Math.round((Date.now() - t0) / 1000)), 1000)
+    return () => {
+      window.clearInterval(timer)
+      setBusyFor(0)
+    }
+  }, [busy])
   useEffect(() => void window.api.scenesList(), [])
   const fail = (err: unknown): void =>
     useStore.getState().pushToast({ label: '3D SCAN', detail: errText(err), tone: 'alert' })
@@ -1146,7 +1197,7 @@ function ScanCards({ settings, set }: TabProps): React.JSX.Element {
               className="scene-card"
               aria-pressed={settings.ui.scene === x.id}
               onClick={() => set('ui', { scene: x.id })}
-              title={x.zh ?? x.name}
+              title={[x.zh ?? x.name, x.credit].filter(Boolean).join('\n')}
             >
               <span
                 className="scene-thumb scan-thumb"
@@ -1156,6 +1207,7 @@ function ScanCards({ settings, set }: TabProps): React.JSX.Element {
               <span className="label">{x.name}</span>
             </button>
             <span className="scan-actions">
+              <AdjustButton id={x.id} set={set} />
               <button
                 type="button"
                 className="btn-quiet"
@@ -1183,7 +1235,13 @@ function ScanCards({ settings, set }: TabProps): React.JSX.Element {
           onClick={() => void importScan()}
         >
           <span className="scene-thumb">+</span>
-          <span className="label">{busy ? 'Importing…' : 'Import splat…'}</span>
+          <span className="label">
+            {!busy
+              ? 'Import splat…'
+              : busyFor < 5
+                ? 'Importing…'
+                : `Building LoD… ${formatDuration(busyFor * 1000)}`}
+          </span>
         </button>
       </div>
       <p className="field-hint">

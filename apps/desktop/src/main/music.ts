@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { Readable } from 'node:stream'
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { fileResponse } from './fileResponse'
 import { basename, extname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import type {
   AppSettings,
@@ -24,9 +24,6 @@ const MIME: Record<string, string> = {
 }
 
 /** A file (or a byte range of it) as a web stream */
-const stream = (file: string, start?: number, end?: number): ReadableStream =>
-  Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream
-
 const AUDIO = new Set(['.mp3', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.wav', '.opus', '.webm'])
 /** Folders deeper than this are not scanned (a library, not a disk) */
 const MAX_DEPTH = 4
@@ -484,36 +481,6 @@ export class MusicService {
     const file = join(root, normalize(decodeURIComponent(url.pathname)))
     const r = relative(root, file)
     if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
-    let size: number
-    try {
-      const st = statSync(file)
-      if (!st.isFile()) throw new Error('not a file')
-      size = st.size
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
-    const headers = new Headers({
-      'content-type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'accept-ranges': 'bytes',
-      // The page plays it through Web Audio, which hears only silence from another origin's
-      // media unless that origin allows it.
-      'access-control-allow-origin': '*'
-    })
-    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '')
-    if (!range || (!range[1] && !range[2])) {
-      headers.set('content-length', String(size))
-      return new Response(stream(file), { status: 200, headers })
-    }
-    let start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
-    let end = range[1] && range[2] ? Number(range[2]) : size - 1
-    end = Math.min(end, size - 1)
-    if (start > end || start >= size) {
-      headers.set('content-range', `bytes */${size}`)
-      return new Response(null, { status: 416, headers })
-    }
-    start = Math.max(0, start)
-    headers.set('content-range', `bytes ${start}-${end}/${size}`)
-    headers.set('content-length', String(end - start + 1))
-    return new Response(stream(file, start, end), { status: 206, headers })
+    return fileResponse(req, file, MIME[extname(file).toLowerCase()] ?? 'application/octet-stream')
   }
 }

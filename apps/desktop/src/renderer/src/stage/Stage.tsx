@@ -73,6 +73,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const stageLook = pet ? 'studio' : 'menu'
   const scene = useStore((s) => s.settings?.ui.scene ?? 'window-light')
   const sceneReload = useStore((s) => s.sceneReload)
+  const sceneViews = useStore((s) => s.settings?.ui.sceneViews)
   const seenReload = useRef(sceneReload)
   const awaiting = useStore((s) => s.permissions.length > 0)
   const gesture = useStore((s) => s.gesture)
@@ -137,6 +138,11 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   }, [followCursor])
 
   // Scene first, so the first look shows it without a transition from the default.
+  // Before the scene, so a turned photo shows turned from the start.
+  useEffect(() => {
+    if (sceneViews) viewerRef.current?.setSceneViews(sceneViews)
+  }, [sceneViews])
+
   useEffect(() => {
     const again = sceneReload !== seenReload.current
     seenReload.current = sceneReload

@@ -29,6 +29,7 @@ import { MusicBar } from './hud/MusicBar'
 import { BootScreen, ShutdownOverlay } from './hud/BootScreen'
 import { DbhNotices } from './hud/DbhNotices'
 import { DbhFx } from './hud/DbhFx'
+import { SceneAdjust } from './hud/SceneAdjust'
 import { BriefingCard, ChapterCard, QuestionCard } from './hud/DbhCards'
 import { isDarkScene } from '../../shared/scenes'
 import { MusicPlayer } from './hud/MusicPlayer'
@@ -104,6 +105,7 @@ function App(): React.JSX.Element {
         !st.extensionsOpen &&
         !st.usageOpen &&
         !st.newPageOpen &&
+        !st.sceneAdjust &&
         !st.rewindItem
       ) {
         e.preventDefault()
@@ -169,6 +171,7 @@ function App(): React.JSX.Element {
           <Toasts />
         </div>
         <Subtitle name={name} />
+        <SceneAdjust />
         <TalkIndicator />
         <div className="stage-strip">
           <StatusReadout />

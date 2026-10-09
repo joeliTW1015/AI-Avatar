@@ -45,7 +45,7 @@ const TERMINALS: [string, (cwd: string, cmd: string[]) => string[]][] = [
 ]
 
 /** The environment without what the AppImage runtime adds (it would leak into the terminal) */
-function cleanEnv(): NodeJS.ProcessEnv {
+export function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env }
   const appDir = env.APPDIR
   for (const k of ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'ELECTRON_RUN_AS_NODE']) delete env[k]

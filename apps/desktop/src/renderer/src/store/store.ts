@@ -1,5 +1,5 @@
 import type { SettingsPage } from '../../../shared/settingsPages'
-import type { SplatScene } from '../../../shared/scenes'
+import type { SceneId, SplatScene } from '../../../shared/scenes'
 import { create } from 'zustand'
 import { formatDuration } from '../../../shared/format'
 import type {
@@ -187,6 +187,8 @@ interface State extends LogState {
   splatScenes: SplatScene[]
   /** Bumped to reload the scene shown (a 3D scan's placement changed) */
   sceneReload: number
+  /** The background whose Adjust panel is open on the stage */
+  sceneAdjust: SceneId | null
   /** Chloe's relationship / instability / questionnaire answers */
   bond: BondState | null
   /** DBH ▲▼ notices on screen */
@@ -266,6 +268,7 @@ interface State extends LogState {
   setMusic(music: MusicState): void
   setSplatScenes(list: SplatScene[]): void
   reloadScene(): void
+  setSceneAdjust(id: SceneId | null): void
   setBond(bond: BondState): void
   dropNotice(id: number): void
   /** Queue a centre-stage moment (shown one at a time) */
@@ -540,6 +543,7 @@ export const useStore = create<State>((set, get) => ({
   music: null,
   splatScenes: [],
   sceneReload: 0,
+  sceneAdjust: null,
   bond: null,
   notices: [],
   moments: [],
@@ -596,6 +600,7 @@ export const useStore = create<State>((set, get) => ({
   setMusic: (music) => set({ music }),
   setSplatScenes: (splatScenes) => set({ splatScenes }),
   reloadScene: () => set((s) => ({ sceneReload: s.sceneReload + 1 })),
+  setSceneAdjust: (sceneAdjust) => set({ sceneAdjust }),
   setBond: (bond) => set({ bond }),
   dropNotice: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
   pushMoment: (m) => {

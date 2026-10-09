@@ -1,19 +1,20 @@
 import * as THREE from 'three'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
-import type { SparkRenderer } from '@sparkjsdev/spark'
+import type { SparkRenderer, SplatMesh } from '@sparkjsdev/spark'
 import {
   isSplatScene,
   type SceneId,
+  type SceneView,
   type SplatMeta,
   type SplatSceneId
 } from '../../../shared/scenes'
 import { lookFor, sceneUrl, type Lighting, type SceneLook } from './scenes'
-import { HEAD, loadSplat, sparkModule } from './splat'
+import { HEAD, applyPlacement, loadSplat, scanEnv, sparkModule, type Placement } from './splat'
 
 /** Length of the scene change (s) */
 const TRANSITION_S = 1.4
-/** The sky sphere rides with the camera; inside the camera's far plane (20) */
+/** The sky sphere rides with the camera, inside its far plane; scans in front of it */
 const SKY_RADIUS = 15
 /** DBH signal blue (linear), the colour of the scan line */
 const EDGE = new THREE.Color(0x4aa3ff)
@@ -34,7 +35,14 @@ interface Loaded {
   /** GPU resources this scene made (shared ones — the menu window light, the studio room — are kept) */
   owned: { dispose(): void }[]
   rig?: Rig
+  /** A 3D scan: its mesh and where it stands (the Adjust panel moves it live) */
+  splat?: { mesh: SplatMesh; placement: Placement }
 }
+
+/** What the Adjust panel can change in the scene shown */
+export type Adjustable = { id: SceneId } & (
+  { kind: 'splat'; placement: Placement } | { kind: 'photo'; center: number; pitch: number }
+)
 
 interface Rig {
   group: THREE.Group
@@ -579,9 +587,9 @@ export class Backdrop {
         const s = await loadSplat(look.id as SplatSceneId, meta, spark, this.scene, {
           hideAllBut: (keep) => this.hideAllBut(keep)
         })
-        const edge = new THREE.Color(s.backdrop)
+        const edge = new THREE.Color(s.placement.backdrop)
         const glow = '#' + edge.clone().lerp(new THREE.Color(0xffffff), 0.12).getHexString()
-        const backdrop = colorBackdrop([glow, s.backdrop])
+        const backdrop = colorBackdrop([glow, s.placement.backdrop])
         owned.push(backdrop, s.env)
         const group = new THREE.Group()
         group.add(s.mesh)
@@ -591,6 +599,7 @@ export class Backdrop {
           mode: 1,
           env: s.env,
           owned,
+          splat: { mesh: s.mesh, placement: s.placement },
           rig: {
             group,
             fades: [],
@@ -682,7 +691,7 @@ export class Backdrop {
       const meta = isSplatScene(id) ? await window.api.scenesMeta(id) : null
       if (isSplatScene(id) && !meta) throw new Error('no such scan')
       if (this.want !== id) return
-      loaded = await this.load(lookFor(id, !!meta?.dark), meta)
+      loaded = await this.load(this.withView(lookFor(id, !!meta?.dark)), meta)
     } catch (err) {
       console.error(`[scene] ${id} could not be loaded:`, err)
       if (this.want === id) this.want = null
@@ -711,6 +720,69 @@ export class Backdrop {
     this.setRigOpacity(loaded, 0)
     this.t = 0
     this.envSwapped = false
+  }
+
+  /** 360° photos turned by the user (Settings ui.sceneViews) */
+  private views: SceneView[] = []
+
+  private withView(look: SceneLook): SceneLook {
+    const v = this.views.find((x) => x.id === look.id)
+    return v ? { ...look, center: v.center ?? look.center, pitch: v.pitch ?? look.pitch } : look
+  }
+
+  /** New saved photo angles: the photo shown follows at once (Save, Reset). */
+  setViews(views: SceneView[]): void {
+    this.views = views
+    const l = this.current
+    if (!l || this.next || (l.look.kind !== 'pano' && l.look.kind !== 'window')) return
+    const base = lookFor(l.look.id)
+    const look = this.withView({ ...l.look, center: base.center, pitch: base.pitch })
+    this.setView(look.center ?? 0.5, look.pitch ?? 0)
+  }
+
+  /** What the Adjust panel can change in the scene shown (null: a colour, the window light, space) */
+  adjustable(): Adjustable | null {
+    const l = this.current
+    // Only a scene that has finished coming in.
+    if (!l || this.next || this.want) return null
+    const id = l.look.id
+    if (l.splat) return { id, kind: 'splat', placement: { ...l.splat.placement } }
+    if (l.look.kind === 'pano' || l.look.kind === 'window')
+      return { id, kind: 'photo', center: l.look.center ?? 0.5, pitch: l.look.pitch ?? 0 }
+    return null
+  }
+
+  /** Move the scan shown (live; scene.json is written by the caller). */
+  setPlacement(p: Placement): void {
+    const l = this.current
+    if (!l?.splat || this.next) return
+    l.splat.placement = { ...p }
+    applyPlacement(l.splat.mesh, p)
+  }
+
+  /** Turn / tilt the photo shown (live). */
+  setView(center: number, pitch: number): void {
+    const l = this.current
+    if (!l || this.next) return
+    l.look = { ...l.look, center, pitch }
+    this.bind('A', l)
+  }
+
+  /** Light her again from where the scan now stands (after the Adjust panel moved it). */
+  async refreshEnv(): Promise<void> {
+    const l = this.current
+    const spark = this.sparkNow
+    if (!l?.splat || !spark) return
+    const env = await scanEnv(l.splat.mesh, spark, this.scene, {
+      hideAllBut: (keep) => this.hideAllBut(keep)
+    })
+    if (this.current !== l) return env.dispose()
+    const old = l.env
+    l.env = env
+    l.owned = l.owned.filter((t) => t !== old)
+    l.owned.push(env)
+    old.dispose()
+    this.apply(l.look.light, env)
   }
 
   /** Apply the shown scene's lights again (the look was off and is back). */
