@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   chat: {
     // Chat wants quick replies; Haiku keeps them fast.
-    model: 'claude-haiku-5-5',
+    model: 'haiku',
     effort: '',
     englishLearning: false,
     speedFactor: 0
