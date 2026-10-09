@@ -1483,30 +1483,49 @@ app.whenReady().then(() => {
     })
   attachQuestions()
 
+  /**
+   * The briefing: card, spoken highlights, then the weather and news once they are in.
+   * `daily` marks today's briefing as done (the automatic one); a manual run leaves it alone.
+   */
+  const prepareBriefing = async (
+    voiceReady: Promise<unknown>,
+    daily: boolean
+  ): Promise<() => Promise<void>> => {
+    // Weather and news take a while: they load while the boot screen plays and the card shows.
+    const feed = fetchBriefingFeed().catch((err) => {
+      console.error('[briefing] feed failed:', err)
+      return null
+    })
+    const b = await buildBriefing()
+    const ready = await rt.narrator.prepareBriefing(b, voiceReady)
+    return async () => {
+      if (daily) rt.bond.briefed()
+      send('avatar:event', { t: 'briefing', briefing: b })
+      void feed.then((f) => send('avatar:event', { t: 'briefing-feed', feed: f }))
+      await ready?.play()
+      const f = await feed
+      if (f) await rt.narrator.briefingFeedRemark(f)
+    }
+  }
+
+  let briefingRunning = false
+  ipcMain.handle('briefing:run', async () => {
+    if (briefingRunning) return
+    briefingRunning = true
+    try {
+      await (
+        await prepareBriefing(Promise.resolve(), false)
+      )()
+    } finally {
+      briefingRunning = false
+    }
+  })
+
   /** The first moments after launch: briefing (first open of the day) or welcome. The daily question comes later, in an idle moment. */
   const prepareGreeting = async (voiceReady: Promise<unknown>): Promise<() => Promise<void>> => {
     rt.bond.opened()
-    if (
-      rt.bond.briefingDue() &&
-      settings().narrator.enabled &&
-      settings().narrator.speakOn.welcome
-    ) {
-      // Weather and news take a while: they load while the boot screen plays and the card shows.
-      const feed = fetchBriefingFeed().catch((err) => {
-        console.error('[briefing] feed failed:', err)
-        return null
-      })
-      const b = await buildBriefing()
-      const ready = await rt.narrator.prepareBriefing(b, voiceReady)
-      return async () => {
-        rt.bond.briefed()
-        send('avatar:event', { t: 'briefing', briefing: b })
-        void feed.then((f) => send('avatar:event', { t: 'briefing-feed', feed: f }))
-        await ready?.play()
-        const f = await feed
-        if (f) await rt.narrator.briefingFeedRemark(f)
-      }
-    }
+    if (rt.bond.briefingDue() && settings().narrator.enabled && settings().narrator.speakOn.welcome)
+      return prepareBriefing(voiceReady, true)
     const ready = await rt.narrator.prepareWelcome(await usage.lastTurnAt(), voiceReady)
     return async () => void (await ready?.play())
   }

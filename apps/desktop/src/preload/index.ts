@@ -180,6 +180,7 @@ const api: AppApi = {
   answerQuestion: (id, answer) => ipcRenderer.invoke('question:answer', id, answer),
   bootDone: () => ipcRenderer.invoke('app:boot-done'),
   greetingReady: () => ipcRenderer.invoke('app:greeting-ready'),
+  runBriefing: () => ipcRenderer.invoke('briefing:run'),
   onBudget: (cb) => subscribe<{ over: boolean; what: string }>('app:budget', cb),
   memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
   memoryForgetEpisode: (id) => ipcRenderer.invoke('memory:forget-episode', id),

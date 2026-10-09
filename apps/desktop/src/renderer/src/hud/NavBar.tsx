@@ -44,13 +44,22 @@ function MoreMenu(): React.JSX.Element {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="More"
-        title="Git, Extensions, Usage"
+        title="Briefing, Git, Extensions, Usage"
         onClick={() => setOpen((o) => !o)}
       >
         ⋯
       </button>
       {open && (
         <div className="nav-menu" role="menu">
+          <button
+            role="menuitem"
+            onClick={go(() => {
+              st().pushToast({ label: 'BRIEFING', detail: 'Gathering…', tone: 'info' })
+              void window.api.runBriefing()
+            })}
+          >
+            Daily briefing
+          </button>
           <button role="menuitem" onClick={go(() => st().setGitOpen(true))}>
             Git<kbd>Ctrl+G</kbd>
           </button>

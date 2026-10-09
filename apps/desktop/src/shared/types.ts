@@ -1247,6 +1247,8 @@ export interface AppApi {
   bootDone(): Promise<void>
   /** Her opening line is written and voiced (the boot screen waits for it) */
   greetingReady(): Promise<boolean>
+  /** Show and speak the daily briefing now (does not count as today's) */
+  runBriefing(): Promise<void>
   /** A spending / plan-usage threshold was crossed */
   onBudget(cb: (b: { over: boolean; what: string }) => void): () => void
   memorySaveFacts(facts: string[]): Promise<MemoryState>
