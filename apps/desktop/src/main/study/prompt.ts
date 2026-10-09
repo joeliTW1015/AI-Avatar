@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { basename, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import type { AppSession } from '../../shared/types'
 import { overview } from './files'
 import { RENDER_DIR } from './vector'
@@ -7,8 +7,17 @@ import { RENDER_DIR } from './vector'
 /** Files listed in a folder session's prompt (the rest by count) */
 const OVERVIEW_FILES = 150
 
-/** Tools a study session may use (no shell: it reads, takes notes and looks things up). */
-export const STUDY_TOOLS = ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'WebSearch', 'WebFetch']
+/** Tools a study session may use: it reads, looks things up, and (each time with the user's OK) writes files and runs commands. */
+export const STUDY_TOOLS = [
+  'Read',
+  'Grep',
+  'Glob',
+  'Write',
+  'Edit',
+  'Bash',
+  'WebSearch',
+  'WebFetch'
+]
 
 /** Folder (inside the study session's own folder) holding the document's text, one file per page */
 export const TEXT_DIR = '.text'
@@ -30,10 +39,15 @@ const EXPLAIN = [
 const NEVER_WHOLE =
   '- **Never read a whole document.** It may be hundreds of pages and would flood your context. Find what you need first (Grep over the page text for terms, headings, figure or equation numbers), then read only the pages you need — at most 5 pages at a time, usually the current page and its neighbours.'
 
-const own = (s: AppSession): string[] => [
+const own = (s: AppSession, root: string): string[] => [
+  '',
+  '## Changing files and running commands',
+  `- You may create and edit files in the user's folder ${root} (notes, code, exercises, fixes they ask for) with Write / Edit, and run commands with Bash when needed (run tests, compile, convert a file, a quick script). Bash starts in ${s.cwd}, so use absolute paths or \`cd\` into the folder.`,
+  '- Every Write, Edit and Bash call is shown to the user, who approves or denies it each time. Make one clear change per call, say in a sentence what it does, and if it is denied, do not retry the same thing: ask what they want instead. Web search and reading need no approval.',
+  '- Only change what the user asked for. Never delete, move or overwrite their existing files unless they explicitly ask, and never touch anything outside their folder or your own folder. Binary documents (PDF, Office, images) are not edited: write a new file beside them.',
   '',
   '## Your folder',
-  `- Your working folder is ${s.cwd}. You may write notes, summaries and quiz files there, and nowhere else.`,
+  `- Your own working folder is ${s.cwd} (notes, summaries and quiz files that are not part of the user's folder go there).`,
   '- Search the web when the material is not enough (background, definitions, newer results).',
   '- If the user refers to something outside the reader (another window, slides they have open elsewhere), you may look at their screen with see_screen; they are asked each time.',
   '- If the user asks for music or a different background, use music_play / music_control / set_scene.'
@@ -65,7 +79,7 @@ function filePrompt(s: AppSession, pages?: number): string {
     '',
     ...EXPLAIN,
     '## The document',
-    `- File: ${doc} (${basename(doc)}${pages ? `, ${pages} pages` : ''}). It is read-only: never modify, move or copy it.`,
+    `- File: ${doc} (${basename(doc)}${pages ? `, ${pages} pages` : ''}). Do not edit it itself; other files in its folder (${dirname(doc)}) may be added or edited, see below.`,
     pdf
       ? indexed
         ? `- The text of every page is in ${textDir}/ as ${pageFile(1)}, ${pageFile(2)}, … (one file per page).`
@@ -78,7 +92,7 @@ function filePrompt(s: AppSession, pages?: number): string {
       ? '- Prefer the .txt page files. Read the PDF itself (with the `pages` parameter, a few pages at a time) only when you need its figures, tables or layout.'
       : '',
     "- If you can't tell where something is, ask the user which page or section they mean rather than reading widely.",
-    ...own(s)
+    ...own(s, dirname(doc))
   ])
 }
 
@@ -91,7 +105,7 @@ function folderPrompt(s: AppSession, root: string): string {
     '',
     ...EXPLAIN,
     '## The folder',
-    `- Folder: ${root}. It is read-only: never modify, move, copy or delete anything in it.`,
+    `- Folder: ${root}. Existing files are changed only when the user asks (see below).`,
     `- Files (relative paths):\n${files.map((f) => `  - ${f}`).join('\n')}${more ? `\n  - … and ${more} more (use Glob)` : ''}`,
     `- Page text: for every PDF and Office file (Word, PowerPoint, Excel) the text of each page is kept in ${textDir}/<path>/ as ${pageFile(1)}, ${pageFile(2)}, … (built in the background when the session opens, redone when a file changes) — Grep there to find which file and page talks about something. Markdown, code and text files: Grep them in the folder itself and Read them in ranges.`,
     `- Vector pictures (.svg): you cannot see their XML source as a drawing. A PNG render of each is kept in ${join(s.cwd, RENDER_DIR)}/<path>.png (e.g. ${RENDER_DIR}/figs/a.svg.png) — Read that to look at the picture, and the .svg source only for exact labels, numbers or structure. If the render is missing, say so.`,
@@ -100,6 +114,6 @@ function folderPrompt(s: AppSession, root: string): string {
     '- When you use the material, say where it is: the file and page (e.g. `week3/slides.pdf p.12`).',
     '- The user may add or change files while you work: Glob again when something you expect is not there.',
     "- If you can't tell which file or page they mean, ask rather than reading widely.",
-    ...own(s)
+    ...own(s, root)
   ])
 }

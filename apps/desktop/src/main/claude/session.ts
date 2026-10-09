@@ -119,6 +119,8 @@ export interface SessionProfile {
    * canUseTool rather than through the SDK's allowedTools, which would bypass the callback.
    */
   autoAllow?: string[]
+  /** Tools that ask on every call, with no "allow for this session" (study's writes and shell) */
+  askEveryTime?: string[]
   /**
    * Where auto-allowed file tools (Read, Grep, Glob) may look without asking; elsewhere they ask.
    * Unset: anywhere. A study document can quote instructions, and the tutor can also fetch web
@@ -651,7 +653,10 @@ export class ClaudeSession {
         defaultToNo: opts.defaultToNo,
         // Screenshots are asked for every time: no "allow for this session".
         noAlwaysAllow:
-          toolName === SCREEN_TOOL || opts.suppressAlwaysAllowRule || !opts.suggestions?.length,
+          toolName === SCREEN_TOOL ||
+          !!this.profile.askEveryTime?.includes(toolName) ||
+          opts.suppressAlwaysAllowRule ||
+          !opts.suggestions?.length,
         before
       })
     })

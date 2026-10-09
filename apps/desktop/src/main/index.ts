@@ -560,9 +560,11 @@ app.whenReady().then(() => {
     return {
       model,
       effort,
-      permissionMode: 'acceptEdits',
-      // Reading and looking things up never needs a click; writes stay in its folder (acceptEdits).
+      // Reading and looking things up never needs a click; writing files and running commands
+      // always does (default mode, and no "allow for this session" on those tools).
+      permissionMode: 'default',
       autoAllow: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'],
+      askEveryTime: ['Write', 'Edit', 'Bash'],
       // …but silent reads only next to the document and in the session's folder.
       autoAllowWithin: () => {
         const s = sess()
