@@ -13,8 +13,21 @@ const OVERLAYS = [
   'todosOpen'
 ] as const
 /** Things that tick when the pointer passes over them, like the game's menu items */
-const HOVERABLE =
-  '.nav-link, .nav-primary, .tab, .tab-new, .dial-option, .modes button, .palette-item, .session-open, .btn, .icon-btn'
+const HOVERABLE = 'button, [role="tab"], [role="option"], select, .meter[data-clickable="1"]'
+/**
+ * Controls that stay silent on hover: small buttons inside a row that already ticked (the row
+ * keeps the hover), and rows in the log, which the pointer crosses all the time while reading.
+ */
+const QUIET_HOVER =
+  '.tab-close, .file-tab-x, .palette-pin, .reader-side-x, .attachment-remove, .md-copy, .tool-head, .entry-rewind'
+/** Clickables that act on press and are often gone by the release, so no click event reaches them */
+const PRESSABLE = '.palette-item'
+
+function hoverTarget(start: Element | null): Element | null {
+  let el = start?.closest?.(HOVERABLE) ?? null
+  while (el?.matches(QUIET_HOVER)) el = el.parentElement?.closest(HOVERABLE) ?? null
+  return el
+}
 
 function toastSound(label: string, tone: string): Sfx {
   if (label === 'OBJECTIVE UPDATED') return 'objective'
@@ -80,11 +93,14 @@ export function useSfx(): void {
     })
     let hovered: Element | null = null
     const onOver = (e: PointerEvent): void => {
-      const el = (e.target as Element | null)?.closest?.(HOVERABLE) ?? null
+      const el = hoverTarget(e.target as Element | null)
       if (el !== hovered) {
         hovered = el
         if (el && !(el as HTMLButtonElement).disabled) play('hover')
       }
+    }
+    const onPress = (e: PointerEvent): void => {
+      if (e.button === 0 && (e.target as Element | null)?.closest?.(PRESSABLE)) play('click')
     }
     // Switches and sliders: their own sounds (a slider on release)
     const onChange = (e: Event): void => {
@@ -94,15 +110,19 @@ export function useSfx(): void {
       else if (el.type === 'checkbox' && el.closest('.toggle')) play('toggle')
     }
     const onClick = (e: MouseEvent): void => {
-      const el = (e.target as Element | null)?.closest?.('button, [role="tab"], select')
-      if (el && !(el as HTMLButtonElement).disabled) play('click')
+      const el = (e.target as Element | null)?.closest?.(
+        'button, [role="tab"], [role="option"], select, .meter[data-clickable="1"], a[href]'
+      )
+      if (el && !el.matches(PRESSABLE) && !(el as HTMLButtonElement).disabled) play('click')
     }
     window.addEventListener('pointerover', onOver)
+    window.addEventListener('pointerdown', onPress, true)
     window.addEventListener('click', onClick, true)
     window.addEventListener('change', onChange, true)
     return () => {
       offStore()
       window.removeEventListener('pointerover', onOver)
+      window.removeEventListener('pointerdown', onPress, true)
       window.removeEventListener('click', onClick, true)
       window.removeEventListener('change', onChange, true)
     }
