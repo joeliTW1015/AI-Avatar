@@ -18,6 +18,7 @@ import type { AppSession, StudyAnnotations, StudyDoc, StudyEntry } from '../../s
 import { codeLang, studyKind } from '../../shared/studyFiles'
 import { askOnce } from '../claude/helper'
 import { pdfTextTool, toPdf } from './convert'
+import { ensureRender } from './vector'
 import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 
@@ -126,6 +127,11 @@ export async function openDoc(s: AppSession, rel: string): Promise<StudyDoc> {
   if (kind === 'image') {
     // The stamp keeps a changed picture from coming out of the cache.
     const url = `studydoc://${s.id}/${rel.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(st)}`
+    // The tutor can only look at raster pictures: it gets a PNG render of a vector one.
+    if (/\.svg$/i.test(name))
+      void ensureRender(s, rel, path).catch((err) =>
+        console.error('[study] svg render failed:', rel, (err as Error).message)
+      )
     return { ...base, data: '', url, indexed: true }
   }
   if (kind !== 'pdf' && statSync(path).size > MAX_TEXT_BYTES)

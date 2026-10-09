@@ -6,6 +6,7 @@ import { officeTool, pdfPages, pdfTextTool, toPdf } from './convert'
 import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
 import { dropIndex, indexFresh, writeIndex } from './service'
+import { dropRender, ensureRender, renderFresh } from './vector'
 
 /** Files indexed per folder at most, and the largest one */
 const MAX_FILES = 500
@@ -42,10 +43,16 @@ export function walkFiles(root: string, ignore: string, max: number): string[] {
   return out
 }
 
-/** PDFs, and Office files when LibreOffice is there, get a page-text index */
+const isSvg = (rel: string): boolean => /\.svg$/i.test(rel)
+
+/**
+ * PDFs get a page-text index (Office files too when LibreOffice is there); SVGs get a PNG render
+ * the tutor can look at.
+ */
 const indexable = (rel: string): boolean => {
+  if (isSvg(rel)) return true
   const k = studyKind(rel)
-  return k === 'pdf' || (k === 'office' && !!officeTool())
+  return !!pdfTextTool() && (k === 'pdf' || (k === 'office' && !!officeTool()))
 }
 
 /**
@@ -65,18 +72,14 @@ export class StudyIndexer {
     private progress: (done: number, total: number) => void
   ) {}
 
-  get available(): boolean {
-    return !!pdfTextTool()
-  }
-
   /** Look through the folder for files whose index is missing or old. */
   scan(): void {
     const s = this.session()
-    if (!s.folder || !this.available) return
+    if (!s.folder) return
     const files = walkFiles(s.folder, s.cwd, 20_000).filter(indexable).slice(0, MAX_FILES)
     for (const rel of files) {
       const path = resolveIn(s.folder, rel)
-      if (!indexFresh(s, rel, path)) this.add(rel)
+      if (isSvg(rel) ? !renderFresh(s, rel, path) : !indexFresh(s, rel, path)) this.add(rel)
     }
     this.kick()
   }
@@ -84,12 +87,13 @@ export class StudyIndexer {
   /** Files that changed on disk (stamp null: gone). */
   changed(files: { rel: string; stamp: string | null }[]): void {
     const s = this.session()
-    if (!s.folder || !this.available) return
+    if (!s.folder) return
     for (const f of files) {
       if (!indexable(f.rel)) continue
       if (f.stamp === null) {
         this.queue = this.queue.filter((q) => q !== f.rel)
-        dropIndex(s, f.rel)
+        if (isSvg(f.rel)) dropRender(s, f.rel)
+        else dropIndex(s, f.rel)
       } else this.add(f.rel)
     }
     this.kick()
@@ -124,7 +128,8 @@ export class StudyIndexer {
         const s = this.session()
         const path = resolveIn(s.folder!, rel)
         const st = statSync(path, { throwIfNoEntry: false })
-        if (st && st.size <= MAX_BYTES && !indexFresh(s, rel, path)) {
+        if (st && isSvg(rel)) await ensureRender(s, rel, path)
+        else if (st && st.size <= MAX_BYTES && !indexFresh(s, rel, path)) {
           const pdf = studyKind(rel) === 'office' ? await toPdf(path) : path
           const pages = await pdfPages(pdf)
           // The file changed while it was read: it is queued again by the watcher.

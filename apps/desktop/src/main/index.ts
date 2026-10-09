@@ -41,6 +41,7 @@ import * as study from './study/service'
 import { StudyWatcher, listDir, resolveIn, stamp, studyRoot } from './study/files'
 import { StudyIndexer, search as studySearch, walkFiles } from './study/indexer'
 import { officeTool } from './study/convert'
+import { renderSvg } from './study/vector'
 import { STUDY_EXTENSIONS } from '../shared/studyFiles'
 import type {
   AppSettings,
@@ -739,9 +740,20 @@ app.whenReady().then(() => {
     const err = await openFileSafely(resolveIn(studyRoot(studySession(pageId)), rel))
     if (err) throw new Error(err)
   })
-  ipcMain.handle('study:attach', (_e, pageId: string, rel: string) =>
-    readAttachment(study.docPath(studySession(pageId), rel))
-  )
+  ipcMain.handle('study:attach', async (_e, pageId: string, rel: string): Promise<Attachment> => {
+    const path = study.docPath(studySession(pageId), rel)
+    // A vector picture goes to the model as the PNG it draws, not as its XML source.
+    if (!/\.svg$/i.test(path)) return readAttachment(path)
+    const png = await renderSvg(path)
+    return {
+      kind: 'image',
+      name: `${basename(path)}.png`,
+      size: png.length,
+      path,
+      mediaType: 'image/png',
+      data: png.toString('base64')
+    }
+  })
   ipcMain.handle('study:index', (_e, pageId: string, rel: string, texts: string[]) => {
     const s = studySession(pageId)
     study.writeIndex(s, rel, texts)

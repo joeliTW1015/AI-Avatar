@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import type { AppSession } from '../../shared/types'
 import { overview } from './files'
+import { RENDER_DIR } from './vector'
 
 /** Files listed in a folder session's prompt (the rest by count) */
 const OVERVIEW_FILES = 150
@@ -69,7 +70,9 @@ function filePrompt(s: AppSession, pages?: number): string {
       ? indexed
         ? `- The text of every page is in ${textDir}/ as ${pageFile(1)}, ${pageFile(2)}, … (one file per page).`
         : `- A text index of the pages (${textDir}/${pageFile(1)}, …) appears once the viewer has opened the file; until then read the PDF itself.`
-      : '- It is a text file: Grep it, and Read it in ranges (offset / limit).',
+      : /\.svg$/i.test(doc)
+        ? `- It is a vector picture (SVG). Its drawing is rendered to ${join(s.cwd, RENDER_DIR, `${basename(doc)}.png`)} — Read that PNG to look at it, and the .svg source only for exact labels or numbers. If a message attaches the picture, you can see it directly.`
+        : '- It is a text file: Grep it, and Read it in ranges (offset / limit).',
     NEVER_WHOLE,
     pdf
       ? '- Prefer the .txt page files. Read the PDF itself (with the `pages` parameter, a few pages at a time) only when you need its figures, tables or layout.'
@@ -91,6 +94,7 @@ function folderPrompt(s: AppSession, root: string): string {
     `- Folder: ${root}. It is read-only: never modify, move, copy or delete anything in it.`,
     `- Files (relative paths):\n${files.map((f) => `  - ${f}`).join('\n')}${more ? `\n  - … and ${more} more (use Glob)` : ''}`,
     `- Page text: for every PDF and Office file (Word, PowerPoint, Excel) the text of each page is kept in ${textDir}/<path>/ as ${pageFile(1)}, ${pageFile(2)}, … (built in the background when the session opens, redone when a file changes) — Grep there to find which file and page talks about something. Markdown, code and text files: Grep them in the folder itself and Read them in ranges.`,
+    `- Vector pictures (.svg): you cannot see their XML source as a drawing. A PNG render of each is kept in ${join(s.cwd, RENDER_DIR)}/<path>.png (e.g. ${RENDER_DIR}/figs/a.svg.png) — Read that to look at the picture, and the .svg source only for exact labels, numbers or structure. If the render is missing, say so.`,
     NEVER_WHOLE,
     '- Read a PDF itself (with the `pages` parameter, a few pages at a time) only when you need its figures, tables or layout, or when it has no page text yet. Office files cannot be read directly: use their page text.',
     '- When you use the material, say where it is: the file and page (e.g. `week3/slides.pdf p.12`).',
