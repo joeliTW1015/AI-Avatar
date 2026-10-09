@@ -26,6 +26,9 @@ PROFILES = {
         "jaw_height": 1.66,
         # The RK900 rip ships Connor's own RK800 jacket as an alternate (its eye_d is already his brown).
         "textures": {"jacket_colored.jpg": "RK800/rk800_d.jpg"},
+        # The head texture's freckles and moles read as aged skin: even them out, but leave the
+        # painted features alone (u0, u1, v0, v1 of eyes + brows, lips, nostrils; image top-down).
+        "clean_skin": [(0.22, 0.78, 0.645, 0.82), (0.36, 0.64, 0.33, 0.43), (0.42, 0.58, 0.43, 0.47)],
     },
 }
 PROFILE = PROFILES.get(argv[2].lower() if len(argv) > 2 else "", {})
@@ -476,6 +479,8 @@ def make_material(short, textures):
     bsdf.inputs["Roughness"].default_value = 0.55
     diffuse = next((t for t in textures if "_d" in t or t.startswith(short)), textures[0] if textures else None)
     img = load_image(diffuse) if diffuse else None
+    if short == "head" and img and "clean_skin" in PROFILE:
+        img = clean_skin(img, PROFILE["clean_skin"])
     if img:
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = img
@@ -505,6 +510,45 @@ def make_material(short, textures):
         rtex.image = rough
         nt.links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
     return mat
+
+
+def _box(a, r):
+    """Box blur of an (h, w, c) array along both axes (edges clamped)."""
+    import numpy as np
+
+    for axis in (0, 1):
+        pad = [(0, 0)] * a.ndim
+        pad[axis] = (r + 1, r)
+        c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis)
+        n = a.shape[axis]
+        a = (np.take(c, range(2 * r + 1, n + 2 * r + 1), axis=axis) - np.take(c, range(n), axis=axis)) / (2 * r + 1)
+    return a
+
+
+def clean_skin(diffuse, keep, radius=6, spot=0.025, soften=0.4):
+    """Replace small dark spots on skin (freckles, moles, pores) with the local skin tone and soften
+    the rest a little. `keep`: UV boxes left untouched (painted eyes, brows, lips)."""
+    import numpy as np
+
+    w, h = diffuse.size
+    px = np.array(diffuse.pixels[:], dtype=np.float32).reshape(h, w, 4)[::-1].copy()  # top-down
+    rgb = px[..., :3]
+    blur = rgb
+    for _ in range(3):  # ~gaussian
+        blur = _box(blur, radius)
+    weights = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    lum, blum = rgb @ weights, blur @ weights
+    r, g, b = blur[..., 0], blur[..., 1], blur[..., 2]
+    skin = (blum > 0.3) & (r > g) & (g > b)
+    amount = np.where(skin & (lum < blum - spot), 1.0, np.where(skin, soften, 0.0)).astype(np.float32)
+    for u0, u1, v0, v1 in keep:
+        amount[int(v0 * h) : int(v1 * h), int(u0 * w) : int(u1 * w)] = 0
+    amount = _box(amount[..., None], 2)  # no hard edges
+    px[..., :3] = rgb * (1 - amount) + blur * amount
+    img = bpy.data.images.new("head_clean", w, h, float_buffer=False)
+    img.pixels[:] = px[::-1].ravel()
+    img.pack()
+    return img
 
 
 # The rip's specular maps are empty placeholders, so glossy lips (a big part of the menu look)

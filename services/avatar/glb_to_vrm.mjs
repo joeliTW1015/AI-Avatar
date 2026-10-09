@@ -228,9 +228,10 @@ for (const m of json.materials ?? []) {
   } else {
     if (m.name === 'eyes') tint([1, 1, 1, 1], { roughnessFactor: 0.08 })
     // Connor's dark brown hair read grey under the bright menu light.
-    if (m.name === 'hair') tint([0.75, 0.6, 0.48, 1])
+    if (m.name === 'hair') tint([0.45, 0.36, 0.3, 1])
+    if (m.name === 'brows') tint([0.55, 0.45, 0.4, 1])
     // Connor's charcoal jacket: the bright menu room washed it out to light grey.
-    if (m.name === 'jacket') tint([0.7, 0.7, 0.72, 1], { roughnessFactor: 0.75 })
+    if (m.name === 'jacket') tint([0.42, 0.42, 0.44, 1], { roughnessFactor: 0.75 })
   }
 }
 
