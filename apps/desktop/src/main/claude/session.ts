@@ -225,7 +225,7 @@ const KNOWN_MODELS: ModelOption[] = [
     value: 'claude-haiku-5-5',
     displayName: 'Haiku 5.5',
     description: 'Fastest and cheapest',
-    efforts: []
+    efforts: ['low', 'medium', 'high']
   }
 ]
 

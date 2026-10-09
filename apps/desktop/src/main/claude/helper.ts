@@ -4,6 +4,10 @@ import { cliOptions } from './cliPath'
 
 const TIMEOUT_MS = 20_000
 
+/** The app's own Haiku 5.5 calls run at low effort; other models keep their default. */
+export const helperEffort = (model: string | undefined): { effort?: 'low' } =>
+  model?.startsWith('claude-haiku-5-5') ? { effort: 'low' } : {}
+
 function textOf(m: { message: { content: unknown } }): string {
   const content = m.message.content
   return Array.isArray(content)
@@ -25,6 +29,7 @@ export async function askOnce(
     options: {
       ...cliOptions(),
       ...(model ? { model } : {}),
+      ...helperEffort(model),
       systemPrompt: system,
       tools: [],
       settingSources: [],
@@ -108,6 +113,7 @@ export class WarmHelper {
       options: {
         ...cliOptions(),
         ...(model ? { model } : {}),
+        ...helperEffort(model),
         systemPrompt: this.system(),
         tools: [],
         settingSources: [],

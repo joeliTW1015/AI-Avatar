@@ -3,6 +3,7 @@ import { meterResult } from '../claude/helperUsage'
 import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/types'
 import type { Character } from '../character'
 import { cliOptions } from '../claude/cliPath'
+import { helperEffort } from '../claude/helper'
 
 /** One sentence the avatar says, with its own emotion. */
 export interface Segment {
@@ -132,6 +133,7 @@ export class Summarizer {
       options: {
         ...cliOptions(),
         model: this.settings().narrator.model,
+        ...helperEffort(this.settings().narrator.model),
         systemPrompt: buildSystemPrompt(this.ch, this.settings(), this.memory()),
         tools: [],
         settingSources: [],
