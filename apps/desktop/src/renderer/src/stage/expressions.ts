@@ -153,6 +153,8 @@ export class ExpressionController {
   /** Eye pitch in radians (positive = looking up), for lids that follow the gaze. */
   private gazePitch = 0
   private mouth = Object.fromEntries(VISEMES.map((v) => [v, 0])) as Visemes
+  /** The character's mouth size (character.json `mouth`) */
+  mouthGain = 1
   /** Which side the current emotion leans to (−1…1, share moved to happyL/R) */
   private bias = 0
   private browBias = 0
@@ -311,6 +313,6 @@ export class ExpressionController {
       const to = this.names.has(v) ? v : SHAPE_FALLBACK[v]
       if (to && this.names.has(to)) out[to] += this.mouth[v]
     }
-    for (const v of VISEMES) this.set(v, Math.min(1, out[v]) * scale)
+    for (const v of VISEMES) this.set(v, Math.min(1, out[v]) * scale * this.mouthGain)
   }
 }

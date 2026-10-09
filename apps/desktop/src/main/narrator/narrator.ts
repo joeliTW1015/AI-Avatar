@@ -267,7 +267,7 @@ export class Narrator {
         ? `To-do list: ${b.todos.done.length ? `finished yesterday: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
         : '',
       incoming ? `Teammates pushed work not pulled yet: ${incoming}.` : '',
-      "Greet them as CyberLife Assistant, in your own manner, and give a two-sentence briefing: pick the one or two things that matter most (open to-do items, what got finished, new commits from others) and comment on them briefly. The details are shown on a card, so do not list everything. The weather and news come right after, so do not mention them.",
+      'Greet them as CyberLife Assistant, in your own manner, and give a two-sentence briefing: pick the one or two things that matter most (open to-do items, what got finished, new commits from others) and comment on them briefly. The details are shown on a card, so do not list everything. The weather and news come right after, so do not mention them.',
       'Only mention what is written above; never invent work, changes or commits. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
     ]
       .filter(Boolean)

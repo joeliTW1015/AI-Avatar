@@ -337,11 +337,15 @@ export interface CharacterVoice {
   /** Fine-tuned weights (relative to the character dir); base models are used when absent */
   gptWeights?: string
   sovitsWeights?: string
+  /** Speaking speed of this voice, multiplied with the speed setting (1 = as trained) */
+  speed?: number
 }
 
 export interface CharacterConfig {
   name: string
   model: string
+  /** How far the mouth opens when speaking (1 = as tuned for Chloe) */
+  mouth?: number
   animations: Record<string, string>
   voice: CharacterVoice
   /** Canned lines keyed by trigger (ack, permission, interrupt, tool:<Name>); one is picked at random */
@@ -900,6 +904,8 @@ export interface CharacterInfo {
   animations: Record<string, string>
   /** What the wake word listens for: "Hey <words>" (names and spellings), in this language */
   wake: { words: string[]; lang: 'en' | 'zh' }
+  /** How far the mouth opens when speaking (1 = as tuned for Chloe) */
+  mouth: number
 }
 
 /** One project-work tab (a Claude Code session of its own) */

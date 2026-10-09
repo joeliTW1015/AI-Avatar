@@ -199,7 +199,7 @@ export class GptSovitsTts {
         batch_size: 1,
         media_type: 'wav',
         streaming_mode: streamingMode,
-        speed_factor: speed ?? s.speedFactor
+        speed_factor: (speed ?? s.speedFactor) * (v.speed ?? 1)
       }),
       signal: AbortSignal.timeout(timeoutMs)
     })
@@ -278,9 +278,70 @@ function toWav(pcm: Buffer, sampleRate: number): ArrayBuffer {
   return out.buffer.slice(out.byteOffset, out.byteOffset + out.length) as ArrayBuffer
 }
 
+const ONES =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+    ' '
+  )
+const TENS = ' ten twenty thirty forty fifty sixty seventy eighty ninety'.split(' ')
+
+/** 0–999,999 in words ("fifty-three", "two hundred and five") */
+function numberWords(n: number): string {
+  if (n < 20) return ONES[n]
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '')
+  if (n < 1000)
+    return `${ONES[Math.floor(n / 100)]} hundred` + (n % 100 ? ` and ${numberWords(n % 100)}` : '')
+  return (
+    `${numberWords(Math.floor(n / 1000))} thousand` + (n % 1000 ? ` ${numberWords(n % 1000)}` : '')
+  )
+}
+
+/**
+ * Digits as words. GPT-SoVITS's English front end garbles them: "2:53 AM" came out as
+ * "to fifty-fria, I am". Times, percentages, degrees, years, decimals and plain numbers.
+ */
+function spellNumbers(text: string): string {
+  const ampm = (m?: string): string => (!m ? '' : /^a/i.test(m) ? ' ay em' : ' pee em')
+  return (
+    text
+      // "a.m." → "am" (keeping a sentence's full stop), then times and hours with am/pm
+      .replace(/\b([aApP])\.[mM]\.(\s+[A-Z]|$)?/g, (_, p, next) => `${p}m${next ? `.${next}` : ''}`)
+      .replace(/\b(\d{1,2}):(\d{2})(?:\s*([ap])m\b)?/gi, (_, h, m, p) => {
+        const min = Number(m)
+        const mm =
+          min === 0 ? (p ? '' : " o'clock") : min < 10 ? ` oh ${ONES[min]}` : ` ${numberWords(min)}`
+        return numberWords(Number(h)) + mm + ampm(p)
+      })
+      .replace(/\b(\d{1,2})\s*([ap])m\b/gi, (_, h, p) => numberWords(Number(h)) + ampm(p))
+      // Model numbers: "RK800" → "R K eight hundred"
+      .replace(
+        /\b([A-Z]{1,3})(\d{2,4})\b/g,
+        (_, l, d) => `${[...l].join(' ')} ${numberWords(Number(d))}`
+      )
+      .replace(/(\d+(?:\.\d+)?)\s*%/g, '$1 percent')
+      .replace(
+        /(\d+(?:\.\d+)?)\s*°\s*([CF])\b/g,
+        (_, n, u) => `${n} degrees ${u === 'C' ? 'Celsius' : 'Fahrenheit'}`
+      )
+      .replace(/(\d+(?:\.\d+)?)\s*°/g, '$1 degrees')
+      .replace(/\b(1[1-9]|20)(\d{2})\b(?![.,]\d)/g, (_, a, b) =>
+        // Years: "twenty twenty-six", "nineteen oh five", "two thousand"
+        b === '00'
+          ? numberWords(Number(a + b))
+          : `${numberWords(Number(a))} ${Number(b) < 10 ? `oh ${ONES[Number(b)]}` : numberWords(Number(b))}`
+      )
+      .replace(/\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\b/g, (_, int, dec) => {
+        const n = Number(int.replace(/,/g, ''))
+        if (n >= 1_000_000) return _
+        const head = numberWords(n)
+        return dec ? `${head} point ${[...dec].map((d) => ONES[Number(d)]).join(' ')}` : head
+      })
+  )
+}
+
 /**
  * GPT-SoVITS's text front end drops dashes and ellipses, so "here—did you" runs together with no
  * pause. Turn them into the commas and full stops it does pause on (the subtitle keeps the original).
+ * Numbers are spelled out (it misreads digits).
  */
 export function speakable(text: string, lang: TtsLang): string {
   if (lang !== 'en')
@@ -288,7 +349,7 @@ export function speakable(text: string, lang: TtsLang): string {
       .replace(/[—–]+/g, '，')
       .replace(/…+|\.{3,}/g, '。')
       .trim()
-  return text
+  return spellNumbers(text)
     .replace(/\s*(?:…|\.{3,})\s*(?=\S)/g, '. ')
     .replace(/\s*(?:…|\.{3,})\s*$/g, '.')
     .replace(/\s*[—–]+\s*/g, ', ')

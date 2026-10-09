@@ -52,7 +52,10 @@ python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py chloe --setu
 python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py chloe --streaming 1   # score streamed audio
 ```
 
-Needs the TTS server. Prints sim / asr / flatness per setup plus the real-clip target. Chloe baseline:
+Needs the TTS server. Prints sim / asr / flatness per setup plus the real-clip target.
+The four built-in lines are short; for dropped words use `--lines FILE --repeat 2 --streaming 1 --split cut4`
+(app-like) and read the `lost` list (Whisper writes digits and misspells names: "four", "Claude" there are
+not real drops). `--candidate N` tries another reference clip, `--speed` a speed factor. Chloe baseline:
 real 0.867 / flatness 0.0103; zero-shot v2 0.775 / 0.0251; fine-tuned 0.828 / 0.0170. Lower flatness =
 less hoarse. Sampling is random: differences under ~0.01 sim / 0.005 flatness are noise, so compare
 over several runs. It restores the character's weights at the end. Still ask the user to listen before calling it done.
@@ -61,6 +64,8 @@ over several runs. It restores the character's weights at the end. Still ask the
 
 - `torchcodec` must be the **CPU** build (`uv pip install "torchcodec==0.11.*" --index-url https://pypi.org/simple`); the cu128 build needs NVIDIA NPP libs that aren't installed.
 - faster-whisper outside GPT-SoVITS scripts needs `import torch` first, or it can't find `libcublas.so.12`.
+- GPT-SoVITS's English front end misreads digits ("2:53 AM" → "to fifty-fria, I am"): `speakable()` spells
+  times, am/pm, percentages, degrees, years, decimals and model numbers (RK800) as words first.
 - GPT-SoVITS's English front end drops dashes and ellipses (no pause: ~80 ms vs ~400 ms for a comma). `speakable()` in `tts/gptSovits.ts` rewrites them to commas/full stops before synthesis; prompts also ask for commas instead of dashes.
 - GPT-SoVITS pads short fragments (`". Hello."`) when splitting; the client uses `cut0` for lines ≤25 English words / ≤40 CJK chars and `cut5` otherwise.
 - Upstream prep scripts need `PYTHONPATH=<checkout>:<checkout>/GPT_SoVITS` (train_voice.py sets it).

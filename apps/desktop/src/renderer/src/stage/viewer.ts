@@ -84,6 +84,8 @@ export class Viewer {
   private idle: THREE.AnimationAction | null = null
   private clips = new Map<string, THREE.AnimationClip>()
   private expr: ExpressionController | null = null
+  /** The character's mouth size (character.json `mouth`) */
+  private mouthGain = 1
   private lip = new LipSync()
   private fakeTalkUntil = 0
   private lookTarget = new THREE.Object3D()
@@ -247,6 +249,8 @@ export class Viewer {
     this.mixer = new THREE.AnimationMixer(vrm.scene)
     this.mixer.addEventListener('finished', this.onMotionFinished)
     if (vrm.expressionManager) this.expr = new ExpressionController(vrm.expressionManager)
+    if (this.expr) this.expr.mouthGain = info.mouth
+    this.mouthGain = info.mouth
     if (vrm.lookAt) vrm.lookAt.target = this.lookTarget
     this.basePose = Object.values(vrm.humanoid.normalizedHumanBones).map((b) => [
       b.node,
@@ -943,7 +947,7 @@ export class Viewer {
     // The hand-to-chin pose only reads in the wide studio shot; in the close-up it crosses the face.
     this.gestures?.apply(dt, this.busy, this.look !== 'menu' && !this.pet)
     this.faceRig?.update(dt, {
-      jaw: this.mouth?.jaw ?? 0,
+      jaw: (this.mouth?.jaw ?? 0) * this.mouthGain,
       smile: this.expr?.smile ?? 0,
       talking: speaking,
       flare: this.speechMotion.flare

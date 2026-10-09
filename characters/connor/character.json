@@ -1,6 +1,7 @@
 {
   "name": "Connor",
   "model": "model.vrm",
+  "mouth": 0.7,
   "animations": {
     "idle": "../_shared/animations/idle_loop.vrma",
     "greeting": "../_shared/animations/greeting.vrma",
@@ -13,7 +14,8 @@
     "promptText": "I want to thank you for last night, Lieutenant. Without your intervention, I probably would have been destroyed.",
     "promptLang": "en",
     "sovitsWeights": "voice/models/sovits.pth",
-    "gptWeights": "voice/models/gpt.ckpt"
+    "gptWeights": "voice/models/gpt.ckpt",
+    "speed": 0.92
   },
   "wake": {
     "words": [

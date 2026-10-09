@@ -224,7 +224,8 @@ export function characterInfo(ch: Character): CharacterInfo {
     animations: Object.fromEntries(
       Object.entries(ch.config.animations).map(([k, v]) => [k, toUrl(v)])
     ),
-    wake: ch.config.wake ?? { words: [ch.config.name], lang: 'en' }
+    wake: ch.config.wake ?? { words: [ch.config.name], lang: 'en' },
+    mouth: ch.config.mouth ?? 1
   }
 }
 

@@ -52,12 +52,12 @@ def get(path):
     urllib.request.urlopen(API + path, timeout=180).read()
 
 
-def synth(text, lang, voice, char_dir, out, streaming=0):
+def synth(text, lang, voice, char_dir, out, streaming=0, split="cut0", speed=1.0):
     body = json.dumps({
         "text": text, "text_lang": lang,
         "ref_audio_path": os.path.join(char_dir, voice["refAudio"]),
         "prompt_text": voice["promptText"], "prompt_lang": voice["promptLang"],
-        "text_split_method": "cut0", "batch_size": 1, "media_type": "wav", "streaming_mode": streaming,
+        "text_split_method": split, "batch_size": 1, "speed_factor": speed, "media_type": "wav", "streaming_mode": streaming,
     }).encode()
     req = urllib.request.Request(API + "/tts", body, {"content-type": "application/json"})
     data = urllib.request.urlopen(req, timeout=180).read()
@@ -80,10 +80,19 @@ def main():
     ap.add_argument("--lang", default="en")
     ap.add_argument("--setup", action="append", default=[], help="NAME=gpt_path,sovits_path (repeatable)")
     ap.add_argument("--streaming", type=int, default=0, help="GPT-SoVITS streaming_mode (0 = off)")
+    ap.add_argument("--split", default="cut0", help="text_split_method (the app streams with cut4 for English)")
+    ap.add_argument("--lines", help="file with one test line per row (default: four short built-in lines)")
+    ap.add_argument("--candidate", type=int, help="use voice/candidates/NN.wav as the reference clip")
+    ap.add_argument("--speed", type=float, default=1.0, help="speed_factor (the app multiplies voice.speed in)")
+    ap.add_argument("--repeat", type=int, default=1, help="synthesize every line N times (sampling is random)")
     args = ap.parse_args()
 
     char_dir = os.path.join(REPO, "characters", args.character)
     voice = json.load(open(os.path.join(char_dir, "character.json"), encoding="utf-8"))["voice"]
+    if args.candidate:
+        with open(os.path.join(char_dir, "voice/candidates/candidates.json"), encoding="utf-8") as f:
+            cand = json.load(f)[args.candidate - 1]
+        voice = {**voice, "refAudio": cand["file"], "promptText": cand["text"]}
     setups = {}
     for s in args.setup:
         name, paths = s.split("=", 1)
@@ -92,6 +101,11 @@ def main():
         if voice.get("gptWeights"):
             setups["finetuned"] = (os.path.join(char_dir, voice["gptWeights"]), os.path.join(char_dir, voice["sovitsWeights"]))
         setups["base"] = BASE
+
+    lines = LINES[args.lang]
+    if args.lines:
+        with open(args.lines, encoding="utf-8") as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
 
     sv = SV("cuda", True)
     asr = WhisperModel("large-v3-turbo", device="cuda", compute_type="float16")
@@ -122,15 +136,22 @@ def main():
         get("/set_gpt_weights?weights_path=" + urllib.parse.quote(gpt))
         get("/set_sovits_weights?weights_path=" + urllib.parse.quote(sovits))
         sims, accs, fls = [], [], []
-        for i, text in enumerate(LINES[args.lang]):
+        missed = []
+        for i, text in enumerate(lines * args.repeat):
             p = os.path.join(tmp, f"{name}_{i}.wav")
-            synth(text, args.lang, voice, char_dir, p, args.streaming)
+            synth(text, args.lang, voice, char_dir, p, args.streaming, args.split, args.speed)
             sims.append(emb(p) @ centroid)
             fls.append(flat(p))
             hyp = "".join(s.text for s in asr.transcribe(p, language=args.lang)[0])
             ref, got = words(text), set(words(hyp))
             accs.append(sum(w in got for w in ref) / max(1, len(ref)))
-        print(f"{name:14s} sim {np.mean(sims):.3f}   asr {100 * np.mean(accs):3.0f}%   flatness {np.nanmean(fls):.4f}")
+            lost = [w for w in ref if w not in got]
+            if lost:
+                missed.append(f"{i}: {' '.join(lost)}")
+        print(f"{name:14s} sim {np.mean(sims):.3f}   asr {100 * np.mean(accs):3.0f}%   flatness {np.nanmean(fls):.4f}"
+              f"   lines with lost words {len(missed)}/{len(accs)}")
+        for m in missed[:8]:
+            print(f"{'':16s}lost {m}")
     # The server's weights are global; put the character's own back so a running app keeps its voice.
     gpt, sovits = next(iter(setups.values()))
     get("/set_gpt_weights?weights_path=" + urllib.parse.quote(gpt))
