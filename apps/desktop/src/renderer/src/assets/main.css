@@ -6233,6 +6233,22 @@ html.pet body {
     linear-gradient(180deg, rgba(8, 11, 16, 0.78) 0, rgba(8, 11, 16, 0) 120px),
     linear-gradient(0deg, rgba(8, 11, 16, 0.85) 0, rgba(8, 11, 16, 0) 170px);
 }
+/* The white halo that lifts HUD text off bright scenes reads as a heavy glow on dark ones. */
+.stage[data-tone='dark']
+  :is(
+    .navbar .label,
+    .nav-path,
+    .nav-link,
+    .meters .label,
+    .meter-value,
+    .status-text,
+    .objective-text,
+    .meter-sub
+  ) {
+  text-shadow:
+    0 0 8px rgba(255, 255, 255, 0.16),
+    0 0 2px rgba(0, 0, 0, 0.5);
+}
 /* The study reader is paper whatever the scene. */
 .stage[data-tone='dark'] .study-reader {
   --ink: #1c2430;
