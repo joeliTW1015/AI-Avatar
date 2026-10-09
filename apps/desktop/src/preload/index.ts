@@ -14,6 +14,7 @@ import type {
   BondState,
   StudyChange
 } from '../shared/types'
+import type { SplatScene } from '../shared/scenes'
 
 function subscribe<T>(channel: string, cb: (ev: T) => void): () => void {
   const listener = (_e: IpcRendererEvent, ev: T): void => cb(ev)
@@ -88,6 +89,14 @@ const api: AppApi = {
   onMusic: (cb) => subscribe<MusicState>('music:state', cb),
   onMusicDuck: (cb) => subscribe<boolean>('music:duck', cb),
   setScene: (id) => ipcRenderer.invoke('scene:set', id),
+  scenesList: () => ipcRenderer.invoke('scenes:list'),
+  onScenes: (cb) => subscribe<SplatScene[]>('scenes:list', cb),
+  scenesImport: () => ipcRenderer.invoke('scenes:import'),
+  scenesMeta: (id) => ipcRenderer.invoke('scenes:meta', id),
+  scenesUpdate: (id, patch) => ipcRenderer.invoke('scenes:update', id, patch),
+  scenesThumb: (id, jpeg) => ipcRenderer.invoke('scenes:thumb', id, jpeg),
+  scenesRemove: (id) => ipcRenderer.invoke('scenes:remove', id),
+  scenesOpenFolder: () => ipcRenderer.invoke('scenes:open-folder'),
   studyWorkspace: (page) => ipcRenderer.invoke('study:workspace', page),
   studySaveLayout: (page, layout) => ipcRenderer.invoke('study:layout', page, layout),
   studyList: (page, dir) => ipcRenderer.invoke('study:list', page, dir),

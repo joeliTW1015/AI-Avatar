@@ -1,5 +1,5 @@
 // Types shared by main, preload and renderer. Keep this file free of runtime imports.
-import type { SceneId } from './scenes'
+import type { SceneId, SplatMeta, SplatScene, SplatSceneId } from './scenes'
 import type { UiAction } from './appControl'
 import type { PadAction } from './gamepad'
 
@@ -1090,6 +1090,17 @@ export interface AppApi {
   onMusicDuck(cb: (on: boolean) => void): () => void
   /** Change the stage background (also saved in settings) */
   setScene(id: SceneId): Promise<void>
+  /** 3D scans (splat scenes) in ~/AI_Avatar/Scenes; changes are broadcast with onScenes */
+  scenesList(): Promise<SplatScene[]>
+  onScenes(cb: (list: SplatScene[]) => void): () => void
+  /** Pick a .spz / .ply / … file and copy it in as a scene (null if cancelled) */
+  scenesImport(): Promise<SplatScene | null>
+  scenesMeta(id: SplatSceneId): Promise<SplatMeta | null>
+  scenesUpdate(id: SplatSceneId, patch: Partial<SplatMeta>): Promise<void>
+  /** A JPEG of the stage, saved as the scene's thumbnail */
+  scenesThumb(id: SplatSceneId, jpeg: Uint8Array): Promise<void>
+  scenesRemove(id: SplatSceneId): Promise<void>
+  scenesOpenFolder(): Promise<void>
   /** Pick a file to study (PDF, Markdown, code / text, image) */
   pickDocument(): Promise<string | null>
 

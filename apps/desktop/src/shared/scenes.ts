@@ -1,6 +1,6 @@
 /** Stage backgrounds: what each one is called (main's tool, Settings) — the look is in stage/scenes.ts */
 
-export const SCENE_IDS = [
+export const BUILTIN_SCENE_IDS = [
   'window-light',
   'cafe',
   'forest',
@@ -18,10 +18,13 @@ export const SCENE_IDS = [
   'color-mint'
 ] as const
 
-export type SceneId = (typeof SCENE_IDS)[number]
+export type BuiltinSceneId = (typeof BUILTIN_SCENE_IDS)[number]
+/** A 3D scan (Gaussian splats) in ~/AI_Avatar/Scenes/<slug>/ */
+export type SplatSceneId = `splat:${string}`
+export type SceneId = BuiltinSceneId | SplatSceneId
 
 export interface SceneInfo {
-  id: SceneId
+  id: BuiltinSceneId
   name: string
   /** Chinese name, and words people use for it */
   zh: string
@@ -55,9 +58,52 @@ export const SCENES: SceneInfo[] = [
   { id: 'color-mint', name: 'Mint', zh: '薄荷綠、綠色', group: 'color' }
 ]
 
+/** A splat scene as main lists it (scene.json + what is in its folder) */
+export interface SplatScene {
+  id: SplatSceneId
+  name: string
+  /** Chinese name, and words people use for it */
+  zh?: string
+  dark?: boolean
+  /** When thumb.jpg was written (0: none yet) — also busts the image cache */
+  thumb: number
+}
+
+/**
+ * How a splat scene sits behind her (scene.json). Missing values are worked out on the first
+ * load and written back; the file can be edited by hand.
+ */
+export interface SplatPlacement {
+  /** The splat file in the scene's folder */
+  file: string
+  /** Turned 180° about X (most captures are y-down) */
+  flip?: boolean
+  position?: [number, number, number]
+  /** Turn about the vertical axis (rad), after the flip */
+  yaw?: number
+  scale?: number
+  /** Colour behind the splats, where the capture has holes ('#rrggbb') */
+  backdrop?: string
+}
+
+export type SplatMeta = Omit<SplatScene, 'id' | 'thumb'> & SplatPlacement
+
+export const SPLAT_EXTS = ['spz', 'ply', 'splat', 'ksplat', 'sog'] as const
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+export const isSplatScene = (v: unknown): v is SplatSceneId =>
+  typeof v === 'string' && v.startsWith('splat:') && SLUG.test(v.slice(6))
+
+export const splatSlug = (id: SplatSceneId): string => id.slice(6)
+
 export const isSceneId = (v: unknown): v is SceneId =>
-  typeof v === 'string' && (SCENE_IDS as readonly string[]).includes(v)
+  (typeof v === 'string' && (BUILTIN_SCENE_IDS as readonly string[]).includes(v)) || isSplatScene(v)
 
-export const isDarkScene = (id: SceneId): boolean => !!SCENES.find((s) => s.id === id)?.dark
+export const isDarkScene = (id: SceneId, splats: SplatScene[] = []): boolean =>
+  isSplatScene(id)
+    ? !!splats.find((s) => s.id === id)?.dark
+    : !!SCENES.find((s) => s.id === id)?.dark
 
-export const sceneName = (id: SceneId): string => SCENES.find((s) => s.id === id)?.name ?? id
+export const sceneName = (id: SceneId, splats: SplatScene[] = []): string =>
+  (isSplatScene(id) ? splats : SCENES).find((s) => s.id === id)?.name ?? id

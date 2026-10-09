@@ -131,7 +131,7 @@ export const GROUPS: GroupDef[] = [
         id: 'background',
         label: 'Background',
         hint: '舞台背景場景',
-        keys: '場景 scene 背景 咖啡廳 森林 顏色'
+        keys: '場景 scene 背景 咖啡廳 森林 顏色 3D scan splat 3DGS 高斯潑濺 掃描'
       },
       {
         id: 'library',

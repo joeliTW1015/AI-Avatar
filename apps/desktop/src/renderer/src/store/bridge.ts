@@ -18,6 +18,7 @@ export function useBridge(): void {
       window.api.onTabsChanged(s.setTabs),
       window.api.onTimers(s.setTimers),
       window.api.onMusic(s.setMusic),
+      window.api.onScenes(s.setSplatScenes),
       window.api.onBond(s.setBond),
       window.api.onTodos(s.setTodos),
       window.api.onUiAction(runUiAction),
@@ -46,6 +47,7 @@ export function useBridge(): void {
     window.api.timersList().then(s.setTimers)
     window.api.todosList().then(s.setTodos)
     window.api.musicState().then(s.setMusic)
+    window.api.scenesList().then(s.setSplatScenes)
     window.api.bondGet().then(s.setBond)
     window.api.getDefaultCwd().then(s.setCwd)
     // The CLI starts with the app, so capabilities may have arrived before we subscribed.

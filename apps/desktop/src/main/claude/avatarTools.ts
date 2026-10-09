@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
-import { SCENES, SCENE_IDS, type SceneId } from '../../shared/scenes'
+import { SCENES, isSceneId, sceneName, type SceneId, type SplatScene } from '../../shared/scenes'
 import type { MusicState } from '../../shared/types'
 import { folderName, type MusicService } from '../music'
 import { GUIDE, GUIDE_TOPICS } from '../../shared/appGuide'
@@ -52,8 +52,10 @@ export const AVATAR_AUTO_TOOLS = [
 
 interface Deps {
   music: MusicService
-  setScene: (id: SceneId) => void
+  setScene: (id: SceneId) => Promise<void>
   scene: () => SceneId
+  /** The 3D scans (splat scenes) there are now */
+  splats: () => SplatScene[]
   /** The user's own to-do list and reminders */
   todos: TodoService
   timers: TimerService
@@ -95,6 +97,15 @@ const describe = (s: MusicState): string =>
     : 'Nothing is playing.'
 
 const SCENE_LIST = SCENES.map((s) => `${s.id} (${s.name}; ${s.zh})`).join(', ')
+
+/** Built-in scenes, and the 3D scans there were when the session started */
+const sceneList = (): string => {
+  const splats = deps?.splats() ?? []
+  const scans = splats.map((s) => `${s.id} (${s.name}${s.zh ? `; ${s.zh}` : ''})`).join(', ')
+  return scans
+    ? `${SCENE_LIST}. 3D scans (real depth; 3D 掃描場景): ${scans}`
+    : `${SCENE_LIST}. The user may add 3D scans (ids "splat:<name>") in Settings › Background`
+}
 
 /**
  * The app's in-process MCP server, on every session: `see_screen`, plus the music player and
@@ -208,18 +219,17 @@ export function avatarMcpServer(opts: {
       ),
       tool(
         'set_scene',
-        `Change the background behind you (the stage) when the user asks; it changes with a short transition. Scenes: ${SCENE_LIST}.`,
-        { scene: z.enum(SCENE_IDS) },
+        `Change the background behind you (the stage) when the user asks; it changes with a short transition. Scenes: ${sceneList()}.`,
+        { scene: z.string() },
         async ({ scene }) => {
           try {
             const d = need()
+            if (!isSceneId(scene)) throw new Error(`Unknown scene: ${scene}`)
             const before = d.scene()
-            d.setScene(scene)
-            const info = SCENES.find((s) => s.id === scene)!
+            await d.setScene(scene)
+            const name = sceneName(scene, d.splats())
             return text(
-              before === scene
-                ? `The scene is already ${info.name}.`
-                : `The scene is now ${info.name}.`
+              before === scene ? `The scene is already ${name}.` : `The scene is now ${name}.`
             )
           } catch (err) {
             return fail(err)

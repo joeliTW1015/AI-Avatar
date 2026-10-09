@@ -116,7 +116,7 @@
     - 貼圖要壓成 KTX2，避免和 TTS／STT 搶 VRAM。
     - 每個場景要手動調整比例、光線和她的站位。
     - 鏡頭的縮放範圍要放寬，才看得到整個場景。
-  - Gaussian splatting（真實場景的 3D 掃描）寫實度最高但很吃 GPU，素材也少，等前兩步做完再評估。
+  - ~~Gaussian splatting~~ 已做（2026-10）：Settings › Background › 3D scans（Spark，`~/AI_Avatar/Scenes`，`fetch-splats.sh` 樣本）。後續可做：大檔（>3M splats）開 Spark LoD；匯入時預覽並調整擺放（目前只有 Flip，其餘改 scene.json）。
 
 ## 角色
 

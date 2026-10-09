@@ -1,8 +1,15 @@
 import * as THREE from 'three'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
-import type { SceneId } from '../../../shared/scenes'
-import { SCENE_LOOKS, sceneUrl, type Lighting, type SceneLook } from './scenes'
+import type { SparkRenderer } from '@sparkjsdev/spark'
+import {
+  isSplatScene,
+  type SceneId,
+  type SplatMeta,
+  type SplatSceneId
+} from '../../../shared/scenes'
+import { lookFor, sceneUrl, type Lighting, type SceneLook } from './scenes'
+import { HEAD, loadSplat, sparkModule } from './splat'
 
 /** Length of the scene change (s) */
 const TRANSITION_S = 1.4
@@ -10,6 +17,12 @@ const TRANSITION_S = 1.4
 const SKY_RADIUS = 15
 /** DBH signal blue (linear), the colour of the scan line */
 const EDGE = new THREE.Color(0x4aa3ff)
+/**
+ * Lens blur of the 3D scans (Spark's own depth of field, focused on her face): the angle of the
+ * aperture cone. Kept light — unlike the photos, scans are sharp enough to show — and the lens
+ * pass, which sees splats at infinity (they write no depth), blurs them less (Lighting.backBlur).
+ */
+const SPLAT_APERTURE = 0.002
 
 /** What a scene needs on the GPU while it is shown (or coming in) */
 interface Loaded {
@@ -27,6 +40,8 @@ interface Rig {
   group: THREE.Group
   /** Materials with their full opacity, faded in and out with the scene */
   fades: [THREE.Material & { opacity: number }, number][]
+  /** Fade anything else (a splat mesh) with the scene: k 0…1 */
+  fade?: (k: number) => void
   update?: (dt: number) => void
   dispose: () => void
 }
@@ -226,7 +241,8 @@ export function mixLight(a: Lighting, b: Lighting, t: number): Lighting {
     tint: a.tint.map((v, i) => lerp(v, b.tint[i], t)) as Lighting['tint'],
     haze: lerp(a.haze, b.haze, t),
     hazeColor: a.hazeColor.map((v, i) => lerp(v, b.hazeColor[i], t)) as Lighting['hazeColor'],
-    bloom: lerp(a.bloom, b.bloom, t)
+    bloom: lerp(a.bloom, b.bloom, t),
+    backBlur: lerp(a.backBlur, b.backBlur, t)
   }
 }
 
@@ -472,6 +488,17 @@ export class Backdrop {
   private loader = new THREE.TextureLoader()
   private size = new THREE.Vector2()
   private envSwapped = false
+  /** Draws the 3D scans: made with the first one, then kept */
+  private spark: Promise<SparkRenderer> | null = null
+  private sparkNow: SparkRenderer | null = null
+  /** A scan's environment map is being drawn: the stage must not render (it would flash) */
+  holding = false
+  /** Spark's aperture for the scans (a field so it can be tuned live from devtools) */
+  splatAperture = SPLAT_APERTURE
+  /** A scene is fully shown (after its transition) */
+  onShown: ((id: SceneId) => void) | null = null
+  /** The splat renderer, once it exists (the post-processing hides it from its depth passes) */
+  onSpark: ((spark: SparkRenderer) => void) | null = null
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -506,7 +533,29 @@ export class Backdrop {
     for (const l of [this.current, this.next]) if (l?.rig) l.rig.group.visible = on
   }
 
-  private async load(look: SceneLook): Promise<Loaded> {
+  private sparkRenderer(): Promise<SparkRenderer> {
+    this.spark ??= sparkModule().then(({ SparkRenderer }) => {
+      const spark = new SparkRenderer({ renderer: this.renderer })
+      this.scene.add(spark)
+      this.sparkNow = spark
+      this.onSpark?.(spark)
+      return spark
+    })
+    return this.spark
+  }
+
+  /** Hide everything in the scene except `keep` (and hold the stage) until the returned call. */
+  private hideAllBut(keep: THREE.Object3D[]): () => void {
+    const hidden = this.scene.children.filter((o) => o.visible && !keep.includes(o))
+    for (const o of hidden) o.visible = false
+    this.holding = true
+    return () => {
+      for (const o of hidden) o.visible = true
+      this.holding = false
+    }
+  }
+
+  private async load(look: SceneLook, meta: SplatMeta | null): Promise<Loaded> {
     const owned: { dispose(): void }[] = []
     const tex = async (file: string, repeat = false): Promise<THREE.Texture> => {
       const t = await this.loader.loadAsync(sceneUrl(look.id, file))
@@ -524,6 +573,35 @@ export class Backdrop {
           owned.push(t)
           return { look, tex: t, mode: 1, env: this.studioEnv, owned }
         }
+      case 'splat': {
+        if (!meta) throw new Error('scene.json is missing')
+        const spark = await this.sparkRenderer()
+        const s = await loadSplat(look.id as SplatSceneId, meta, spark, this.scene, {
+          hideAllBut: (keep) => this.hideAllBut(keep)
+        })
+        const edge = new THREE.Color(s.backdrop)
+        const glow = '#' + edge.clone().lerp(new THREE.Color(0xffffff), 0.12).getHexString()
+        const backdrop = colorBackdrop([glow, s.backdrop])
+        owned.push(backdrop, s.env)
+        const group = new THREE.Group()
+        group.add(s.mesh)
+        return {
+          look,
+          tex: backdrop,
+          mode: 1,
+          env: s.env,
+          owned,
+          rig: {
+            group,
+            fades: [],
+            fade: (k) => (s.mesh.opacity = k),
+            dispose: () => {
+              s.mesh.dispose()
+              group.removeFromParent()
+            }
+          }
+        }
+      }
       case 'space': {
         const [earth, clouds] = await Promise.all([
           this.loader.loadAsync(sceneUrl(look.id, 'earth.jpg')),
@@ -583,6 +661,7 @@ export class Backdrop {
   }
 
   private setRigOpacity(l: Loaded | null, k: number): void {
+    l?.rig?.fade?.(k)
     for (const [m, o] of l?.rig?.fades ?? []) {
       m.opacity = o * k
       // Shader materials (the atmosphere) take it as a uniform.
@@ -591,13 +670,19 @@ export class Backdrop {
     }
   }
 
-  /** Change to a scene: at once the first time, then with the scan-line transition. */
-  async show(id: SceneId): Promise<void> {
-    if (id === this.shown && this.want === null) return
+  /**
+   * Change to a scene: at once the first time, then with the scan-line transition. `again`
+   * reloads the scene shown (a 3D scan whose placement changed).
+   */
+  async show(id: SceneId, again = false): Promise<void> {
+    if (id === this.shown && this.want === null && !again) return
     this.want = id
     let loaded: Loaded
     try {
-      loaded = await this.load(SCENE_LOOKS[id])
+      const meta = isSplatScene(id) ? await window.api.scenesMeta(id) : null
+      if (isSplatScene(id) && !meta) throw new Error('no such scan')
+      if (this.want !== id) return
+      loaded = await this.load(lookFor(id, !!meta?.dark), meta)
     } catch (err) {
       console.error(`[scene] ${id} could not be loaded:`, err)
       if (this.want === id) this.want = null
@@ -618,6 +703,7 @@ export class Backdrop {
       this.setRigOpacity(loaded, 1)
       this.sky.visible = true
       this.apply(loaded.look.light, loaded.env)
+      this.onShown?.(id)
       return
     }
     this.next = loaded
@@ -642,12 +728,17 @@ export class Backdrop {
     this.setRigOpacity(this.current, 1)
     this.apply(this.current.look.light, this.current.env)
     this.release(old)
+    this.onShown?.(this.current.look.id)
   }
 
   /** Every frame: follow the camera, run a transition, turn the planet. */
   update(dt: number, camera: THREE.Camera): void {
     this.time += dt
     this.sky.position.copy(camera.position)
+    if (this.sparkNow) {
+      this.sparkNow.focalDistance = camera.position.distanceTo(HEAD)
+      this.sparkNow.apertureAngle = this.splatAperture
+    }
     const u = this.mat.uniforms
     u.time.value = this.time
     this.renderer.getDrawingBufferSize(this.size)
@@ -668,6 +759,8 @@ export class Backdrop {
 
   dispose(): void {
     for (const l of [this.current, this.next]) if (l) this.release(l)
+    this.sparkNow?.removeFromParent()
+    this.sparkNow?.dispose()
     this.sky.geometry.dispose()
     this.mat.dispose()
     this.sky.removeFromParent()

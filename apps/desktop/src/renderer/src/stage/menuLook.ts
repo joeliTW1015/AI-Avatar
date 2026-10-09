@@ -199,6 +199,7 @@ export class MenuLook {
       ao.updateGtaoMaterial({ radius: a.radius, thickness: a.thickness, samples: a.samples })
       ao.blendIntensity = a.intensity
       this.composer.addPass(ao)
+      this.withoutHidden(ao)
     }
     if (MENU.dof.enabled) {
       this.bokeh = new BokehPass(scene, camera, {
@@ -207,6 +208,7 @@ export class MenuLook {
         maxblur: MENU.dof.maxblur
       })
       this.composer.addPass(this.bokeh)
+      this.withoutHidden(this.bokeh)
     }
     const b = MENU.bloom
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), b.strength, b.radius, b.threshold)
@@ -214,6 +216,27 @@ export class MenuLook {
     this.grade = new ShaderPass(GradeShader)
     this.composer.addPass(this.grade)
     this.composer.addPass(new OutputPass())
+  }
+
+  /** Objects the depth / normal passes (GTAO, lens blur) must not draw */
+  private depthHidden = new Set<THREE.Object3D>()
+
+  hideFromDepth(o: THREE.Object3D): void {
+    this.depthHidden.add(o)
+  }
+
+  /** Run a pass with the depth-hidden objects out of the scene's way. */
+  private withoutHidden(pass: GTAOPass | BokehPass): void {
+    const render = pass.render.bind(pass)
+    pass.render = (...args: Parameters<typeof render>): void => {
+      const shown = [...this.depthHidden].filter((o) => o.visible)
+      for (const o of shown) o.visible = false
+      try {
+        render(...args)
+      } finally {
+        for (const o of shown) o.visible = true
+      }
+    }
   }
 
   /** A scene's lights and grade (stage/scenes.ts; mixed during a scene change). */
@@ -232,6 +255,8 @@ export class MenuLook {
     u.haze.value = l.haze
     u.hazeColor.value.set(...l.hazeColor)
     this.bloom.strength = l.bloom
+    const dof = this.bokeh?.uniforms as Record<string, { value: number }> | undefined
+    if (dof) dof.maxblur.value = MENU.dof.maxblur * l.backBlur
   }
 
   /** Aim the key light (and its shadow box) at the head once the model is loaded. */

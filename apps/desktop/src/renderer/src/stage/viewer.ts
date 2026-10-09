@@ -64,6 +64,10 @@ export class Viewer {
   private voice = 0
   /** Her voice level 0–1 each frame while the stage is off (drives the blue ring) */
   onVoice: ((level: number) => void) | null = null
+  /** A scene is fully shown behind her (after its transition) */
+  onSceneShown: ((id: SceneId) => void) | null = null
+  /** A thumbnail wanted from the next frame (without her) */
+  private thumbWant: ((jpeg: Blob | null) => void) | null = null
   private scene = new THREE.Scene()
   private camera = new THREE.PerspectiveCamera(22, 1, 0.1, 20)
   private timer = new THREE.Timer()
@@ -159,6 +163,11 @@ export class Viewer {
           this.renderer.toneMappingExposure = light.exposure
         }
       )
+    if (this.backdrop) {
+      this.backdrop.onShown = (id) => this.onSceneShown?.(id)
+      // Splats write no depth; GTAO and the lens blur must not draw them as flat quads.
+      this.backdrop.onSpark = (spark) => this.menu.hideFromDepth(spark)
+    }
 
     this.controls = new OrbitControls(this.camera, canvas)
     this.controls.enableDamping = true
@@ -317,10 +326,46 @@ export class Viewer {
     this.frame()
   }
 
-  /** The background behind her (a 3D place or a colour), changed with a scan-line transition. */
-  setScene(id: SceneId): void {
+  /**
+   * The background behind her (a 3D place, a scan or a colour), changed with a scan-line
+   * transition; `again` reloads the one shown.
+   */
+  setScene(id: SceneId, again = false): void {
     this.sceneId = id
-    if (this.look === 'menu') void this.backdrop?.show(id)
+    if (this.look === 'menu') void this.backdrop?.show(id, again)
+  }
+
+  /** A 16:9 JPEG of the stage without her, from the next frame (scene thumbnails). */
+  captureThumb(): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      this.thumbWant?.(null)
+      this.thumbWant = resolve
+    })
+  }
+
+  private takeThumb(): void {
+    const done = this.thumbWant!
+    this.thumbWant = null
+    const src = this.canvas
+    const cv = document.createElement('canvas')
+    cv.width = 512
+    cv.height = 288
+    // Centre crop to 16:9; the drawing buffer is still valid right after rendering.
+    const k = Math.min(src.width / cv.width, src.height / cv.height)
+    const w = cv.width * k
+    const h = cv.height * k
+    cv.getContext('2d')!.drawImage(
+      src,
+      (src.width - w) / 2,
+      (src.height - h) / 2,
+      w,
+      h,
+      0,
+      0,
+      cv.width,
+      cv.height
+    )
+    cv.toBlob(done, 'image/jpeg', 0.85)
   }
 
   setBusy(b: boolean): void {
@@ -820,9 +865,17 @@ export class Viewer {
     })
     this.vrm?.update(dt)
     if (this.look === 'menu') this.backdrop?.update(dt, this.camera)
+    // A 3D scan is drawing its environment map with the rest of the scene hidden.
+    if (this.backdrop?.holding) return
+    const thumb = !!this.thumbWant && this.look === 'menu'
+    if (thumb && this.vrm) this.vrm.scene.visible = false
     if (this.look === 'menu') {
       this.menu.setFocusDistance(this.camera.position.distanceTo(this.head))
       this.menu.render()
     } else this.renderer.render(this.scene, this.camera)
+    if (thumb) {
+      if (this.vrm) this.vrm.scene.visible = this.modelVisible
+      this.takeThumb()
+    }
   }
 }

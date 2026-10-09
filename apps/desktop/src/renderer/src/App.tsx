@@ -137,7 +137,9 @@ function App(): React.JSX.Element {
   const mode = useStore((s) => activePage(s)?.mode ?? 'work')
   const studyView = useStore((s) => s.studyView)
   const hasPage = useStore((s) => s.tabs.length > 0)
-  const darkStage = useStore((s) => isDarkScene(s.settings?.ui.scene ?? 'window-light'))
+  const darkStage = useStore((s) =>
+    isDarkScene(s.settings?.ui.scene ?? 'window-light', s.splatScenes)
+  )
   const pip = useStore((s) => s.studyPip)
   const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
 

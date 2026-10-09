@@ -6117,6 +6117,54 @@ html.pet body {
 .scene-card[aria-pressed='true'] .label {
   color: var(--signal);
 }
+/* 3D scans: the card plus Flip / Remove over its picture on hover */
+.scan-card {
+  position: relative;
+  display: flex;
+}
+.scan-card > .scene-card {
+  flex: 1;
+}
+.scan-thumb[data-empty='1'],
+.scan-import .scene-thumb {
+  display: grid;
+  place-items: center;
+  color: var(--mist);
+  font: 300 28px/1 var(--font-mono);
+  background:
+    linear-gradient(var(--hairline) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(90deg, var(--hairline) 1px, transparent 1px) 0 0 / 16px 16px,
+    var(--paper-deep);
+}
+.scan-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: none;
+  gap: 4px;
+}
+.scan-card:hover .scan-actions,
+.scan-card:focus-within .scan-actions {
+  display: flex;
+}
+.scan-actions button {
+  padding: 1px 6px;
+  font-size: 10px;
+  background: var(--panel-solid);
+  border: 1px solid var(--hairline);
+}
+.scan-actions button[data-danger='1'] {
+  color: var(--alert);
+  border-color: currentColor;
+}
+.scan-folder {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--signal);
+  font: inherit;
+  cursor: pointer;
+}
 .track-list {
   list-style: none;
   margin: 0;

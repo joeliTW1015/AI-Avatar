@@ -1,4 +1,4 @@
-import type { SceneId } from '../../../shared/scenes'
+import { isSplatScene, splatSlug, type BuiltinSceneId, type SceneId } from '../../../shared/scenes'
 
 /** Lights and grade of a scene (the menu look's rig, recoloured per place) */
 export interface Lighting {
@@ -14,6 +14,8 @@ export interface Lighting {
   haze: number
   hazeColor: [number, number, number]
   bloom: number
+  /** Lens blur of what lies far behind her, × MENU.dof.maxblur (photos 1; sharper 3D scans less) */
+  backBlur: number
 }
 
 export interface SceneLook {
@@ -21,9 +23,10 @@ export interface SceneLook {
   /**
    * pano: a 360° photo (assets/scenes/<id>/bg.jpg, lit by env.hdr); window: the same plus a
    * floor-to-ceiling window in front of it; space: a generated starfield, Earth and a station
-   * window; screen: a flat backdrop drawn on a canvas (the window light and the colours).
+   * window; screen: a flat backdrop drawn on a canvas (the window light and the colours);
+   * splat: a 3D scan (Gaussian splats, ~/AI_Avatar/Scenes/<slug>/) in front of a flat colour.
    */
-  kind: 'pano' | 'window' | 'space' | 'screen'
+  kind: 'pano' | 'window' | 'space' | 'screen' | 'splat'
   /** Point of the photo behind her (0…1 across the image) and how far down to look (rad) */
   center?: number
   pitch?: number
@@ -49,7 +52,8 @@ export const MENU_LIGHT: Lighting = {
   tint: [0.99, 1.0, 1.03],
   haze: 0.06,
   hazeColor: [0.93, 0.96, 1.0],
-  bloom: 0.25
+  bloom: 0.25,
+  backBlur: 1
 }
 
 const light = (l: Partial<Lighting>): Lighting => ({ ...MENU_LIGHT, ...l })
@@ -73,7 +77,38 @@ const dark = (sky: number, rim: number, hazeColor: [number, number, number]): Li
     bloom: 0.3
   })
 
-export const SCENE_LOOKS: Record<SceneId, SceneLook> = {
+/** A 3D scan: lit mostly by its own environment (rendered from the splats around her head) */
+const SPLAT_LIGHT: Lighting = light({
+  key: { color: 0xfbfaf6, intensity: 1.35 },
+  hemi: { sky: 0xf0f2f4, ground: 0x8a8580, intensity: 0.7 },
+  rims: [
+    { color: 0xffffff, intensity: 1.8 },
+    { color: 0xf2f4f8, intensity: 1.2 }
+  ],
+  tint: [1, 1, 1],
+  haze: 0.03,
+  hazeColor: [0.95, 0.95, 0.95],
+  env: 1.0,
+  bloom: 0.22,
+  backBlur: 0.35
+})
+
+const SPLAT_DARK_LIGHT: Lighting = light({
+  key: { color: 0xfff4e8, intensity: 1.3 },
+  hemi: { sky: 0x8a8f99, ground: 0x2a2622, intensity: 0.5 },
+  rims: [
+    { color: 0xffe6c8, intensity: 2.2 },
+    { color: 0xffffff, intensity: 1.2 }
+  ],
+  tint: [1, 1, 1],
+  haze: 0.015,
+  hazeColor: [0.12, 0.11, 0.1],
+  env: 1.1,
+  bloom: 0.3,
+  backBlur: 0.35
+})
+
+export const SCENE_LOOKS: Record<BuiltinSceneId, SceneLook> = {
   'window-light': { id: 'window-light', kind: 'screen', blur: 0, gain: 1, light: MENU_LIGHT },
   cafe: {
     id: 'cafe',
@@ -284,5 +319,14 @@ export const SCENE_LOOKS: Record<SceneId, SceneLook> = {
   }
 }
 
+/** The look of any scene; 3D scans share one, dark or light */
+export const lookFor = (id: SceneId, dark = false): SceneLook =>
+  isSplatScene(id)
+    ? { id, kind: 'splat', blur: 0, gain: 1, light: dark ? SPLAT_DARK_LIGHT : SPLAT_LIGHT }
+    : SCENE_LOOKS[id]
+
 /** Files of a scene, served by main's scene: protocol */
-export const sceneUrl = (id: SceneId, file: string): string => `scene://${id}/${file}`
+export const sceneUrl = (id: SceneId, file: string): string =>
+  isSplatScene(id)
+    ? `scene://splats/${splatSlug(id)}/${encodeURIComponent(file)}`
+    : `scene://${id}/${file}`

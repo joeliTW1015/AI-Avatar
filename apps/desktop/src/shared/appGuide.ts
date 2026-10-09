@@ -29,7 +29,7 @@ export const GUIDE: Record<string, string> = {
   music:
     'The music library is a folder (default ~/AI_Avatar/Music, sub-folders are categories). You play it with music_search / music_play / music_control; it ducks under your voice. The bar is top-left on the stage.',
   scenes:
-    'The stage background: places (cafe, forest, lake, valley, garden, city night, fireplace, space station) and plain colours. set_scene changes it; Settings → Display → Background shows them.',
+    'The stage background: places (cafe, forest, lake, valley, garden, city night, fireplace, space station), 3D scans (Gaussian-splat captures with real depth, ids "splat:<name>", in ~/AI_Avatar/Scenes; the user imports .spz / .ply files with "Import splat…") and plain colours. set_scene changes it; Settings → Display → Background shows them.',
   settings: `Settings has these pages (open one with app_open panel=settings page=<id>):\n${settingsMap}`,
   shortcuts:
     'Ctrl+O sessions, Ctrl+G git, Ctrl+E extensions, Ctrl+U usage, Ctrl+, settings, Ctrl+M dictation, Ctrl+Shift+M talk mode, Ctrl+P pet mode, Ctrl+T new page, Ctrl+W close page, Ctrl+Tab / Ctrl+1…9 switch pages.',

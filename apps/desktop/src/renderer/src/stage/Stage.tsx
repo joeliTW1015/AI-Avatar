@@ -3,6 +3,7 @@ import { activePage, avatarStatus, useStore } from '../store/store'
 import { Viewer } from './viewer'
 import { stageRef } from './stageRef'
 import { MODES } from './led'
+import { isSplatScene } from '../../../shared/scenes'
 
 const LED_COLORS = {
   idle: '#2f8fd8',
@@ -71,6 +72,8 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   // The menu look paints the scene behind her; the pet window needs to stay see-through.
   const stageLook = pet ? 'studio' : 'menu'
   const scene = useStore((s) => s.settings?.ui.scene ?? 'window-light')
+  const sceneReload = useStore((s) => s.sceneReload)
+  const seenReload = useRef(sceneReload)
   const awaiting = useStore((s) => s.permissions.length > 0)
   const gesture = useStore((s) => s.gesture)
   // Don't replay the last gesture when the stage remounts for a new character.
@@ -135,8 +138,31 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
 
   // Scene first, so the first look shows it without a transition from the default.
   useEffect(() => {
-    viewerRef.current?.setScene(scene)
-  }, [scene])
+    const again = sceneReload !== seenReload.current
+    seenReload.current = sceneReload
+    viewerRef.current?.setScene(scene, again)
+  }, [scene, sceneReload])
+
+  // A 3D scan shown for the first time leaves a thumbnail for Settings (once it has settled).
+  useEffect(() => {
+    const v = viewerRef.current
+    if (!v || pet) return
+    let timer = 0
+    v.onSceneShown = (id) => {
+      clearTimeout(timer)
+      if (!isSplatScene(id)) return
+      if (useStore.getState().splatScenes.find((s) => s.id === id)?.thumb) return
+      timer = window.setTimeout(async () => {
+        if (useStore.getState().settings?.ui.scene !== id) return
+        const jpeg = await v.captureThumb()
+        if (jpeg) await window.api.scenesThumb(id, new Uint8Array(await jpeg.arrayBuffer()))
+      }, 1500)
+    }
+    return () => {
+      clearTimeout(timer)
+      v.onSceneShown = null
+    }
+  }, [pet, progress])
 
   useEffect(() => {
     viewerRef.current?.setLook(stageLook)

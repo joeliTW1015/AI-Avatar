@@ -29,7 +29,7 @@ import { BondSection } from './BondSection'
 import { CyberLifeLogo } from './CyberLifeLogo'
 import { APP_NAME } from '../../../shared/app'
 import { errText } from './tabs'
-import { SCENES, type SceneId } from '../../../shared/scenes'
+import { SCENES, splatSlug, type BuiltinSceneId, type SplatScene } from '../../../shared/scenes'
 import { SCENE_LOOKS, sceneUrl } from '../stage/scenes'
 import { Decode } from './Decode'
 import {
@@ -1040,7 +1040,7 @@ function AlarmPage({ settings, set }: TabProps): React.JSX.Element {
 /* ---------- display ---------- */
 
 /** Thumbnail of a scene: its photo, or the colours it paints */
-function sceneThumb(id: SceneId): React.CSSProperties {
+function sceneThumb(id: BuiltinSceneId): React.CSSProperties {
   const look = SCENE_LOOKS[id]
   if (look.colors)
     return {
@@ -1082,8 +1082,121 @@ function BackgroundPage({ settings, set }: TabProps): React.JSX.Element {
         Chloe 身後的場景，切換時有掃描轉場；也可以直接跟她說「換到咖啡廳」。
       </p>
       {group('place')}
+      <h2 className="settings-h2">3D scans</h2>
+      <ScanCards settings={settings} set={set} />
       <h2 className="settings-h2">Colours</h2>
       {group('color')}
+    </>
+  )
+}
+
+/** Thumbnail of a 3D scan: saved the first time it was shown, or a wireframe mark */
+const scanThumb = (s: SplatScene): React.CSSProperties =>
+  s.thumb
+    ? { backgroundImage: `url(scene://splats/${splatSlug(s.id)}/thumb.jpg?v=${s.thumb})` }
+    : {}
+
+/** Gaussian-splat scenes in ~/AI_Avatar/Scenes: pick, flip, remove, import */
+function ScanCards({ settings, set }: TabProps): React.JSX.Element {
+  const scans = useStore((s) => s.splatScenes)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => void window.api.scenesList(), [])
+  const fail = (err: unknown): void =>
+    useStore.getState().pushToast({ label: '3D SCAN', detail: errText(err), tone: 'alert' })
+  const importScan = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const scan = await window.api.scenesImport()
+      if (scan) set('ui', { scene: scan.id })
+    } catch (err) {
+      fail(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const flip = async (scan: SplatScene): Promise<void> => {
+    try {
+      const meta = await window.api.scenesMeta(scan.id)
+      // A new orientation needs a new placement (and thumbnail): worked out again on load.
+      await window.api.scenesUpdate(scan.id, {
+        flip: !(meta?.flip ?? true),
+        position: undefined,
+        yaw: undefined,
+        scale: undefined
+      })
+      if (settings.ui.scene === scan.id) useStore.getState().reloadScene()
+      else set('ui', { scene: scan.id })
+    } catch (err) {
+      fail(err)
+    }
+  }
+  const remove = (scan: SplatScene): void => {
+    if (confirm !== scan.id) return setConfirm(scan.id)
+    setConfirm(null)
+    void window.api.scenesRemove(scan.id).catch(fail)
+  }
+  return (
+    <>
+      <div className="scene-grid">
+        {scans.map((x) => (
+          <div key={x.id} className="scan-card" onMouseLeave={() => setConfirm(null)}>
+            <button
+              type="button"
+              className="scene-card"
+              aria-pressed={settings.ui.scene === x.id}
+              onClick={() => set('ui', { scene: x.id })}
+              title={x.zh ?? x.name}
+            >
+              <span
+                className="scene-thumb scan-thumb"
+                data-empty={x.thumb ? '0' : '1'}
+                style={scanThumb(x)}
+              />
+              <span className="label">{x.name}</span>
+            </button>
+            <span className="scan-actions">
+              <button
+                type="button"
+                className="btn-quiet"
+                onClick={() => void flip(x)}
+                title="Turn the scan upside down / 上下翻轉"
+              >
+                Flip
+              </button>
+              <button
+                type="button"
+                className="btn-quiet"
+                data-danger={confirm === x.id ? '1' : '0'}
+                onClick={() => remove(x)}
+                title="Delete its folder / 刪除資料夾"
+              >
+                {confirm === x.id ? 'Remove?' : 'Remove'}
+              </button>
+            </span>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="scene-card scan-import"
+          disabled={busy}
+          onClick={() => void importScan()}
+        >
+          <span className="scene-thumb">+</span>
+          <span className="label">{busy ? 'Importing…' : 'Import splat…'}</span>
+        </button>
+      </div>
+      <p className="field-hint">
+        Gaussian splatting 掃描（.spz / .ply / .splat / .ksplat / .sog），存在
+        <button
+          type="button"
+          className="scan-folder"
+          onClick={() => void window.api.scenesOpenFolder()}
+        >
+          ~/AI_Avatar/Scenes
+        </button>
+        ；範例可用 services/scenes/fetch-splats.sh 下載。位置不對可以改資料夾裡的 scene.json。
+      </p>
     </>
   )
 }

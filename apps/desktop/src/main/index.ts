@@ -14,7 +14,7 @@ import {
 } from 'electron'
 import { judgeAnswer, judgeMessage, worthJudging } from './regard'
 import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
-import { appendFileSync, existsSync, statSync, writeFileSync, type Stats } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -29,7 +29,17 @@ import { fetchBriefingFeed } from './briefingFeed'
 import { askOnce } from './claude/helper'
 import { QUESTIONS, nextQuestion } from './questionnaire'
 import { provideAvatarTools } from './claude/avatarTools'
-import { SCENES, isSceneId, type SceneId } from '../shared/scenes'
+import {
+  isSceneId,
+  isSplatScene,
+  sceneName,
+  type SceneId,
+  type SplatMeta,
+  type SplatScene,
+  type SplatSceneId,
+  SPLAT_EXTS
+} from '../shared/scenes'
+import { SplatLibrary } from './scenes'
 import { stripAppPrefix } from '../shared/appPrefix'
 import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
@@ -137,7 +147,7 @@ protocol.registerSchemesAsPrivileged([
     scheme: 'studydoc',
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
   },
-  // Stage backgrounds (assets/scenes) and the music library (played by <audio>, with seeking).
+  // Stage backgrounds (assets/scenes, and the 3D scans in ~/AI_Avatar/Scenes) and the music library (played by <audio>, with seeking).
   {
     scheme: 'scene',
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
@@ -187,6 +197,7 @@ function send(
     | Timer[]
     | TodoEntry[]
     | MusicState
+    | SplatScene[]
     | StudyChange
     | { page: string; done: number; total: number }
     | BondState
@@ -445,12 +456,17 @@ app.whenReady().then(() => {
     return new Response(res.body, { status: res.status, headers })
   })
 
+  // scene://<id>/<file> (assets/scenes), scene://splats/<slug>/<file> (3D scans)
   const scenes = scenesRoot()
+  const splats = new SplatLibrary()
   protocol.handle('scene', async (req) => {
     const url = new URL(req.url)
-    const file = join(scenes, url.host, normalize(decodeURIComponent(url.pathname)))
-    const r = relative(scenes, file)
+    const scan = url.host === 'splats'
+    const base = scan ? splats.root : scenes
+    const file = join(base, scan ? '' : url.host, normalize(decodeURIComponent(url.pathname)))
+    const r = relative(base, file)
     if (!r || r.startsWith('..') || isAbsolute(r)) return new Response('Forbidden', { status: 403 })
+    if (!existsSync(file)) return new Response('Not found', { status: 404 })
     const res = await net.fetch(pathToFileURL(file).toString())
     const headers = new Headers(res.headers)
     headers.set('access-control-allow-origin', '*')
@@ -1196,14 +1212,24 @@ app.whenReady().then(() => {
     (st) => send('music:state', st)
   )
   protocol.handle('music', (req) => music.serve(req))
-  const setScene = (id: SceneId): void => {
+  // The 3D scans, kept here so her scene tool and the ambience line can name them.
+  let splatList: SplatScene[] = []
+  const refreshSplats = async (): Promise<SplatScene[]> => {
+    splatList = await splats.list()
+    send('scenes:list', splatList)
+    return splatList
+  }
+  void refreshSplats()
+  const setScene = async (id: SceneId): Promise<void> => {
     if (!isSceneId(id)) throw new Error(`Unknown scene: ${id}`)
+    if (isSplatScene(id) && !(await splats.exists(id)))
+      throw new Error(`There is no 3D scan called ${id.slice(6)}`)
     store.update({ ui: { scene: id } })
   }
   // What is playing and which background is behind her: part of what she knows when she talks.
   currentAmbience = (): string => {
     const s = music.state()
-    const scene = SCENES.find((x) => x.id === settings().ui.scene)?.name ?? settings().ui.scene
+    const scene = sceneName(settings().ui.scene, splatList)
     const t = s.track
     const where = t?.folder ? t.folder.split('/').map(folderName).join(' / ') : t?.category
     const playing = t
@@ -1279,6 +1305,7 @@ app.whenReady().then(() => {
     music,
     setScene,
     scene: () => settings().ui.scene,
+    splats: () => splatList,
     todos,
     timers,
     control: {
@@ -1316,6 +1343,36 @@ app.whenReady().then(() => {
     await shell.openPath(music.ensureFolder())
   })
   ipcMain.handle('scene:set', (_e, id: SceneId) => setScene(id))
+  ipcMain.handle('scenes:list', () => refreshSplats())
+  ipcMain.handle('scenes:import', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Import a 3D scan (Gaussian splats)',
+      properties: ['openFile'],
+      filters: [{ name: 'Gaussian splats', extensions: [...SPLAT_EXTS] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const scene = await splats.import(res.filePaths[0])
+    await refreshSplats()
+    return scene
+  })
+  ipcMain.handle('scenes:meta', (_e, id: SplatSceneId) => splats.meta(id))
+  ipcMain.handle('scenes:update', async (_e, id: SplatSceneId, patch: Partial<SplatMeta>) => {
+    await splats.update(id, patch)
+    await refreshSplats()
+  })
+  ipcMain.handle('scenes:thumb', async (_e, id: SplatSceneId, jpeg: Uint8Array) => {
+    await splats.saveThumb(id, jpeg)
+    await refreshSplats()
+  })
+  ipcMain.handle('scenes:remove', async (_e, id: SplatSceneId) => {
+    if (settings().ui.scene === id) store.update({ ui: { scene: 'window-light' } })
+    await splats.remove(id)
+    await refreshSplats()
+  })
+  ipcMain.handle('scenes:open-folder', async () => {
+    mkdirSync(splats.root, { recursive: true })
+    await shell.openPath(splats.root)
+  })
 
   ipcMain.handle('memory:get', () => rt.memory.get())
   ipcMain.handle('memory:save-facts', (_e, facts: string[]) => {
