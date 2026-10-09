@@ -650,6 +650,12 @@ export interface StudyDoc {
 }
 
 /** An entry of a studied folder, as the file tree lists it */
+/** A translated selection: from the dictionary (short English terms) or from Haiku */
+export interface StudyTranslation {
+  text: string
+  via: 'dictionary' | 'haiku'
+}
+
 export interface StudyEntry {
   rel: string
   name: string
@@ -1115,8 +1121,8 @@ export interface AppApi {
   /** Study: store the text of every page (the tutor greps it instead of reading the PDF) */
   studyIndex(page: string, rel: string, pages: string[]): Promise<void>
   studySaveAnnotations(doc: string, a: StudyAnnotations): Promise<void>
-  /** Study: translate a passage into Traditional Chinese (Haiku) */
-  studyTranslate(text: string): Promise<string>
+  /** Study: translate a selection into Traditional Chinese — dictionary for a short term, else Haiku */
+  studyTranslate(text: string): Promise<StudyTranslation>
   /**
    * Study: read passages aloud in order, without the usual length limit. `full`: reading the
    * document (pages from–to) — she says a line before and after, then a summary goes to memory.

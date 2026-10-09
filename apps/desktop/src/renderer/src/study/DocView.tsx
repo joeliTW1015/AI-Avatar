@@ -106,9 +106,13 @@ export function DocView({
   const [pos, setPos] = useState({ page: 1, pages: 1 })
   const [outline, setOutline] = useState<OutlineItem[] | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
-  const [tr, setTr] = useState<{ text: string; out: string | null; x: number; y: number } | null>(
-    null
-  )
+  const [tr, setTr] = useState<{
+    text: string
+    out: string | null
+    via?: 'dictionary' | 'haiku'
+    x: number
+    y: number
+  } | null>(null)
   const [note, setNote] = useState<{ id: string; x: number; y: number } | null>(null)
   const [reading, setReading] = useState<ReadChunk[] | null>(null)
   const [capture, setCapture] = useState(false)
@@ -342,7 +346,9 @@ export function DocView({
     setSel(null)
     window.api
       .studyTranslate(item.text)
-      .then((out) => setTr((t) => (t && t.text === item.text ? { ...t, out } : t)))
+      .then(({ text: out, via }) =>
+        setTr((t) => (t && t.text === item.text ? { ...t, out, via } : t))
+      )
       .catch((err) => setTr((t) => (t ? { ...t, out: `Translation failed: ${errText(err)}` } : t)))
   }
 
@@ -808,7 +814,9 @@ export function DocView({
               )
             }
           >
-            <span className="label">Translation · Haiku</span>
+            <span className="label">
+              Translation{tr.via ? ` · ${tr.via === 'dictionary' ? 'Dictionary' : 'Haiku'}` : ''}
+            </span>
             <button className="float-x" onClick={() => setTr(null)} aria-label="Close">
               ×
             </button>

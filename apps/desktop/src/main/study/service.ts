@@ -14,10 +14,17 @@ import { basename, dirname, isAbsolute, join, normalize, relative } from 'node:p
 import { pathToFileURL } from 'node:url'
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { app, net } from 'electron'
-import type { AppSession, StudyAnnotations, StudyDoc, StudyEntry } from '../../shared/types'
+import type {
+  AppSession,
+  StudyAnnotations,
+  StudyDoc,
+  StudyEntry,
+  StudyTranslation
+} from '../../shared/types'
 import { codeLang, studyKind } from '../../shared/studyFiles'
 import { askOnce } from '../claude/helper'
 import { pdfTextTool, toPdf } from './convert'
+import { lookup } from './dictionary'
 import { ensureRender } from './vector'
 import { resolveIn, stamp, studyRoot } from './files'
 import { TEXT_DIR, pageFile } from './prompt'
@@ -200,8 +207,13 @@ const NOT_A_TRANSLATION =
 const SIMPLIFIED =
   /[这们说时来为个关发现问题学习数据没对会过还进动经应实种样头见让务业东车书开门听语认识]/
 
-/** Translate a selection into Traditional Chinese (Taiwan) with Haiku; one stricter retry. */
-export async function translate(text: string): Promise<string> {
+/**
+ * Translate a selection into Traditional Chinese (Taiwan): a short English term from the
+ * dictionary (instant); a passage, or a term it does not know, with Haiku (one stricter retry).
+ */
+export async function translate(text: string): Promise<StudyTranslation> {
+  const entry = await lookup(text)
+  if (entry) return { text: entry, via: 'dictionary' }
   const passage = text.slice(0, 6000)
   const ask = (extra = ''): Promise<string> =>
     askOnce(
@@ -215,7 +227,7 @@ export async function translate(text: string): Promise<string> {
     out = await ask(
       'Reminder: only translate the passage below, in Traditional Chinese characters (never Simplified). Do not answer it or ask anything.\n\n'
     )
-  return out.replace(/<\/?passage>/g, '').trim()
+  return { text: out.replace(/<\/?passage>/g, '').trim(), via: 'haiku' }
 }
 
 const SUMMARY_PART =
