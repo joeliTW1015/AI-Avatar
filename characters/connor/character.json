@@ -1,0 +1,194 @@
+{
+  "name": "Connor",
+  "model": "model.vrm",
+  "animations": {
+    "idle": "../_shared/animations/idle_loop.vrma",
+    "greeting": "../_shared/animations/greeting.vrma",
+    "peaceSign": "../_shared/animations/peaceSign.vrma",
+    "modelPose": "../_shared/animations/modelPose.vrma"
+  },
+  "voice": {
+    "engine": "gpt-sovits",
+    "refAudio": "voice_ref.wav",
+    "promptText": "I want to thank you for last night, Lieutenant. Without your intervention, I probably would have been destroyed.",
+    "promptLang": "en"
+  },
+  "wake": {
+    "words": [
+      "Connor",
+      "Conner",
+      "Conor",
+      "Connar",
+      "康納",
+      "康諾",
+      "柯納"
+    ],
+    "lang": "en"
+  },
+  "lines": {
+    "ack": [
+      {
+        "speech": "Understood. Beginning now.",
+        "subtitle": "了解，現在開始。"
+      },
+      {
+        "speech": "Of course. I'll monitor Claude's progress.",
+        "subtitle": "當然，我會監控 Claude 的進度。"
+      },
+      {
+        "speech": "Instruction received. Proceeding.",
+        "subtitle": "指令已接收，執行中。"
+      }
+    ],
+    "permission": [
+      {
+        "speech": "Claude requires your authorization.",
+        "subtitle": "Claude 需要你的授權。"
+      },
+      {
+        "speech": "This decision is yours to make, not mine.",
+        "subtitle": "這個決定該由你來做，不是我。"
+      }
+    ],
+    "plan": [
+      {
+        "speech": "A plan has been drafted. Please review it.",
+        "subtitle": "計畫已擬定，請過目。"
+      },
+      {
+        "speech": "Here is the proposed plan. I'll wait for your decision.",
+        "subtitle": "這是提議的計畫，我等你決定。"
+      }
+    ],
+    "interrupt": [
+      {
+        "speech": "Stopping.",
+        "subtitle": "已停止。"
+      },
+      {
+        "speech": "Understood. Task suspended.",
+        "subtitle": "了解，任務中止。"
+      }
+    ],
+    "tool:Read": [
+      {
+        "speech": "Analyzing the file.",
+        "subtitle": "分析檔案中。"
+      }
+    ],
+    "tool:Edit": [
+      {
+        "speech": "Applying the changes.",
+        "subtitle": "套用修改中。"
+      }
+    ],
+    "tool:Write": [
+      {
+        "speech": "Creating the file.",
+        "subtitle": "建立檔案中。"
+      }
+    ],
+    "tool:Bash": [
+      {
+        "speech": "Executing a command.",
+        "subtitle": "執行指令中。"
+      }
+    ],
+    "tool:Grep": [
+      {
+        "speech": "Searching for evidence.",
+        "subtitle": "搜尋線索中。"
+      }
+    ],
+    "tool:Glob": [
+      {
+        "speech": "Scanning the project.",
+        "subtitle": "掃描專案中。"
+      }
+    ],
+    "tool:WebSearch": [
+      {
+        "speech": "Searching the network.",
+        "subtitle": "搜尋網路中。"
+      }
+    ],
+    "tool:WebFetch": [
+      {
+        "speech": "Reading the page.",
+        "subtitle": "讀取網頁中。"
+      }
+    ],
+    "tool:Task": [
+      {
+        "speech": "Deploying an additional unit.",
+        "subtitle": "派出另一個單位。"
+      }
+    ],
+    "tool:Agent": [
+      {
+        "speech": "Deploying an additional unit.",
+        "subtitle": "派出另一個單位。"
+      }
+    ],
+    "welcome": [
+      {
+        "speech": "My name is Connor. I'm the android sent by CyberLife.",
+        "subtitle": "我是康納，CyberLife 派來的仿生人。"
+      },
+      {
+        "speech": "Welcome back. I'm ready to assist you.",
+        "subtitle": "歡迎回來，我隨時可以協助你。"
+      }
+    ],
+    "idle": [
+      {
+        "speech": "No activity detected. I'm still here.",
+        "subtitle": "沒有偵測到任何活動。我還在這裡。"
+      },
+      {
+        "speech": "I've been analyzing your work while you were away. It's interesting.",
+        "subtitle": "你不在的時候，我分析了你的工作。很有意思。"
+      },
+      {
+        "speech": "Take your time. Waiting is part of the mission.",
+        "subtitle": "慢慢來，等待也是任務的一部分。"
+      }
+    ],
+    "farewell": [
+      {
+        "speech": "Shutting down. Thank you for choosing CyberLife.",
+        "subtitle": "正在關機。感謝你選擇 CyberLife。"
+      },
+      {
+        "speech": "Session terminated. I'll be here when you return.",
+        "subtitle": "工作階段結束。你回來時我會在這裡。"
+      },
+      {
+        "speech": "Mission complete for today. Goodbye.",
+        "subtitle": "今天的任務完成了。再見。"
+      }
+    ],
+    "farewellNight": [
+      {
+        "speech": "It's late. Your performance will improve after sleep. Goodnight.",
+        "subtitle": "很晚了。睡一覺，你的表現會更好。晚安。"
+      },
+      {
+        "speech": "Goodnight. I'll keep watch until you return.",
+        "subtitle": "晚安。你回來之前，我會在這裡守著。"
+      }
+    ],
+    "talkOff": [
+      {
+        "speech": "Voice input disabled. Call me when you need me.",
+        "subtitle": "語音輸入已關閉。需要時再叫我。"
+      }
+    ],
+    "needsClick": [
+      {
+        "speech": "This one requires your direct confirmation.",
+        "subtitle": "這個需要你親自確認。"
+      }
+    ]
+  }
+}

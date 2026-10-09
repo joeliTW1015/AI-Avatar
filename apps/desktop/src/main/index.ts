@@ -1671,7 +1671,7 @@ app.whenReady().then(() => {
   const judgeRegard = async (text: string): Promise<void> => {
     if (!worthJudging(text)) return
     try {
-      const r = await judgeMessage(text)
+      const r = await judgeMessage(text, rt.character.config.name)
       if (r) rt.bond.regarded(r.stance, r.dismissive)
     } catch (err) {
       console.error('[bond] regard failed:', err)

@@ -127,6 +127,7 @@ const ChatReply = memo(function ChatReply({
   text: string
   streaming: boolean
 }): React.JSX.Element {
+  const who = useStore((s) => s.characterName)
   // The light chat session asking for its tools (main upgrades it and asks again).
   if (/^\s*\[(t(o(o(ls?)?)?)?)?\]?\s*$/.test(text) && text.includes('['))
     return <div className="entry entry-result">Getting tools ready…</div>
@@ -134,7 +135,7 @@ const ChatReply = memo(function ChatReply({
   const { written } = splitChatReply(text)
   return (
     <div className={`entry entry-chloe${streaming ? ' caret' : ''}`}>
-      <div className="label">Chloe</div>
+      <div className="label">{who}</div>
       {segments.map((sg, i) => (
         <div className="entry-chloe-seg" key={i}>
           <div className="entry-chloe-speech">{sg.speech}</div>
@@ -242,6 +243,7 @@ function ResultLine({ item }: { item: Extract<LogItem, { kind: 'result' }> }): R
 export function LogPanel(): React.JSX.Element {
   const items = useStore((s) => s.items)
   const chat = useStore((s) => activePage(s)?.mode === 'chat')
+  const who = useStore((s) => s.characterName)
   // Only work pages rewind (file checkpoints and forks belong to project work).
   const work = useStore((s) => (activePage(s)?.mode ?? 'work') === 'work')
   const busy = useStore((s) => s.busy)
@@ -301,7 +303,7 @@ export function LogPanel(): React.JSX.Element {
           <span className="label">{chat ? 'Conversation' : 'No active task'}</span>
           <span>
             {chat
-              ? 'Say hello to Chloe. She looks things up and can make files; they go to this chat’s folder.'
+              ? `Say hello to ${who}. They look things up and can make files; they go to this chat’s folder.`
               : 'Type an instruction below to start.'}
           </span>
         </div>

@@ -244,6 +244,8 @@ interface State extends LogState {
   commands: CommandInfo[]
   /** Bumped when the active character is reloaded, so the stage reloads its model */
   characterRev: number
+  /** The active character's display name (labels, placeholders) */
+  characterName: string
   /** Text to put into the input box; `n` changes on every request */
   draft: { text: string; n: number } | null
   /** Log item id of the user message the rewind dialog is for */
@@ -300,6 +302,7 @@ interface State extends LogState {
   setWake(v: State['wake']): void
   setTalkNote(kind: TalkNote['kind'], text: string): void
   bumpCharacter(): void
+  setCharacterName(name: string): void
   setDraft(text: string): void
   setRewindItem(id: string | null): void
 }
@@ -578,6 +581,7 @@ export const useStore = create<State>((set, get) => ({
   models: [],
   commands: [],
   characterRev: 0,
+  characterName: 'Chloe',
   draft: null,
   rewindItem: null,
 
@@ -634,6 +638,7 @@ export const useStore = create<State>((set, get) => ({
   setTalkNote: (kind, text) =>
     set((s) => ({ talkNote: { kind, text, n: (s.talkNote?.n ?? 0) + 1, at: Date.now() } })),
   bumpCharacter: () => set((s) => ({ characterRev: s.characterRev + 1 })),
+  setCharacterName: (characterName) => set({ characterName }),
   setDraft: (text) => set((s) => ({ draft: { text, n: (s.draft?.n ?? 0) + 1 } })),
   setRewindItem: (rewindItem) => set({ rewindItem }),
   setCwd: (cwd) => set({ cwd }),

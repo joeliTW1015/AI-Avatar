@@ -47,7 +47,7 @@ function closeKey(): void {
 }
 
 function App(): React.JSX.Element {
-  const [name, setName] = useState('')
+  const name = useStore((s) => s.characterName)
   const characterRev = useStore((s) => s.characterRev)
   /** The pet shows her (and owns the microphone) while it is open */
   const [petOpen, setPetOpen] = useState(false)
@@ -134,7 +134,7 @@ function App(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    window.api.getCharacter().then((c) => setName(c.name))
+    window.api.getCharacter().then((c) => useStore.getState().setCharacterName(c.name))
   }, [characterRev])
   const mode = useStore((s) => activePage(s)?.mode ?? 'work')
   const studyView = useStore((s) => s.studyView)

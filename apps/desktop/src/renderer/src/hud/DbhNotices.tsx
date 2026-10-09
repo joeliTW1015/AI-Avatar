@@ -142,7 +142,7 @@ function InstabilityNotice({ n }: { n: Notice }): React.JSX.Element {
 /** The game's relationship / instability notices, top right, a few seconds each. */
 export function DbhNotices(): React.JSX.Element {
   const notices = useStore((s) => s.notices)
-  const name = useStore((s) => (s.settings?.character || 'chloe').toUpperCase())
+  const name = useStore((s) => s.characterName.toUpperCase())
   const seen = useRef(0)
   useEffect(() => {
     const last = notices.at(-1)

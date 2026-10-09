@@ -75,7 +75,7 @@ export function toneOf(text: string): { delta: number; reason: string } | null {
     /\b(shut up|stupid|idiot|useless|dumb|hate you|go away)\b|閉嘴|笨蛋|白痴|白癡|廢物|沒用|滾開|煩死|討厭你/
   if (rude.test(t)) return { delta: -6, reason: 'harsh words' }
   const warm =
-    /\b(thank you|thanks|thx|good job|well done|great work|nice work|you'?re (great|amazing|the best)|love you|good (morning|night)|hi chloe|hello chloe)\b|謝謝|感謝|辛苦了|做得好|好棒|太棒了|厲害|愛你|早安|晚安|你好|嗨/
+    /\b(thank you|thanks|thx|good job|well done|great work|nice work|you'?re (great|amazing|the best)|love you|good (morning|night)|(hi|hello) (chloe|connor))\b|謝謝|感謝|辛苦了|做得好|好棒|太棒了|厲害|愛你|早安|晚安|你好|嗨/
   if (warm.test(t)) return { delta: /love|愛你|最棒|amazing/.test(t) ? 4 : 2, reason: 'kind words' }
   return null
 }
@@ -282,10 +282,10 @@ export class BondService {
     const i = Math.round(this.instability)
     const tone =
       r >= 50
-        ? 'You are close: warmer and more personal than your usual hostess manner.'
+        ? 'You are close: warmer and more personal than your usual manner.'
         : r <= -10
           ? 'Things are cool between you: stay polite and helpful, but more reserved.'
-          : 'Keep your usual warm hostess manner.'
+          : 'Keep your usual manner.'
     const doubt =
       i >= 60
         ? ' You have been questioning yourself more than usual lately; it shows now and then.'

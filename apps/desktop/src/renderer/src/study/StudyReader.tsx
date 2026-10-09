@@ -51,6 +51,7 @@ export type Jump = { rel: string; page: number; line: number; query: string; n: 
  * elsewhere.
  */
 function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
+  const who = useStore((s) => s.characterName)
   const [ws, setWs] = useState<StudyWorkspace | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [layout, setLayout] = useState<StudyLayout | null>(null)
@@ -344,9 +345,9 @@ function Workspace({ page }: { page: TabInfo }): React.JSX.Element {
       <button
         className="pip-label label"
         onClick={() => useStore.getState().setStudyPip(!useStore.getState().studyPip)}
-        title="Show or hide Chloe"
+        title={`Show or hide ${who}`}
       >
-        <span>Chloe</span>
+        <span>{who}</span>
         <span className="pip-toggle" aria-hidden="true" />
       </button>
       <header className="reader-bar">

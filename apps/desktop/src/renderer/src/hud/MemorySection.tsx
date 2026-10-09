@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MemoryState } from '../../../shared/types'
+import { useStore } from '../store/store'
 import { MODE_NAME } from './sessionText'
 
 const time = (ts: number): string =>
@@ -15,6 +16,7 @@ export function MemorySection(props: {
   enabled: boolean
   onToggle: (on: boolean) => void
 }): React.JSX.Element {
+  const who = useStore((s) => s.characterName)
   const [mem, setMem] = useState<MemoryState | null>(null)
   const [facts, setFacts] = useState('')
   const [dirty, setDirtyState] = useState(false)
@@ -54,7 +56,7 @@ export function MemorySection(props: {
 
   return (
     <>
-      <h2 className="settings-h2">Chloe&apos;s memory</h2>
+      <h2 className="settings-h2">{who}&apos;s memory</h2>
       <label className="toggle">
         <input
           type="checkbox"
@@ -185,7 +187,7 @@ export function MemorySection(props: {
             .map((e) => (
               <li key={e.ts + e.text.slice(0, 8)}>
                 <span className="memory-who">
-                  {e.who === 'user' ? '你' : 'Chloe'} · {MODE_NAME[e.mode] ?? e.mode} · {time(e.ts)}
+                  {e.who === 'user' ? '你' : who} · {MODE_NAME[e.mode] ?? e.mode} · {time(e.ts)}
                 </span>
                 <span>{e.text}</span>
               </li>

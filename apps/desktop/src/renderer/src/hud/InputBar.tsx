@@ -36,6 +36,7 @@ export function InputBar(): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const busy = useStore((s) => s.busy)
+  const who = useStore((s) => s.characterName)
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
@@ -277,8 +278,8 @@ export function InputBar(): React.JSX.Element {
           placeholder={
             view === 'chat'
               ? busy
-                ? 'Chloe is replying…'
-                : 'Talk to Chloe'
+                ? `${who} is replying…`
+                : `Talk to ${who}`
               : view === 'study'
                 ? busy
                   ? 'Explaining…'

@@ -22,7 +22,7 @@ const clean = (s: string): string =>
   s
     .normalize('NFKC')
     .replace(/[一-鿿]/g, (c) => TRAD_MAP[c] ?? c)
-    .replace(/^(chloe|克蘿伊|克洛伊)[,，\s]*/i, '')
+    .replace(/^(chloe|connor|克蘿伊|克洛伊|康納|康諾)[,，\s]*/i, '')
     .replace(
       /^(請你|請|麻煩你|麻煩|幫我|可以|能不能|你可以|please|could you|can you|help me)\s*/gi,
       ''

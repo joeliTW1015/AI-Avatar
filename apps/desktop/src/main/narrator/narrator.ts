@@ -65,7 +65,7 @@ const STYLES = [
 const IDLE_TOPICS = [
   'Care about them in a small, concrete way, or ask how they are doing.',
   'Wonder briefly about your own nature as a CyberLife android. This time: {{doubt}}',
-  'Speak as CyberLife Assistant: a warm, slightly official word about how CyberLife is here for them, or a small product-launch flourish.',
+  'Speak as CyberLife Assistant: a slightly official word about how CyberLife is here for them, or a small product-launch flourish, in your own manner.',
   'Bring up the recent work: a thought, a hope or a question about where it is going.',
   'Ask them a light personal question: what they like, what is on their mind.',
   'Share a small, quiet observation, as if thinking aloud.'
@@ -267,7 +267,7 @@ export class Narrator {
         ? `To-do list: ${b.todos.done.length ? `finished yesterday: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
         : '',
       incoming ? `Teammates pushed work not pulled yet: ${incoming}.` : '',
-      "Greet them as CyberLife's host and give a two-sentence briefing: pick the one or two things that matter most (open to-do items, what got finished, new commits from others) and comment on them briefly. The details are shown on a card, so do not list everything. The weather and news come right after, so do not mention them.",
+      "Greet them as CyberLife Assistant, in your own manner, and give a two-sentence briefing: pick the one or two things that matter most (open to-do items, what got finished, new commits from others) and comment on them briefly. The details are shown on a card, so do not list everything. The weather and news come right after, so do not mention them.",
       'Only mention what is written above; never invent work, changes or commits. When nothing is pending, say so warmly in one sentence. Output one line of JSON only.'
     ]
       .filter(Boolean)
@@ -355,7 +355,7 @@ export class Narrator {
     const event = [
       `[To-do] The user just finished "${text}" on their to-do list.`,
       cleared
-        ? 'That was the last open item: the whole list is done. Celebrate it warmly, as the hostess of CyberLife would.'
+        ? 'That was the last open item: the whole list is done. Celebrate it in your own manner, as CyberLife Assistant.'
         : `${open} item${open === 1 ? ' is' : 's are'} still open. Praise it briefly.`,
       'One or two short sentences, in character. Output one line of JSON only.'
     ].join('\n')
@@ -402,7 +402,7 @@ export class Narrator {
       lastSeenAt
         ? `You last worked together ${ago(Date.now() - lastSeenAt)} ago.`
         : 'This is the first time you meet.',
-      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak proudly as CyberLife's host, or share one brief thought about being an android.",
+      "Welcome them back the way the game's main menu does; you may mention the time or when you last met, speak as CyberLife Assistant in your own manner, or share one brief thought about being an android.",
       `Manner this time: ${this.nextStyle()}.`,
       'Output one line of JSON only.'
     ].join('\n')

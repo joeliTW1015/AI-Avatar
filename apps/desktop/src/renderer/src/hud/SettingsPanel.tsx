@@ -913,10 +913,11 @@ function VolumePage({ settings, set }: TabProps): React.JSX.Element {
   const music = useStore((s) => s.music)
   const v = settings.voice
   const sfx = settings.ui.sfx
+  const who = useStore((s) => s.characterName)
   const pct = (x: number): string => `${Math.round(x * 100)}%`
   return (
     <>
-      <h2 className="settings-h2">Chloe</h2>
+      <h2 className="settings-h2">{who}</h2>
       <div className="settings-grid sound-row">
         <Field label={`語音音量 ${pct(v.volume)}`} hint="她說話、旁白、朗讀">
           <input
@@ -955,7 +956,7 @@ function VolumePage({ settings, set }: TabProps): React.JSX.Element {
       <Toggle
         checked={settings.music.duck}
         onChange={(duck) => set('music', { duck })}
-        label="Chloe 說話時降低音樂音量"
+        label={`${who} 說話時降低音樂音量`}
       />
 
       <h2 className="settings-h2">Interface sounds</h2>
@@ -1087,6 +1088,7 @@ function AdjustButton({ id, set }: { id: SceneId; set: TabProps['set'] }): React
 }
 
 function BackgroundPage({ settings, set }: TabProps): React.JSX.Element {
+  const who = useStore((s) => s.characterName)
   const group = (g: 'place' | 'color'): React.JSX.Element => (
     <div className="scene-grid">
       {SCENES.filter((x) => x.group === g).map((x) => {
@@ -1118,9 +1120,7 @@ function BackgroundPage({ settings, set }: TabProps): React.JSX.Element {
   )
   return (
     <>
-      <p className="field-hint">
-        Chloe 身後的場景，切換時有掃描轉場；也可以直接跟她說「換到咖啡廳」。
-      </p>
+      <p className="field-hint">{who} 身後的場景，切換時有掃描轉場；也可以直接說「換到咖啡廳」。</p>
       {group('place')}
       <h2 className="settings-h2">3D scans</h2>
       <ScanCards settings={settings} set={set} />

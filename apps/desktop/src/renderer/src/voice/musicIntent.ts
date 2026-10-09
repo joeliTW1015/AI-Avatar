@@ -54,7 +54,7 @@ const clean = (s: string): string =>
     .normalize('NFKC')
     .replace(/[\u4e00-\u9fff]/g, (c) => TRAD[c] ?? c)
     .toLowerCase()
-    .replace(/^(chloe|克蘿伊|克洛伊)[,，\s]*/, '')
+    .replace(/^(chloe|connor|克蘿伊|克洛伊|康納|康諾)[,，\s]*/, '')
     .replace(/(please|謝謝|一下|吧|啦|喔|哦|呢|好嗎)/g, '')
     .replace(/[\s,，。.!！?？、~～]+/g, ' ')
     .trim()
