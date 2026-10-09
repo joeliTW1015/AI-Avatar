@@ -6,6 +6,7 @@
   --paper: #eef1f4;
   --paper-deep: #dfe4ea;
   --panel: rgba(255, 255, 255, 0.78);
+  --panel-dense: rgba(255, 255, 255, 0.9);
   --panel-solid: #ffffff;
   --ink: #1c2430;
   --graphite: #66717f;
@@ -6223,6 +6224,7 @@ html.pet body {
   --hairline: rgba(220, 230, 240, 0.28);
   --hairline-soft: rgba(220, 230, 240, 0.14);
   --panel: rgba(14, 18, 26, 0.6);
+  --panel-dense: rgba(14, 18, 26, 0.78);
   --panel-solid: #161b24;
   --signal: #5fb0ee;
   --signal-soft: rgba(95, 176, 238, 0.16);
@@ -7750,4 +7752,13 @@ html[data-input='pad'] body {
 }
 .adjust-gap {
   flex: 1;
+}
+
+/* The subtitle and the briefing card sit over the moving avatar. Their backdrop blur is redrawn
+   every frame, and Chromium now and then drops such a layer for a frame: they blinked out while
+   she spoke. A flat, slightly denser panel looks almost the same and never drops. */
+.subtitle-text,
+.briefing-card {
+  backdrop-filter: none;
+  background: var(--panel-dense);
 }
