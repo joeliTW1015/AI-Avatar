@@ -219,6 +219,27 @@ function projectDirPath(name: string): string {
  * One long-lived Claude Code session driven through the Agent SDK in streaming-input mode.
  * Raw SDK messages are normalized into ClaudeEvent for the renderer and the narrator.
  */
+/** Models that exist but the bundled CLI does not list yet (its `haiku` alias still means 4.5) */
+const KNOWN_MODELS: ModelOption[] = [
+  {
+    value: 'claude-haiku-5-5',
+    displayName: 'Haiku 5.5',
+    description: 'Fastest and cheapest',
+    efforts: []
+  }
+]
+
+/** The CLI's list plus the known models it lacks, each placed after its family's alias */
+function withKnownModels(listed: ModelOption[]): ModelOption[] {
+  const out = [...listed]
+  for (const m of KNOWN_MODELS) {
+    if (out.some((x) => x.value === m.value)) continue
+    const at = out.findIndex((x) => x.value === 'haiku')
+    out.splice(at >= 0 ? at + 1 : out.length, 0, m)
+  }
+  return out
+}
+
 export class ClaudeSession {
   private q: Query | null = null
   private input: InputQueue | null = null
@@ -515,13 +536,14 @@ export class ClaudeSession {
   private async loadCapabilities(q: Query): Promise<void> {
     try {
       const [models, commands] = await Promise.all([q.supportedModels(), q.supportedCommands()])
+      const listed = models.map((m) => ({
+        value: m.value,
+        displayName: m.displayName,
+        description: m.description,
+        efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : []
+      }))
       this.capabilities = {
-        models: models.map((m) => ({
-          value: m.value,
-          displayName: m.displayName,
-          description: m.description,
-          efforts: m.supportsEffort ? (m.supportedEffortLevels ?? []) : []
-        })),
+        models: withKnownModels(listed),
         // supportedCommands() lists every skill; hide the ones disabled for this app.
         commands: commands
           .filter((c) => !this.settings().extensions.disabledSkills.includes(c.name))
