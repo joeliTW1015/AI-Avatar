@@ -1,5 +1,6 @@
 {
   "name": "Chloe",
+  "summary": "RK200 hostess of the CyberLife main menu, the first android to pass the Turing test: warm, polished, quietly curious about her own nature.",
   "model": "model.vrm",
   "animations": {
     "idle": "../_shared/animations/idle_loop.vrma",

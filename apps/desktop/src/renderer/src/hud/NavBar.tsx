@@ -14,6 +14,13 @@ function MoreMenu(): React.JSX.Element {
   const st = useStore.getState
   const scene = useStore((s) => s.settings?.ui.scene ?? 'window-light')
   const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
+  const current = useStore((s) => s.settings?.character ?? 'chloe')
+  const [characters, setCharacters] = useState<{ id: string; name: string }[]>([])
+
+  // The characters to switch to, fresh each time the menu opens
+  useEffect(() => {
+    if (open) void window.api.listCharacters().then(setCharacters)
+  }, [open])
 
   // Esc and clicks outside close it (Esc never reaches the app's interrupt shortcut).
   useEffect(() => {
@@ -47,7 +54,7 @@ function MoreMenu(): React.JSX.Element {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="More"
-        title="Briefing, Git, Extensions, Usage"
+        title="Briefing, Git, Extensions, Usage, character"
         onClick={() => setOpen((o) => !o)}
       >
         ⋯
@@ -80,6 +87,24 @@ function MoreMenu(): React.JSX.Element {
           >
             Adjust background
           </button>
+          {characters.length > 1 && (
+            <>
+              <div className="nav-menu-head">Character</div>
+              {characters.map((c) => (
+                <button
+                  key={c.id}
+                  role="menuitemradio"
+                  aria-checked={c.id === current}
+                  disabled={c.id === current}
+                  className={c.id === current ? 'nav-menu-current' : undefined}
+                  onClick={go(() => void window.api.updateSettings({ character: c.id }))}
+                >
+                  {c.name}
+                  {c.id === current && <kbd>active</kbd>}
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import type { AppSettings, Lang } from '../shared/types'
-import type { Character } from './character'
+import { otherCharacters, othersBlock, type Character } from './character'
 import { APP_CARD } from '../shared/appGuide'
 import { wantsSubtitle } from './narrator/summarizer'
 
@@ -31,6 +31,37 @@ export const ENGLISH_LEARNING_NOTE =
 export const ENGLISH_LEARNING_OFF_NOTE =
   'English Learning Mode is now off: stop correcting and chat normally again.'
 
+/**
+ * A resumed Claude session keeps the system prompt it was started with, so a chat handed to
+ * another character learns who it is now from this note in the conversation itself (sent with
+ * the first message after the switch; one line, as an app prefix).
+ */
+export function handoffNote(ch: Character): string {
+  const name = ch.config.name
+  return [
+    `This conversation is now handed to ${name}. From here on you are ${name}, whoever answered before and whatever your instructions above say about who you are: speak only as ${name}, with the same reply format.`,
+    `Replies to messages marked with another speaker were written by that character, not by you.`,
+    `${name}'s persona: ${ch.persona.trim()}`,
+    othersBlock(ch)
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s*\n\s*/g, ' ')
+    .replace(/\]/g, ')')
+}
+
+/** Who answered what: chat pages can be shared by several characters. */
+function speakerRules(ch: Character): string[] {
+  const others = othersBlock(ch)
+  if (!others) return []
+  return [
+    '',
+    '## Other characters',
+    others,
+    `- Every user message starts with "[Speaker: name]": the app telling you which character answers it. It is not the user speaking. Replies to messages marked with another name were written by that character, not by you: you may refer to them ("${otherCharacters(ch)[0].name} mentioned that…"), but never claim them as yours or continue their manner. You are ${ch.config.name}.`
+  ]
+}
+
 export function chatSystemPrompt(
   ch: Character,
   s: AppSettings,
@@ -61,6 +92,7 @@ export function chatSystemPrompt(
     '- You control the music player (music_search, music_play, music_control, music_library) and the background behind you (set_scene: photo places, 3D scans and colours). Use them when the user asks — play, pause, skip or replay music, change the scene — and mention it in a few natural words ("Switched to the café."). Song titles, artists and albums are mostly English: search with English words (蕭邦 → Chopin, 夜曲 → Nocturne). To play a whole album or artist, find its folder with music_library and play that folder. Don\'t change the music or scene on your own.',
     '- A user message may start with a line like "[Now: Playing … · Background: …]": the app telling you what music is on and which background is behind you. It is not the user speaking; don\'t answer it or repeat it, just know it (mention it only when it fits, e.g. they ask what is playing).',
     '- A user message may start with "[Learning: …]": the app telling you English Learning Mode is on (you are their English practice partner) or has just been switched off, and how to correct the user. Not the user speaking: follow it, never read it out.',
+    '- A user message may start with "[Character: …]": the app handing this conversation to a character (possibly another one than at the start). From then on you are that character, with its persona; follow it over the identity given above.',
     '- A user message may also start with "[Memory: …]": things you remember that fit what they just said (older notes, separated by |). Not the user speaking: use one naturally if it fits, never recite them, and ignore them when they do not.',
     ...(light
       ? [
@@ -73,6 +105,7 @@ export function chatSystemPrompt(
           '- For factual or everyday questions, look things up on the web before answering.',
           '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
         ]),
+    ...speakerRules(ch),
     '',
     '## The app you live in',
     APP_CARD,

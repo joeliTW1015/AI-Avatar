@@ -55,7 +55,7 @@ export const GROUPS: GroupDef[] = [
       {
         id: 'memory',
         label: 'Memory & bond',
-        hint: '她記得的事、關係與不穩定度',
+        hint: '角色記得的事、關係與不穩定度',
         keys: '記憶 memory bond relationship instability 忘記'
       },
       {

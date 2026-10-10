@@ -122,12 +122,16 @@ const TextBlock = memo(function TextBlock({
 /** Chat mode: the avatar's reply as spoken text plus its subtitle, without the emotion tag. */
 const ChatReply = memo(function ChatReply({
   text,
-  streaming
+  streaming,
+  by
 }: {
   text: string
   streaming: boolean
+  /** The character who wrote it (older replies: unknown, shown as the current one) */
+  by?: string
 }): React.JSX.Element {
-  const who = useStore((s) => s.characterName)
+  const current = useStore((s) => s.characterName)
+  const who = by ?? current
   // The light chat session asking for its tools (main upgrades it and asks again).
   if (/^\s*\[(t(o(o(ls?)?)?)?)?\]?\s*$/.test(text) && text.includes('['))
     return <div className="entry entry-result">Getting tools ready…</div>
@@ -199,7 +203,7 @@ function Entry({
       )
     case 'text':
       return chat ? (
-        <ChatReply text={item.text} streaming={item.streaming} />
+        <ChatReply text={item.text} streaming={item.streaming} by={item.by} />
       ) : (
         <TextBlock text={item.text} streaming={item.streaming} />
       )

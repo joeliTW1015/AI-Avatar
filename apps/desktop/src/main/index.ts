@@ -41,7 +41,7 @@ import {
 } from '../shared/scenes'
 import { SplatLibrary } from './scenes'
 import { fileResponse } from './fileResponse'
-import { stripAppPrefix } from '../shared/appPrefix'
+import { speakerOf, stripAppPrefix } from '../shared/appPrefix'
 import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
 import { Pages, type Page } from './claude/pages'
@@ -124,7 +124,8 @@ import {
   CHAT_LIGHT_TOOLS,
   ENGLISH_LEARNING_NOTE,
   ENGLISH_LEARNING_OFF_NOTE,
-  chatSystemPrompt
+  chatSystemPrompt,
+  handoffNote
 } from './chat'
 
 // Serves character assets (VRM, VRMA) to the renderer from the characters directory.
@@ -312,6 +313,7 @@ class Runtime {
     )
     this.memory = new ChloeMemory(
       this.character.id,
+      this.character.config.name,
       settings,
       (state, contextChanged) => {
         send('memory:changed', state)
@@ -953,6 +955,16 @@ app.whenReady().then(() => {
     )
   )
 
+  /** The character a resumed chat was last handed to: its latest "[Speaker: …]" (none on old chats) */
+  const lastSpeaker = (page: Page): string | undefined => {
+    const events = page.history?.events ?? []
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i]
+      if (e.t === 'user') return speakerOf(e.text)
+    }
+    return undefined
+  }
+
   ipcMain.handle(
     'claude:send',
     async (_e, text: string, attachments?: Attachment[], pageId?: string) => {
@@ -978,6 +990,13 @@ app.whenReady().then(() => {
         if (learning) text = `[Learning: ${ENGLISH_LEARNING_NOTE}]\n${text}`
         else if (page.learning) text = `[Learning: ${ENGLISH_LEARNING_OFF_NOTE}]\n${text}`
         page.learning = learning
+        // Which character answers: chats can pass between characters (shared/appPrefix.ts).
+        const name = rt.character.config.name
+        if (page.speaker === undefined)
+          page.speaker = pages.sessionOf(page).claudeSessionId ? lastSpeaker(page) : name
+        if (page.speaker !== name) text = `[Character: ${handoffNote(rt.character)}]\n${text}`
+        page.speaker = name
+        text = `[Speaker: ${name}]\n${text}`
       }
       return page.session.send(text, attachments)
     }

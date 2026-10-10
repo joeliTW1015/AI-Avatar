@@ -343,6 +343,8 @@ export interface CharacterVoice {
 
 export interface CharacterConfig {
   name: string
+  /** One English line on who they are, for the other characters (they know of each other) */
+  summary?: string
   model: string
   /** How far the mouth opens when speaking (1 = as tuned for Chloe) */
   mouth?: number
@@ -739,9 +741,12 @@ export interface NewSessionRequest {
 
 export interface MemoryEntry {
   ts: number
+  /** 'chloe': the character speaking (any character; see `by`) */
   who: 'user' | 'chloe'
   mode: SessionMode
   text: string
+  /** Which character said it (memory is shared by all of them); absent on old entries */
+  by?: string
 }
 
 /** The avatar's own memory of the user (separate from Claude Code's). */

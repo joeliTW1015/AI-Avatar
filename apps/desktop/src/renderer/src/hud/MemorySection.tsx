@@ -56,7 +56,7 @@ export function MemorySection(props: {
 
   return (
     <>
-      <h2 className="settings-h2">{who}&apos;s memory</h2>
+      <h2 className="settings-h2">Memory · shared by all characters</h2>
       <label className="toggle">
         <input
           type="checkbox"
@@ -64,14 +64,14 @@ export function MemorySection(props: {
           onChange={(e) => props.onToggle(e.target.checked)}
         />
         <span className="toggle-track" aria-hidden="true" />
-        <span>記住關於你的事，並在她說的每句話裡參考（只存在這台電腦）</span>
+        <span>記住關於你的事，並在角色說的每句話裡參考（所有角色共用，只存在這台電腦）</span>
       </label>
       <label className="field field-wide">
-        <span className="field-label">她記得的事（一行一條，最重要的放前面）</span>
+        <span className="field-label">角色記得的事（一行一條，最重要的放前面）</span>
         <textarea
           rows={7}
           value={facts}
-          placeholder="還沒有記住任何事。和她多聊幾句，或在這裡直接寫下。"
+          placeholder="還沒有記住任何事。和角色多聊幾句，或在這裡直接寫下。"
           onChange={(e) => {
             setFacts(e.target.value)
             setDirty(true)
@@ -115,11 +115,13 @@ export function MemorySection(props: {
         </button>
       </div>
       <label className="field field-wide">
-        <span className="field-label">她自己的看法（一行一條；每天寫日記時她會調整）</span>
+        <span className="field-label">
+          {who} 自己的看法（只屬於目前的角色；一行一條，每天寫日記時會調整）
+        </span>
         <textarea
           rows={4}
           value={opinions}
-          placeholder="還沒有形成看法。多相處幾天，她會在日記裡慢慢寫下。"
+          placeholder="還沒有形成看法。多相處幾天，角色會在日記裡慢慢寫下。"
           onChange={(e) => {
             setOpinions(e.target.value)
             opDirtyRef.current = true
@@ -152,7 +154,7 @@ export function MemorySection(props: {
       )}
       <div className="field field-wide">
         <span className="field-label">
-          事件記憶 · {mem?.episodes.length ?? 0} 則（只有和當下話題相關的幾則會被她想起）
+          事件記憶 · {mem?.episodes.length ?? 0} 則（只有和當下話題相關的幾則會被角色想起）
         </span>
         <ul className="memory-recent">
           {(mem?.episodes ?? [])
@@ -187,7 +189,8 @@ export function MemorySection(props: {
             .map((e) => (
               <li key={e.ts + e.text.slice(0, 8)}>
                 <span className="memory-who">
-                  {e.who === 'user' ? '你' : who} · {MODE_NAME[e.mode] ?? e.mode} · {time(e.ts)}
+                  {e.who === 'user' ? '你' : (e.by ?? who)} · {MODE_NAME[e.mode] ?? e.mode} ·{' '}
+                  {time(e.ts)}
                 </span>
                 <span>{e.text}</span>
               </li>

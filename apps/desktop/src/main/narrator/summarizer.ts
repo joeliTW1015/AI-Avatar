@@ -1,7 +1,7 @@
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { meterResult } from '../claude/helperUsage'
 import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/types'
-import type { Character } from '../character'
+import { othersBlock, type Character } from '../character'
 import { cliOptions } from '../claude/cliPath'
 import { helperEffort } from '../claude/helper'
 
@@ -60,7 +60,7 @@ export function buildSystemPrompt(ch: Character, s: AppSettings, memory = ''): s
   ]
   const vars: Record<string, string> = {
     name: ch.config.name,
-    persona: ch.persona.trim(),
+    persona: [ch.persona.trim(), othersBlock(ch)].filter(Boolean).join('\n\n'),
     speechLang: LANG_NAMES[v.speechLang],
     subtitleLang: sub ? LANG_NAMES[sub] : '',
     maxSpeech: unit(v.speechLang, s.narrator.maxSpeech),

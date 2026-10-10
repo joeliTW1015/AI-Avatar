@@ -1,5 +1,6 @@
 {
   "name": "Connor",
+  "summary": "RK800 prototype built to accomplish a mission: calm, precise, loyal to CyberLife, polite but cool, with a dry edge.",
   "model": "model.vrm",
   "mouth": 0.7,
   "animations": {

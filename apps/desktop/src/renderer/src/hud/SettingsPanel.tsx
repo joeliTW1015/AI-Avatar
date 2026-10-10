@@ -68,7 +68,7 @@ const MODELS = [
 const PLACEHOLDERS: [string, string][] = [
   ['{{name}}', '角色名字'],
   ['{{persona}}', '角色個性（persona.md）'],
-  ['{{memory}}', '她記得的使用者資訊與最近經過（Chloe 的記憶）'],
+  ['{{memory}}', '角色記得的使用者資訊與最近經過（所有角色共用的記憶）'],
   ['{{speechLang}}', '說話語言'],
   ['{{maxSpeech}}', '語音長度上限'],
   ['{{subtitleRule}}', '字幕翻譯規則（不需要字幕時自動改寫）'],
@@ -744,7 +744,7 @@ function SpeakingPage({ settings, set }: TabProps): React.JSX.Element {
         </Field>
         <Field
           label={`對話模式語速 ${(settings.chat.speedFactor || v.speedFactor).toFixed(2)}×`}
-          hint={settings.chat.speedFactor ? '只影響對話頁面裡她說的話' : '目前跟上面的語速相同'}
+          hint={settings.chat.speedFactor ? '只影響對話頁面裡角色說的話' : '目前跟上面的語速相同'}
         >
           <div className="chat-speed">
             <Toggle
@@ -835,7 +835,7 @@ function TalkPage({ settings, set }: TabProps): React.JSX.Element {
     <>
       <p className="field-hint">
         對話模式（Ctrl+Shift+M 或輸入列的
-        Talk）：說完停頓就送出，她回答完會繼續聽；可以直接插話打斷她。只在 app
+        Talk）：說完停頓就送出，角色回答完會繼續聽；可以直接插話打斷角色。只在 app
         或桌寵有焦點時能開關。
       </p>
       <div className="settings-grid">
@@ -868,7 +868,7 @@ function TalkPage({ settings, set }: TabProps): React.JSX.Element {
         <Toggle
           checked={settings.voice.talk.bargeIn}
           onChange={(bargeIn) => set('voice', { talk: { ...settings.voice.talk, bargeIn } })}
-          label="可以插話打斷她（用喇叭時若常被自己的聲音打斷，請關掉或改用耳機）"
+          label="可以插話打斷角色（用喇叭時若常被自己的聲音打斷，請關掉或改用耳機）"
         />
         <Toggle
           checked={settings.voice.talk.voiceApprovals}
@@ -919,7 +919,7 @@ function VolumePage({ settings, set }: TabProps): React.JSX.Element {
     <>
       <h2 className="settings-h2">{who}</h2>
       <div className="settings-grid sound-row">
-        <Field label={`語音音量 ${pct(v.volume)}`} hint="她說話、旁白、朗讀">
+        <Field label={`語音音量 ${pct(v.volume)}`} hint="角色說話、旁白、朗讀">
           <input
             type="range"
             min={0}
@@ -1292,7 +1292,7 @@ function LibraryPage({ settings }: TabProps): React.JSX.Element {
       </div>
       <p className="field-hint">
         每個子資料夾是一個分類（例如 Piano、Chill）；支援
-        mp3、ogg、m4a、flac、wav、opus。她會模糊搜尋曲名和分類。
+        mp3、ogg、m4a、flac、wav、opus。角色會模糊搜尋曲名和分類。
       </p>
       <div className="settings-grid">
         <Field label="播放順序">
@@ -1394,7 +1394,7 @@ function AvatarPage({ settings, set }: TabProps): React.JSX.Element {
       <Toggle
         checked={settings.ui.showModel}
         onChange={(showModel) => set('ui', { showModel })}
-        label="顯示 3D 模型（關閉後桌面和 Pet 都不顯示她；場景、語音、字幕和其他介面照常）"
+        label="顯示 3D 模型（關閉後桌面和 Pet 都不顯示角色；場景、語音、字幕和其他介面照常）"
       />
       <Toggle
         checked={settings.ui.followCursor}
@@ -1411,7 +1411,7 @@ function CyberLifePage({ settings, set }: TabProps): React.JSX.Element {
       <Toggle
         checked={settings.ui.dbh.boot}
         onChange={(boot) => set('ui', { dbh: { ...settings.ui.dbh, boot } })}
-        label="開機與關機畫面（開 app 時的 CyberLife 開機序列、關閉時她的告別）"
+        label="開機與關機畫面（開 app 時的 CyberLife 開機序列、關閉時角色的告別）"
       />
       <div className="boot-sound-row">
         <Toggle
@@ -1592,7 +1592,7 @@ function GamepadPage({ settings, set }: TabProps): React.JSX.Element {
         checked={g.rumble.speech}
         disabled={!g.rumble.enabled}
         onChange={(speech) => put({ rumble: { ...g.rumble, speech } })}
-        label="她說話時跟著聲音震動"
+        label="角色說話時跟著聲音震動"
       />
     </>
   )

@@ -29,7 +29,8 @@ export function CyberLifeLogo({
     img.onerror = () => setSize('missing')
     img.src = url
   }, [url])
-  if (size === 'missing') return <span className={`cyberlife-logo-text ${className}`}>CYBERLIFE</span>
+  if (size === 'missing')
+    return <span className={`cyberlife-logo-text ${className}`}>CYBERLIFE</span>
   return (
     <span
       className={`cyberlife-logo ${className}`}

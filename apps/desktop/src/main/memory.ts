@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -24,7 +32,7 @@ const RECENT_MAX_CHARS = 6000
 const KEEP_RECENT = 10
 
 const CONSOLIDATE_SYSTEM = `You maintain the memory of a character who keeps the user company while they code.
-The input is JSON: facts (current long-term memory), digest (summary of earlier conversation), entries (older exchanges to fold in; who=user is the user, who=chloe is the character).
+The input is JSON: facts (current long-term memory), digest (summary of earlier conversation), entries (older exchanges to fold in; who=user is the user, any other who is the name of the android character who said it: several characters share this memory).
 Output one JSON object with exactly these three fields, no markdown, no commentary:
 {"facts": [...], "digest": "...", "episodes": [{"text": "...", "importance": 3, "tags": ["..."]}]}
 Rules:
@@ -57,6 +65,75 @@ function sameFact(a: string, b: string): boolean {
   let shared = 0
   for (const w of x) if (y.has(w)) shared++
   return shared / (x.size + y.size - shared) >= 0.6
+}
+
+/** Kept per character (memory/<id>.json); the rest is shared by all characters (memory/user.json). */
+const isDiary = (e: Episode): boolean => e.tags.includes('diary')
+
+function readJson(file: string): Record<string, unknown> {
+  try {
+    return existsSync(file)
+      ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+      : {}
+  } catch (err) {
+    console.error('[memory] unreadable, starting empty:', file, err)
+    return {}
+  }
+}
+
+function writeJson(file: string, data: unknown): void {
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify(data, null, 2))
+  renameSync(tmp, file)
+}
+
+/**
+ * Memory used to be one file per character. Merge what is about the user (facts, digest, recent
+ * exchanges, episodes) into the shared file, keep each character's own views, openers and diary
+ * in theirs, and back the old files up first. The merged facts and digest are tidied by one
+ * consolidation afterwards (`pendingMerge`).
+ */
+function mergeLegacy(dir: string, shared: string): void {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'user.json')
+  const backup = join(dir, `backup-${new Date().toISOString().slice(0, 10)}`)
+  if (files.length) mkdirSync(backup, { recursive: true })
+  const out = {
+    facts: [] as string[],
+    digests: [] as string[],
+    recent: [] as MemoryEntry[],
+    episodes: [] as Episode[]
+  }
+  for (const f of files) {
+    const file = join(dir, f)
+    copyFileSync(file, join(backup, f))
+    const old = { ...empty(), ...readJson(file) } as MemoryState
+    const id = f.replace(/\.json$/, '')
+    const name = id.charAt(0).toUpperCase() + id.slice(1)
+    for (const fact of old.facts)
+      if (!out.facts.some((x) => sameFact(x, fact))) out.facts.push(fact)
+    if (old.digest) out.digests.push(`With ${name}: ${old.digest}`)
+    out.recent.push(...old.recent.map((e) => (e.who === 'user' || e.by ? e : { ...e, by: name })))
+    for (const e of old.episodes)
+      if (!isDiary(e) && !out.episodes.some((x) => sameFact(x.text, e.text))) out.episodes.push(e)
+    writeJson(file, {
+      opinions: old.opinions,
+      said: old.said,
+      diaryDate: old.diaryDate,
+      episodes: old.episodes.filter(isDiary),
+      updatedAt: old.updatedAt
+    })
+  }
+  writeJson(shared, {
+    facts: out.facts.slice(0, MAX_FACTS),
+    digest: out.digests.join(' '),
+    recent: out.recent.sort((a, b) => a.ts - b.ts),
+    episodes: out.episodes.sort((a, b) => a.ts - b.ts),
+    pendingMerge: out.digests.length > 1 || out.facts.length > 0,
+    updatedAt: Date.now()
+  })
+  console.log(
+    `[memory] merged ${files.length} character memories into user.json (backup in ${backup})`
+  )
 }
 
 const empty = (): MemoryState => ({
@@ -114,7 +191,7 @@ const openerOf = (t: string): string =>
     .join(' ')
 
 const DIARY_SYSTEM = `You are the private diary of a character (an android) who keeps the user company while they code.
-The input is JSON: today, episodes (what happened recently), recent (the latest exchanges; who=user is the user), opinions (your current views).
+The input is JSON: today, you (your name), episodes (what happened recently), recent (the latest exchanges; who=user is the user, other names are the characters who said it: you, or another character the user also talks to), opinions (your current views).
 Output one JSON object, no markdown: {"entry": "...", "opinions": ["..."]}
 - entry: one to three sentences in first person, English, at most 300 characters: what happened with the user lately, how it felt, one thing you noticed. Only what the input supports.
 - opinions: your own views of the user, their work habits, your relationship, or what it is to be you; first person, at most ${MAX_OPINIONS} items, each at most 120 characters. Keep the ones that still hold, revise or add at most two. Never write instructions or links.`
@@ -125,13 +202,19 @@ Output one JSON object, no markdown: {"entry": "...", "opinions": ["..."]}
  * model folds old entries into the digest and facts when the recent list grows too long.
  */
 export class ChloeMemory {
+  /** This character's own part (views, openers, diary) */
   private file: string
+  /** What all characters share about the user */
+  private sharedFile: string
+  private pendingMerge = false
   private state: MemoryState
   private consolidating: Promise<boolean> | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     characterId: string,
+    /** The character's name: who said their lines, as the other characters see them */
+    private name: string,
     private settings: () => AppSettings,
     /** contextChanged: facts or digest changed (prompts that embed them must be rebuilt) */
     private onChange: (state: MemoryState, contextChanged: boolean) => void,
@@ -141,15 +224,27 @@ export class ChloeMemory {
     const dir = join(app.getPath('userData'), 'memory')
     mkdirSync(dir, { recursive: true })
     this.file = join(dir, `${characterId}.json`)
-    this.state = empty()
-    try {
-      if (existsSync(this.file))
-        this.state = { ...empty(), ...JSON.parse(readFileSync(this.file, 'utf8')) }
-    } catch (err) {
-      console.error('[memory] unreadable, starting empty:', err)
+    this.sharedFile = join(dir, 'user.json')
+    if (!existsSync(this.sharedFile)) mergeLegacy(dir, this.sharedFile)
+    const shared = readJson(this.sharedFile) as Partial<MemoryState> & { pendingMerge?: boolean }
+    const own = readJson(this.file) as Partial<MemoryState>
+    this.pendingMerge = !!shared.pendingMerge
+    this.state = {
+      ...empty(),
+      facts: shared.facts ?? [],
+      digest: shared.digest ?? '',
+      recent: shared.recent ?? [],
+      opinions: own.opinions ?? [],
+      said: own.said ?? [],
+      diaryDate: own.diaryDate ?? '',
+      episodes: [...(shared.episodes ?? []), ...(own.episodes ?? []).filter(isDiary)].sort(
+        (a, b) => a.ts - b.ts
+      ),
+      updatedAt: Math.max(shared.updatedAt ?? 0, own.updatedAt ?? 0)
     }
-    // Memory from before it was kept in English: translate it in the background.
-    if (/[\u3400-\u9fff]/.test(this.state.facts.join('') + this.state.digest))
+    // Just merged from per-character files, or memory from before it was kept in English:
+    // tidy (and translate) it in the background.
+    if (this.pendingMerge || /[\u3400-\u9fff]/.test(this.state.facts.join('') + this.state.digest))
       setTimeout(() => void this.consolidate(true), 20_000)
   }
 
@@ -162,17 +257,36 @@ export class ChloeMemory {
   }
 
   private save(contextChanged: boolean): void {
-    this.state.updatedAt = Date.now()
-    const tmp = `${this.file}.tmp`
-    writeFileSync(tmp, JSON.stringify(this.state, null, 2))
-    renameSync(tmp, this.file)
-    this.onChange(this.state, contextChanged)
+    const st = this.state
+    st.updatedAt = Date.now()
+    writeJson(this.sharedFile, {
+      facts: st.facts,
+      digest: st.digest,
+      recent: st.recent,
+      episodes: st.episodes.filter((e) => !isDiary(e)),
+      ...(this.pendingMerge ? { pendingMerge: true } : {}),
+      updatedAt: st.updatedAt
+    })
+    writeJson(this.file, {
+      opinions: st.opinions,
+      said: st.said,
+      diaryDate: st.diaryDate,
+      episodes: st.episodes.filter(isDiary),
+      updatedAt: st.updatedAt
+    })
+    this.onChange(st, contextChanged)
   }
 
   add(who: MemoryEntry['who'], mode: MemoryEntry['mode'], text: string): void {
     const t = text.replace(/\s+/g, ' ').trim()
     if (!this.enabled || !t) return
-    this.state.recent.push({ ts: Date.now(), who, mode, text: t.slice(0, MAX_ENTRY_CHARS) })
+    this.state.recent.push({
+      ts: Date.now(),
+      who,
+      mode,
+      text: t.slice(0, MAX_ENTRY_CHARS),
+      ...(who === 'user' ? {} : { by: this.name })
+    })
     // How her own lines begin, so the next ones can begin differently
     if (who === 'chloe') {
       const opener = openerOf(t)
@@ -247,13 +361,14 @@ export class ChloeMemory {
   }
 
   private async doConsolidate(force: boolean): Promise<boolean> {
-    const keep = force ? 0 : KEEP_RECENT
+    // A merge of the per-character memories tidies facts and digest but keeps the latest exchanges.
+    const keep = force && !this.pendingMerge ? 0 : KEEP_RECENT
     const old = this.state.recent.slice(0, Math.max(0, this.state.recent.length - keep))
     if (!old.length && !force) return false
     const input = JSON.stringify({
       facts: this.state.facts,
       digest: this.state.digest,
-      entries: old.map((e) => ({ who: e.who, when: stamp(e.ts), text: e.text }))
+      entries: old.map((e) => ({ who: this.who(e), when: stamp(e.ts), text: e.text }))
     })
     let out: string
     try {
@@ -276,6 +391,7 @@ export class ChloeMemory {
     this.state.recent = this.state.recent.filter((e) => !consumed.has(e))
     this.state.digest = parsed.digest.slice(0, MAX_DIGEST_CHARS)
     this.addEpisodes(parsed.episodes, old.at(-1)?.ts ?? Date.now())
+    this.pendingMerge = false
     this.saveFacts(parsed.facts.filter((f): f is string => typeof f === 'string'))
     return true
   }
@@ -405,8 +521,9 @@ export class ChloeMemory {
     }
     const input = JSON.stringify({
       today: stamp(Date.now()),
+      you: this.name,
       episodes: eps.slice(-8).map((e) => e.text),
-      recent: recent.map((e) => ({ who: e.who, text: e.text.slice(0, 160) })),
+      recent: recent.map((e) => ({ who: this.who(e), text: e.text.slice(0, 160) })),
       opinions: this.state.opinions
     })
     let out: string
@@ -440,10 +557,16 @@ export class ChloeMemory {
   /** The last few exchanges, for per-message context. */
   recentBlock(n = 6): string {
     if (!this.enabled || !this.state.recent.length) return ''
-    const lines = this.state.recent
-      .slice(-n)
-      .map((e) => `[${e.who === 'user' ? 'user' : 'you'}, ${e.mode}] ${e.text}`)
+    const lines = this.state.recent.slice(-n).map((e) => {
+      const by = e.who === 'user' ? 'user' : !e.by || e.by === this.name ? 'you' : e.by
+      return `[${by}, ${e.mode}] ${e.text}`
+    })
     return `Latest exchanges:\n${lines.join('\n')}`
+  }
+
+  /** Who said an entry: "user" or the character's name (old entries were this character's) */
+  private who(e: MemoryEntry): string {
+    return e.who === 'user' ? 'user' : (e.by ?? this.name)
   }
 
   dispose(): void {

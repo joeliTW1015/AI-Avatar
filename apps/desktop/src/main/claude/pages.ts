@@ -36,6 +36,8 @@ export interface Page {
   ambience?: string
   /** English Learning Mode as of her last message (to tell her when it changes) */
   learning?: boolean
+  /** Chat: the character the conversation was last handed to (see `[Character: …]` in index.ts) */
+  speaker?: string
 }
 
 interface Saved {

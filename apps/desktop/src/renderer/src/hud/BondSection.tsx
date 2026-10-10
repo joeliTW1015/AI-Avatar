@@ -76,7 +76,7 @@ export function BondSection(): React.JSX.Element | null {
           </ul>
         )}
         <p className="field-hint">
-          道謝、讚美、回答她的問卷會讓關係上升，粗魯的話會下降，太久沒見會慢慢變淡。她自我懷疑或被善待時不穩定度上升，隨時間回落；偏高時她更常反思，LED
+          道謝、讚美、回答角色的問卷會讓關係上升，粗魯的話會下降，太久沒見會慢慢變淡。角色自我懷疑或被善待時不穩定度上升，隨時間回落；偏高時角色更常反思，LED
           偶爾閃黃。
         </p>
         <div className="toggle-row">
@@ -119,7 +119,7 @@ export function BondSection(): React.JSX.Element | null {
           ))}
         </ul>
       ) : (
-        <p className="field-hint">她每天最多問一題（開場之後），可以略過；回答會記進她的記憶。</p>
+        <p className="field-hint">角色每天最多問一題（開場之後），可以略過；回答會記進記憶。</p>
       )}
     </>
   )

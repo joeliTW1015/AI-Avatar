@@ -31,7 +31,7 @@ import type {
   TodoItem
 } from '../../../shared/types'
 import { speechStreams } from '../stage/speechStreams'
-import { APP_PREFIX } from '../../../shared/appPrefix'
+import { APP_PREFIX, speakerOf } from '../../../shared/appPrefix'
 
 export type LogItem =
   | {
@@ -42,8 +42,17 @@ export type LogItem =
       /** Transcript ids for rewinding (absent on sessions without them) */
       uuid?: string
       prevUuid?: string
+      /** Chat: the character the message was addressed to */
+      speaker?: string
     }
-  | { kind: 'text'; id: string; text: string; streaming: boolean }
+  | {
+      kind: 'text'
+      id: string
+      text: string
+      streaming: boolean
+      /** Chat: the character who wrote this reply (absent on replies from before it was recorded) */
+      by?: string
+    }
   | {
       kind: 'tool'
       id: string
@@ -356,6 +365,15 @@ interface Effects {
   chat: boolean
 }
 
+/** Who a reply comes from: the character the latest user message was addressed to */
+function replyBy(items: LogItem[]): string | undefined {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]
+    if (it.kind === 'user') return it.speaker
+  }
+  return undefined
+}
+
 /** Apply one session event to that session's log. */
 function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
   switch (ev.t) {
@@ -395,7 +413,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
             text: ev.text.replace(STUDY_PREFIX, ''),
             attachments: ev.attachments,
             uuid: ev.uuid,
-            prevUuid: ev.prevUuid
+            prevUuid: ev.prevUuid,
+            speaker: speakerOf(ev.text)
           }
         ],
         // The new request's summary arrives as an 'objective' event; until then the old one stays.
@@ -411,7 +430,16 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       if (idx === -1)
         return {
           ...log,
-          items: [...log.items, { kind: 'text', id: ev.blockKey, text: ev.text, streaming: true }]
+          items: [
+            ...log.items,
+            {
+              kind: 'text',
+              id: ev.blockKey,
+              text: ev.text,
+              streaming: true,
+              by: replyBy(log.items)
+            }
+          ]
         }
       const items = log.items.slice()
       const it = items[idx] as Extract<LogItem, { kind: 'text' }>
@@ -423,7 +451,13 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       if (fx.chat && ev.text.includes('[tools]'))
         return { ...log, items: log.items.filter((i) => i.id !== ev.blockKey) }
       const idx = log.items.findIndex((i) => i.kind === 'text' && i.id === ev.blockKey)
-      const item: LogItem = { kind: 'text', id: ev.blockKey, text: ev.text, streaming: false }
+      const item: LogItem = {
+        kind: 'text',
+        id: ev.blockKey,
+        text: ev.text,
+        streaming: false,
+        by: replyBy(log.items)
+      }
       if (idx === -1) return { ...log, items: [...log.items, item] }
       const items = log.items.slice()
       items[idx] = item

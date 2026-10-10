@@ -160,6 +160,25 @@ export function loadCharacter(id: string): Character {
   return { id, dir, config, persona }
 }
 
+/**
+ * The other characters, for a prompt: they share the user's memory and chat pages, so each knows
+ * who the others are ('' when there are none).
+ */
+export function othersBlock(ch: Character): string {
+  const others = otherCharacters(ch)
+  if (!others.length) return ''
+  return [
+    'Other characters the user also talks to in this app (one at a time on screen; you all share what you remember about the user, but each of you is yourself):',
+    ...others.map((o) => `- ${o.name}${o.summary ? `: ${o.summary}` : ''}`)
+  ].join('\n')
+}
+
+export function otherCharacters(ch: Character): CharacterConfig[] {
+  return listCharacters()
+    .filter((c) => c.id !== ch.id)
+    .map((c) => loadCharacter(c.id).config)
+}
+
 export function listCharacters(): { id: string; name: string }[] {
   const root = charactersRoot()
   return readdirSync(root, { withFileTypes: true })

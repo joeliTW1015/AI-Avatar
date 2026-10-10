@@ -381,6 +381,19 @@ button {
   background: var(--signal-soft);
   color: var(--signal);
 }
+.nav-menu-head {
+  padding: 10px 12px 4px;
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--mist);
+}
+.nav-menu button.nav-menu-current {
+  color: var(--signal);
+  cursor: default;
+}
 .nav-menu kbd {
   font-family: var(--font-mono);
   font-size: 10.5px;
