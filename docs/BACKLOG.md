@@ -159,3 +159,42 @@
 - **Unity HDRP**：渲染能力較強，但在 Linux 上無法把 Unity 視窗嵌進 Electron，使用者決定不走這條路。
 - **Unreal／MetaHuman**：最寫實，但要整合一個獨立的 Unreal 程式、跟語音模型搶 GPU，而且 Chloe 要重建成 MetaHuman，成本太高。
 - **動漫版 Chloe（VRoid Studio 加 AI 參考圖）**：可以避開恐怖谷，作為寫實路線走不下去時的備案。
+
+## 3D 模型改用 MetaHuman（2026-10-10 評估）
+
+**結論**：技術上可行，但是大工程（L，一週以上），視覺不一定比現在好。先做小驗證再決定，不要直接整個替換。
+
+**目標要先釐清**
+- 要「更寫實」：下面的難點 2、5 很可能抵銷效益。
+- 要「更好的口型或表情」：直接強化 Chloe 現有的 `faceRig.ts` 便宜得多。
+
+**可行路線：Windows 只做資產，執行仍在 Linux 的 three.js**
+- Windows（本機雙系統）的 UE 建立或調整 MetaHuman 並輸出模型，再用 Blender 轉成 VRM/GLB，與現有 XPS → Blender → VRM 流程同型。
+- 不採用 UE Pixel Streaming：App 得搬到 Windows，口型、場景、桌寵透明背景、3D 掃描背景都要重做。
+
+**難點（由大到小）**
+1. **臉部表情機制不同（最大工作量）**
+   - MetaHuman 的臉是 UE 的 RigLogic，約 800 個關節加修正形狀，匯出後不一定帶得走。
+   - 現有口型與表情是 13 個 viseme + jaw + VRM expression。
+   - 要在 Blender 把臉烘焙成 blendshape（ARKit 52 或自訂），再對應到現有口型和情緒；能烘焙多完整、流失多少細節，要實測。
+2. **畫質在 three.js 會打折**
+   - 好看的來源（次表面散射皮膚、虹膜深度眼睛、動態皺紋貼圖、strand 毛髮）在 three.js 做不到同等品質。
+   - 毛髮變髮片、皮膚偏塑膠，容易落入恐怖谷；現在風格化的 Chloe 反而穩。
+3. **效能**
+   - Chloe 已很重（448 骨、2K～4K 貼圖、泛光、模糊背景）。
+   - MetaHuman 要用低階 LOD 並縮貼圖；桌寵與 3D 掃描背景會一起受影響。
+4. **骨架與動畫重新對應**
+   - MetaHuman 骨架對到 VRM humanoid；待機與手勢動畫，以及 `gestures.ts`、`faceRig.ts` 的姿勢疊加層都要重調。
+   - 不得呼叫 `VRMUtils.combineSkeletons`（在新骨架上要重新驗證）。
+5. **失去 Chloe / Connor 本人的臉**
+   - MetaHuman 不是 DBH 角色的臉；用 Mesh to MetaHuman 餵遊戲頭部網格也只能近似。
+   - 兩個角色各做一次，之前在遊戲臉部骨架上調好的表情要重做。
+6. **授權與平台**
+   - 印象中授權近年放寬到可用於其他引擎與 DCC，但條款會變：使用前務必讀 Epic 最新的 MetaHuman 授權條款。
+   - MetaHuman Creator 與 Mesh to MetaHuman 主要在 Windows 上；每次換外觀或表情都要重開 Windows，迭代慢。
+
+**建議的驗證（約 1～2 天）**
+1. 在 Windows 用 UE 建一個 MetaHuman，輸出模型給 Blender。
+2. 在 Blender 檢查臉的 blendshape 或關節數，能否烘焙成 ARKit 52。
+3. 轉成 VRM 放進現在的 viewer，看畫質、幀率、嘴型。
+4. 通過再決定是否為 Chloe / Connor 各做一次完整轉換。
