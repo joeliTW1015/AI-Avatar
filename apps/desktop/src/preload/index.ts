@@ -28,6 +28,7 @@ const api: AppApi = {
   getCharacter: () => ipcRenderer.invoke('app:character'),
   send: (text, attachments, page) => ipcRenderer.invoke('claude:send', text, attachments, page),
   interrupt: (page) => ipcRenderer.invoke('claude:interrupt', page),
+  setRemote: (on, page) => ipcRenderer.invoke('claude:set-remote', on, page),
   autoResume: (on, page) => ipcRenderer.invoke('claude:auto-resume', on, page),
   setPermissionMode: (mode) => ipcRenderer.invoke('claude:set-mode', mode),
   respondPermission: (reqId, decision, extra) =>

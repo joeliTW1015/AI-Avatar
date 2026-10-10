@@ -392,6 +392,8 @@ export type ClaudeEvent =
       uuid?: string
       /** The chain entry before it (a conversation rewind forks there; none for the first) */
       prevUuid?: string
+      /** Typed elsewhere (the Claude app / claude.ai through Remote Control) */
+      remote?: boolean
     }
   | { t: 'text-delta'; blockKey: string; text: string }
   | { t: 'text'; blockKey: string; text: string }
@@ -447,6 +449,11 @@ export type ClaudeEvent =
   | { t: 'capabilities'; models: ModelOption[]; commands: CommandInfo[] }
   /** Plan usage windows; null when the account has no plan limits */
   | { t: 'limits'; fiveHour: LimitWindow | null; week: LimitWindow | null }
+  /**
+   * Remote Control of this page's session (claude.ai/code, the Claude app): `state` is
+   * off / connecting / the CLI's bridge state (ready, connected, reconnecting, failed…)
+   */
+  | { t: 'remote'; state: string; url?: string | null; detail?: string }
   /** The turn was refused because a plan usage limit is used up (`resetsAt` null when unknown) */
   | {
       t: 'limit-hit'
@@ -507,6 +514,8 @@ export interface AppSession {
   effort?: EffortLevel | ''
   /** Work: the DBH-style chapter title given when its first message was sent */
   chapter?: string
+  /** Work: Remote Control stays on (re-enabled whenever its CLI starts) */
+  remote?: boolean
   createdAt: number
   lastUsedAt: number
 }
@@ -941,6 +950,8 @@ export interface TabInfo {
   effort: EffortLevel | ''
   /** The CLI has run (restored pages start when first shown) */
   started: boolean
+  /** Remote Control is switched on for this page */
+  remote?: boolean
 }
 
 export interface TabsState {
@@ -1021,6 +1032,8 @@ export interface AppApi {
   /** Send to a page (default: the active one) */
   send(text: string, attachments?: Attachment[], page?: string): Promise<void>
   interrupt(page?: string): Promise<void>
+  /** Remote Control for a work page: control the same session from the Claude app / claude.ai */
+  setRemote(on: boolean, page?: string): Promise<void>
   /** After a usage limit: continue the interrupted work by itself once usage returns (or stop waiting) */
   autoResume(on: boolean, page?: string): Promise<void>
   setPermissionMode(mode: PermissionMode): Promise<void>

@@ -21,6 +21,47 @@ const MODES: { mode: PermissionMode; label: string; title: string }[] = [
   }
 ]
 
+const REMOTE_STATE: Record<string, string> = {
+  connecting: 'Connecting…',
+  ready: 'On',
+  connected: 'On',
+  reconnecting: 'Reconnecting…',
+  failed: 'Failed',
+  off: 'Starting…'
+}
+
+/**
+ * Remote Control: the Claude app (or claude.ai/code) drives this same session, so the
+ * conversation moves between here and the phone with nothing to hand over.
+ */
+function RemoteButton({ page, on }: { page: string; on: boolean }): React.JSX.Element {
+  const remote = useStore((s) => s.remote)
+  const state = on ? (REMOTE_STATE[remote?.state ?? 'connecting'] ?? remote?.state) : ''
+  return (
+    <button
+      className="btn-quiet session-remote"
+      data-on={on ? (remote?.state === 'failed' ? 'failed' : '1') : undefined}
+      aria-pressed={on}
+      title={
+        on
+          ? `Remote Control is on: this session is open in the Claude app (Code)${remote?.url ? `\n${remote.url}` : ''}${remote?.detail ? `\n${remote.detail}` : ''}\nClick to turn it off.`
+          : 'Remote Control: continue this same session from the Claude app on your phone (Code), or claude.ai/code. Stays on until you turn it off.'
+      }
+      onClick={() =>
+        void window.api
+          .setRemote(!on, page)
+          .catch((err) =>
+            useStore
+              .getState()
+              .pushToast({ label: 'REMOTE CONTROL', detail: errText(err), tone: 'warn' })
+          )
+      }
+    >
+      Remote{state ? ` · ${state}` : ''}
+    </button>
+  )
+}
+
 /**
  * Top of the log panel: which session this page is (mode, name, folder or document), how
  * Claude runs in it (permission mode for work, model, effort) and what it has cost.
@@ -76,7 +117,7 @@ export function SessionBar(): React.JSX.Element {
           <button
             className="btn-quiet"
             title={
-              'Continue this conversation in a terminal (claude --resume)\nFor terminal-only commands such as /remote-control. The app steps back until you send a message here again.'
+              'Continue this conversation in a terminal (claude --resume)\nFor terminal-only commands. The app steps back until you send a message here again. (For the phone, use Remote instead.)'
             }
             onClick={() =>
               void window.api
@@ -84,7 +125,7 @@ export function SessionBar(): React.JSX.Element {
                 .then((term) =>
                   useStore.getState().pushToast({
                     label: 'TERMINAL',
-                    detail: `Opened in ${term}. Type /rc there for Remote Control.`,
+                    detail: `Opened in ${term}.`,
                     tone: 'info'
                   })
                 )
@@ -98,6 +139,7 @@ export function SessionBar(): React.JSX.Element {
             Terminal
           </button>
         )}
+        {kind === 'work' && page && <RemoteButton page={page.id} on={!!page.remote} />}
         {kind !== 'work' && page && <FilesMenu page={page.id} />}
         {kind !== 'work' && page && (
           <button

@@ -8,11 +8,7 @@ Chinese, concise bullets.
 ## Layout
 
 ```
-apps/desktop/          Electron + React + three.js app (all app code: src/main, src/preload, src/renderer, src/shared)
 characters/<name>/     character.json, persona.md, model.vrm, animations, voice_ref.wav, voice/ (datasets, weights)
-services/tts/          GPT-SoVITS install/start, extract-voice.sh, train-voice.sh
-services/stt/          faster-whisper dictation server
-services/avatar/       XPS → GLB (Blender) → VRM conversion
 services/scenes/       fetch-scenes.sh: stage backgrounds → assets/scenes/ (gitignored); fetch-splats.sh: sample 3D scans → ~/AI_Avatar/Scenes/; build-lod.sh: big splat file / .zip → streamed Spark LoD .rad (installs Rust once)
 services/music/        fetch-placeholder.sh: placeholder music → ~/AI_Avatar/Music/<Category>/
 services/sfx/          fetch-dbh-sfx.sh: the game's notice + menu sounds → characters/_shared/sfx/ (gitignored)

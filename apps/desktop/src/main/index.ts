@@ -1501,6 +1501,10 @@ app.whenReady().then(() => {
     if (id) await pages.release(page)
     return term
   })
+  ipcMain.handle('claude:set-remote', async (_e, on: boolean, pageId?: string) => {
+    await pages.setRemote(pages.pick(pageId), on)
+  })
+
   ipcMain.handle('claude:auto-resume', (_e, on: boolean, pageId?: string) => {
     const page = pages.pick(pageId)
     if (!on) {

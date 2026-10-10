@@ -44,6 +44,8 @@ export type LogItem =
       prevUuid?: string
       /** Chat: the character the message was addressed to */
       speaker?: string
+      /** Typed in the Claude app (Remote Control) */
+      remote?: boolean
     }
   | {
       kind: 'text'
@@ -157,11 +159,14 @@ export interface LogState {
   mode: PermissionMode
   /** A turn finished while the user looked elsewhere (tab strip shows a dot) */
   unread: boolean
+  /** Remote Control: the bridge's state and the session's claude.ai link (null: never turned on) */
+  remote: { state: string; url: string | null; detail?: string } | null
 }
 
 const emptyLog = (cwd = ''): LogState => ({
   mode: 'default',
   unread: false,
+  remote: null,
   items: [],
   busy: false,
   sessionId: null,
@@ -338,7 +343,21 @@ function basename(p: unknown): string {
 
 function pickLog(s: LogState): LogState {
   const { items, busy, sessionId, model, cwd, costUsd, context, objective, todos, mode, unread } = s
-  return { items, busy, sessionId, model, cwd, costUsd, context, objective, todos, mode, unread }
+  const { remote } = s
+  return {
+    items,
+    busy,
+    sessionId,
+    model,
+    cwd,
+    costUsd,
+    context,
+    objective,
+    todos,
+    mode,
+    unread,
+    remote
+  }
 }
 
 /** Key of the log shown at the top level */
@@ -391,7 +410,7 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         replaying = false
       }
       // Keep the last context reading until a fresh one arrives (the replay may not carry one).
-      return { ...next, objective: null, context: next.context ?? log.context }
+      return { ...next, objective: null, context: next.context ?? log.context, remote: log.remote }
     }
     case 'init':
       return {
@@ -418,7 +437,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
             attachments: ev.attachments,
             uuid: ev.uuid,
             prevUuid: ev.prevUuid,
-            speaker: speakerOf(ev.text)
+            speaker: speakerOf(ev.text),
+            ...(ev.remote ? { remote: true } : {})
           }
         ],
         // The new request's summary arrives as an 'objective' event; until then the old one stays.
@@ -555,6 +575,26 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
           ? [...log.items.slice(0, -1), { ...last, contextUsed: ev.used }]
           : log.items
       return { ...log, items, context: { used: ev.used, max: ev.max } }
+    }
+    case 'remote': {
+      const url = ev.url ?? log.remote?.url ?? null
+      if (
+        ev.state === 'ready' &&
+        log.remote?.state !== 'ready' &&
+        log.remote?.state !== 'connected'
+      )
+        fx.toast({
+          label: 'REMOTE CONTROL',
+          detail: 'Continue this session in the Claude app (Code)',
+          tone: 'info'
+        })
+      if (ev.state === 'failed')
+        fx.toast({
+          label: 'REMOTE CONTROL',
+          detail: ev.detail ?? 'Could not connect',
+          tone: 'warn'
+        })
+      return { ...log, remote: { state: ev.state, url, detail: ev.detail } }
     }
     case 'limit-hit':
       fx.toast({ label: 'USAGE LIMIT', detail: 'Wait for the reset to continue', tone: 'warn' })

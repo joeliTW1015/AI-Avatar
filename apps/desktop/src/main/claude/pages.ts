@@ -60,6 +60,9 @@ export const projectName = (cwd: string): string => basename(cwd) || cwd
  * others keep running in the background. Pages persist across restarts and resume lazily: only
  * the active one starts its CLI at launch, the rest when first shown.
  */
+/** How a page is listed in the Claude app */
+const remoteName = (s: AppSession): string => `CyberLife · ${s.name}`
+
 export class Pages {
   private pages = new Map<string, Page>()
   private activeId = ''
@@ -83,6 +86,10 @@ export class Pages {
       console.error('[pages] unreadable, starting fresh:', err)
     }
     for (const p of saved?.pages ?? []) if (registry.get(p.appId)) this.add(p.appId, p.id)
+    // Pages under Remote Control start right away, so the Claude app can reach them.
+    for (const page of this.pages.values())
+      if (this.sessionOf(page).remote)
+        void this.ensure(page).catch((err) => console.error('[pages] remote start failed:', err))
     // No page at all is fine: the user opens or creates one from the New page dialog.
     this.activeId =
       saved && this.pages.has(saved.activeId) ? saved.activeId : (this.first()?.id ?? '')
@@ -130,6 +137,7 @@ export class Pages {
     const s = (): AppSession => this.sessionOf(page)
     page.session = new ClaudeSession(this.settings, this.profileFor(s))
     page.session.cwd = s().cwd
+    if (s().remote) page.session.wantRemote(remoteName(s()))
     page.session.on((ev) => {
       if (ev.t === 'history') page.history = ev
       else if (ev.t === 'context') page.context = ev
@@ -186,6 +194,21 @@ export class Pages {
   async release(page: Page): Promise<void> {
     await page.session.stop()
     page.started = false
+  }
+
+  /** Switch Remote Control for a page; it stays on (also after a restart of the app) until switched off. */
+  async setRemote(page: Page, on: boolean): Promise<void> {
+    const s = this.sessionOf(page)
+    if (s.mode !== 'work') throw new Error('Remote Control is for work pages')
+    this.registry.update(s.id, { remote: on })
+    if (on) {
+      page.session.wantRemote(remoteName(s))
+      if (!page.started || !page.session.running) {
+        page.started = false
+        await this.ensure(page)
+      } else await page.session.setRemote(true, remoteName(s))
+    } else await page.session.setRemote(false)
+    this.onChange()
   }
 
   /** Start a page's CLI (resuming its conversation) if it hasn't run yet. */
@@ -249,7 +272,8 @@ export class Pages {
           sessionId: p.session.sessionId ?? s.claudeSessionId,
           model: s.model ?? '',
           effort: s.effort ?? '',
-          started: p.started
+          started: p.started,
+          ...(s.remote ? { remote: true } : {})
         }
       }),
       activeId: this.activeId

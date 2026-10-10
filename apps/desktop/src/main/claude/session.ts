@@ -221,6 +221,15 @@ function projectDirPath(name: string): string {
  * One long-lived Claude Code session driven through the Agent SDK in streaming-input mode.
  * Raw SDK messages are normalized into ClaudeEvent for the renderer and the narrator.
  */
+/** Remote Control is a control request the SDK's Query has but doesn't declare yet */
+type RemoteQuery = Query & {
+  enableRemoteControl(
+    enabled: boolean,
+    name?: string,
+    opts?: { reattachSessionId?: string }
+  ): Promise<{ session_url?: string; bridge_session_id?: string } | undefined>
+}
+
 export class ClaudeSession {
   private q: Query | null = null
   private input: InputQueue | null = null
@@ -239,6 +248,13 @@ export class ClaudeSession {
   private model = ''
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
   sessionId: string | null = null
+  /**
+   * Remote Control wanted for this session (null: off). Re-enabled on every start, reattaching to
+   * the same bridge session so the Claude app keeps the same conversation.
+   */
+  private remote: { name: string; bridgeId?: string } | null = null
+  /** uuids of the messages sent from here: their replays are not messages from elsewhere */
+  private sentUuids = new Set<string>()
   /** Last entry of the main conversation chain: where the next user message hangs */
   private lastChainUuid: string | undefined
   cwd = process.cwd()
@@ -326,17 +342,65 @@ export class ClaudeSession {
               }
             }),
         persistSession: this.profile.persistSession ?? true,
+        // Echo user messages back: those typed in the Claude app (Remote Control) show up here too.
+        extraArgs: { 'replay-user-messages': null },
         // AskUserQuestion reaches canUseTool and is answered in the question form (AskQuestion.tsx).
         stderr: (data) => console.error('[claude]', data.trimEnd())
       }
     })
     void this.pump(this.q)
+    if (this.remote) void this.enableRemote(this.q)
     // Control requests work before the first prompt, so the pickers fill in right away.
     // Skills and plugins can change between sessions, so refresh every start.
     void this.loadCapabilities(this.q)
     // The context meter fills in before the first prompt (system prompt and tools already count;
     // a resumed conversation is already large).
     void this.refreshContextUsage()
+  }
+
+  /**
+   * Remote Control: the CLI connects this session to claude.ai so the Claude app can carry on the
+   * same conversation. The caller starts the CLI first; it stays on across restarts until turned off.
+   */
+  async setRemote(on: boolean, name = ''): Promise<void> {
+    if (!on) {
+      const q = this.q
+      this.remote = null
+      this.emit({ t: 'remote', state: 'off' })
+      if (q) await (q as RemoteQuery).enableRemoteControl(false).catch(() => undefined)
+      return
+    }
+    this.remote = { name, bridgeId: this.remote?.bridgeId }
+    if (this.q) await this.enableRemote(this.q)
+  }
+
+  /** Remote Control is wanted (set before the CLI starts, e.g. a restored page) */
+  wantRemote(name: string): void {
+    this.remote = { name, bridgeId: this.remote?.bridgeId }
+  }
+
+  private async enableRemote(q: Query): Promise<void> {
+    const want = this.remote
+    if (!want) return
+    this.emit({ t: 'remote', state: 'connecting' })
+    try {
+      const r = await (q as RemoteQuery).enableRemoteControl(
+        true,
+        want.name || undefined,
+        want.bridgeId ? { reattachSessionId: want.bridgeId } : undefined
+      )
+      if (q !== this.q || this.remote !== want) return
+      if (r?.bridge_session_id) want.bridgeId = r.bridge_session_id
+      this.emit({ t: 'remote', state: 'ready', url: r?.session_url ?? null })
+    } catch (err) {
+      if (q !== this.q || this.remote !== want) return
+      // The bridge session may be gone (expired): start a new one once.
+      if (want.bridgeId) {
+        want.bridgeId = undefined
+        return this.enableRemote(q)
+      }
+      this.emit({ t: 'remote', state: 'failed', detail: String((err as Error)?.message ?? err) })
+    }
   }
 
   /** Whether a turn is running. */
@@ -416,6 +480,8 @@ export class ClaudeSession {
       this.emit({ t: 'permission-resolved', reqId })
     }
     this.pending.clear()
+    // The bridge goes with the CLI; start() connects it again.
+    if (this.remote && this.q) this.emit({ t: 'remote', state: 'off' })
     this.input?.close()
     this.q?.close()
     this.q = null
@@ -436,6 +502,7 @@ export class ClaudeSession {
         prevUuid: this.lastChainUuid
       })
     this.lastChainUuid = uuid
+    this.sentUuids.add(uuid)
     this.emit({ t: 'busy', busy: true })
     this.input!.push(attachments.length ? buildContent(text, attachments) : text, uuid)
   }
@@ -694,6 +761,9 @@ export class ClaudeSession {
           })
         } else if (msg.subtype === 'compact_boundary') {
           void this.refreshContextUsage()
+        } else if ((msg.subtype as string) === 'bridge_state' && this.remote) {
+          const b = msg as unknown as { state?: string; detail?: string }
+          if (b.state) this.emit({ t: 'remote', state: b.state, detail: b.detail })
         }
         break
 
@@ -751,6 +821,10 @@ export class ClaudeSession {
       }
 
       case 'user': {
+        if ('isReplay' in msg && msg.isReplay) {
+          this.replayed(msg)
+          break
+        }
         if (!msg.parent_tool_use_id && msg.uuid) this.lastChainUuid = msg.uuid
         const content = msg.message.content
         if (typeof content === 'string') break
@@ -836,6 +910,36 @@ export class ClaudeSession {
   }
 
   private limitHit = false
+
+  /**
+   * An echoed user message. Ours are dropped; one typed elsewhere (the Claude app through Remote
+   * Control) becomes a user event like a message typed here, and its turn runs as usual.
+   */
+  private replayed(msg: {
+    uuid?: string
+    isSynthetic?: boolean
+    message: { content: unknown }
+  }): void {
+    if (msg.uuid && this.sentUuids.delete(msg.uuid)) return
+    if (msg.isSynthetic || !this.remote) return
+    const c = msg.message.content
+    const text =
+      typeof c === 'string'
+        ? c
+        : Array.isArray(c)
+          ? c
+              .filter((b): b is { type: 'text'; text: string } => b?.type === 'text')
+              .map((b) => b.text)
+              .join('\n')
+          : ''
+    if (!text.trim()) return
+    this.emit({ t: 'user', text, uuid: msg.uuid, prevUuid: this.lastChainUuid, remote: true })
+    if (msg.uuid) this.lastChainUuid = msg.uuid
+    if (!this.busy) {
+      this.busy = true
+      this.emit({ t: 'busy', busy: true })
+    }
+  }
 
   /** At most once per turn: the event and the result text can both report the same refusal. */
   private emitLimitHit(window: 'five_hour' | 'seven_day' | 'other', resetsAt: string | null): void {

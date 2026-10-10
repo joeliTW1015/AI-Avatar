@@ -174,7 +174,7 @@ function Entry({
       return (
         <div className="entry entry-user">
           <div className="entry-user-head">
-            <span className="label">You</span>
+            <span className="label">{item.remote ? 'You · Claude app' : 'You'}</span>
             {!chat && idle && item.uuid && (
               <button
                 className="btn-quiet entry-rewind"

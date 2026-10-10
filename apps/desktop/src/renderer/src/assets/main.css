@@ -1323,6 +1323,14 @@ body[data-resizing='1'] canvas {
   color: var(--amber);
 }
 
+.session-remote[data-on='1'] {
+  color: var(--signal);
+}
+
+.session-remote[data-on='failed'] {
+  color: var(--alert);
+}
+
 /* Input */
 .input-bar {
   border-top: 1px solid var(--hairline);
