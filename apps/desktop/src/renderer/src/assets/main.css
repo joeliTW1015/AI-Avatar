@@ -1309,6 +1309,20 @@ body[data-resizing='1'] canvas {
   font-size: 12px;
 }
 
+.entry-limit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.entry-limit .label {
+  color: var(--amber);
+}
+
 /* Input */
 .input-bar {
   border-top: 1px solid var(--hairline);

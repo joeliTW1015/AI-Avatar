@@ -76,6 +76,8 @@ export type LogItem =
       subtype: string
     }
   | { kind: 'error'; id: string; message: string }
+  /** A plan usage limit stopped the turn; `auto`: the page continues by itself when it lifts */
+  | { kind: 'limit'; id: string; window: string; resetsAt: string | null; auto: boolean }
 
 export interface TalkNote {
   /** heard: sent as a message or answer; unclear: nothing usable; quiet: speech below the trigger level */
@@ -314,6 +316,8 @@ interface State extends LogState {
   setCharacterName(name: string): void
   setDraft(text: string): void
   setRewindItem(id: string | null): void
+  /** The usage-limit card's button: continue by itself when usage returns */
+  setLimitAuto(id: string, on: boolean): void
 }
 
 let toastSeq = 0
@@ -552,6 +556,21 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
           : log.items
       return { ...log, items, context: { used: ev.used, max: ev.max } }
     }
+    case 'limit-hit':
+      fx.toast({ label: 'USAGE LIMIT', detail: 'Wait for the reset to continue', tone: 'warn' })
+      return {
+        ...log,
+        items: [
+          ...log.items,
+          {
+            kind: 'limit',
+            id: nextId(),
+            window: ev.window,
+            resetsAt: ev.resetsAt,
+            auto: !!ev.auto
+          }
+        ]
+      }
     case 'error':
       fx.flash()
       fx.gesture('lookDown')
@@ -675,6 +694,12 @@ export const useStore = create<State>((set, get) => ({
   setCharacterName: (characterName) => set({ characterName }),
   setDraft: (text) => set((s) => ({ draft: { text, n: (s.draft?.n ?? 0) + 1 } })),
   setRewindItem: (rewindItem) => set({ rewindItem }),
+  setLimitAuto: (id, on) => {
+    void window.api.autoResume(on, get().activeTab || undefined)
+    set((s) => ({
+      items: s.items.map((i) => (i.kind === 'limit' && i.id === id ? { ...i, auto: on } : i))
+    }))
+  },
   setCwd: (cwd) => set({ cwd }),
   setMode: (mode) => set({ mode }),
   setSpeaking: (speaking) => set({ speaking }),

@@ -447,6 +447,14 @@ export type ClaudeEvent =
   | { t: 'capabilities'; models: ModelOption[]; commands: CommandInfo[] }
   /** Plan usage windows; null when the account has no plan limits */
   | { t: 'limits'; fiveHour: LimitWindow | null; week: LimitWindow | null }
+  /** The turn was refused because a plan usage limit is used up (`resetsAt` null when unknown) */
+  | {
+      t: 'limit-hit'
+      window: 'five_hour' | 'seven_day' | 'other'
+      resetsAt: string | null
+      /** Set by main: this page already continues by itself when usage returns */
+      auto?: boolean
+    }
   /** Replaces the log with a resumed session's transcript */
   | { t: 'history'; sessionId: string; cwd: string; events: ClaudeEvent[] }
   | { t: 'error'; message: string }
@@ -1013,6 +1021,8 @@ export interface AppApi {
   /** Send to a page (default: the active one) */
   send(text: string, attachments?: Attachment[], page?: string): Promise<void>
   interrupt(page?: string): Promise<void>
+  /** After a usage limit: continue the interrupted work by itself once usage returns (or stop waiting) */
+  autoResume(on: boolean, page?: string): Promise<void>
   setPermissionMode(mode: PermissionMode): Promise<void>
   respondPermission(
     reqId: string,

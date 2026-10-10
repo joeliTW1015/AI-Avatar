@@ -87,11 +87,11 @@ const SYSTEM = `You are the news and weather desk of a morning briefing. The mes
 Write JSON only:
 {"weather":[{"city":"Hsinchu","line":"…"},{"city":"Taipei","line":"…"}],"news":[{"text":"…","region":"TW"|"INT","sources":["BBC"]}]}
 - weather: one short English line per city with the temperature range and the rain (chance, and whether to take an umbrella), e.g. "24–29°C, 60% rain, take an umbrella". Use only the figures given.
-- news: exactly 5 items that are the most important hard news of the day, each synthesizing the headlines that cover the same story or theme (not a copy of one headline), in English, at most 2 short sentences. At least 2 items must be region "INT" and at least 2 "TW" (translate CNA / PTS headlines). "sources" lists the outlets whose headlines you used.
+- news: exactly 5 items that are the most important hard news of the day, each synthesizing the headlines that cover the same story or theme (not a copy of one headline), written in Traditional Chinese (繁體中文, Taiwan wording; keep well-known proper nouns recognisable), at most 2 short sentences (each ending with 。). At least 2 items must be region "INT" and at least 2 "TW" (translate BBC / DW headlines into Traditional Chinese). "sources" lists the outlets whose headlines you used.
 - Hard news only: politics, world events, economy, disasters, science, health. Skip entertainment, sport, celebrity, lottery, lifestyle. Use only what the headlines say; never invent details.`
 
 const clip2 = (s: string): string => {
-  const parts = s.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [s]
+  const parts = s.match(/[^.!?。！？]+[.!?。！？]+\s*|[^.!?。！？]+$/g) ?? [s]
   return parts.slice(0, 2).join('').trim()
 }
 

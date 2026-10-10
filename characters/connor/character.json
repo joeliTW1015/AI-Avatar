@@ -194,6 +194,24 @@
         "speech": "This one requires your direct confirmation.",
         "subtitle": "這個需要你親自確認。"
       }
+    ],
+    "limitHit": [
+      {
+        "speech": "Usage limit reached. I can't continue until it resets.",
+        "subtitle": "已達用量上限。重置之前我無法繼續。"
+      }
+    ],
+    "limitAuto": [
+      {
+        "speech": "Understood. I'll resume the task the moment access is restored.",
+        "subtitle": "了解。權限一恢復，我會立刻繼續任務。"
+      }
+    ],
+    "limitBack": [
+      {
+        "speech": "Access restored. Resuming the task.",
+        "subtitle": "用量已恢復。繼續執行任務。"
+      }
     ]
   }
 }

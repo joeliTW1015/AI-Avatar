@@ -222,7 +222,37 @@ function Entry({
       return <ResultLine item={item} />
     case 'error':
       return <div className="entry entry-error">{item.message}</div>
+    case 'limit':
+      return <LimitCard item={item} />
   }
+}
+
+/** A usage limit stopped the turn: wait for the reset, optionally continuing by itself. */
+function LimitCard({ item }: { item: Extract<LogItem, { kind: 'limit' }> }): React.JSX.Element {
+  const reset = item.resetsAt ? new Date(item.resetsAt) : null
+  const when = reset
+    ? reset.toLocaleString([], {
+        ...(reset.toDateString() === new Date().toDateString() ? {} : { weekday: 'short' }),
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : null
+  const name =
+    item.window === 'five_hour' ? '5-hour' : item.window === 'seven_day' ? 'Weekly' : 'Plan'
+  return (
+    <div className="entry entry-limit">
+      <span className="label">{name} usage limit reached</span>
+      <span className="entry-limit-text">
+        {when ? `Usage returns around ${when}.` : 'Usage returns after the window resets.'}
+      </span>
+      <button
+        className={item.auto ? 'btn' : 'btn btn-primary'}
+        onClick={() => useStore.getState().setLimitAuto(item.id, !item.auto)}
+      >
+        {item.auto ? 'Waiting… cancel auto-continue' : 'Continue automatically when usage returns'}
+      </button>
+    </div>
+  )
 }
 
 const kTokens = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))

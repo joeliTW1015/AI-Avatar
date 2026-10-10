@@ -769,6 +769,15 @@ export class ClaudeSession {
 
       case 'rate_limit_event': {
         const info = msg.rate_limit_info
+        if (info.status === 'rejected') {
+          const at = info.resetsAt ?? info.overageResetsAt
+          this.emitLimitHit(
+            info.rateLimitType === 'five_hour' || info.rateLimitType === 'seven_day'
+              ? info.rateLimitType
+              : 'other',
+            at ? new Date(at * 1000).toISOString() : null
+          )
+        }
         if (info.utilization === undefined) break
         const w: LimitWindow = {
           utilization: normalizeUtil(info.utilization),
@@ -783,6 +792,14 @@ export class ClaudeSession {
       }
 
       case 'result': {
+        // Some CLIs only say it in the result text
+        if (
+          msg.is_error &&
+          msg.subtype === 'success' &&
+          /(hit|reached) your .*limit|usage limit reached/i.test(msg.result ?? '')
+        )
+          this.emitLimitHit('other', null)
+        this.limitHit = false
         this.pendingTextKeys.clear()
         const interrupted = this.interrupting
         this.interrupting = false
@@ -816,6 +833,15 @@ export class ClaudeSession {
         break
       }
     }
+  }
+
+  private limitHit = false
+
+  /** At most once per turn: the event and the result text can both report the same refusal. */
+  private emitLimitHit(window: 'five_hour' | 'seven_day' | 'other', resetsAt: string | null): void {
+    if (this.limitHit) return
+    this.limitHit = true
+    this.emit({ t: 'limit-hit', window, resetsAt })
   }
 
   private async refreshContextUsage(): Promise<void> {

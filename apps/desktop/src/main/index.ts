@@ -618,12 +618,52 @@ app.whenReady().then(() => {
   const studyWatchers = new Map<string, StudyWatcher>()
   /** Background page-text indexing per study page (kept while the page is open) */
   const studyIndexers = new Map<string, StudyIndexer>()
+  /** Pages that continue by themselves when a plan usage limit lifts, and when that is expected */
+  const autoResume = new Map<string, ReturnType<typeof setTimeout> | null>()
+  const limitResets = new Map<string, string | null>()
+  const cancelResume = (id: string): void => {
+    const t = autoResume.get(id)
+    if (t) clearTimeout(t)
+    autoResume.delete(id)
+  }
+  const scheduleResume = (id: string, resetsAt: string | null): void => {
+    const old = autoResume.get(id)
+    if (old) clearTimeout(old)
+    // A little after the reset; without a known time, look again in 5 minutes.
+    const wait = resetsAt ? Math.max(0, Date.parse(resetsAt) - Date.now()) + 20_000 : 300_000
+    autoResume.set(
+      id,
+      setTimeout(() => {
+        autoResume.set(id, null)
+        void (async () => {
+          try {
+            const page = pages.pick(id)
+            await pages.ensure(page)
+            rt.narrator.limitLine('limitBack')
+            await page.session.send(
+              'Your usage limit has reset. Please continue the work that was interrupted.'
+            )
+          } catch (err) {
+            console.error('[limit] auto-resume failed:', err)
+            autoResume.delete(id)
+          }
+        })()
+      }, wait)
+    )
+  }
   const pages: Pages = new Pages(
     settings,
     registry,
     profileFor,
     (page, ev) => {
       if (limits.observe(ev)) return
+      if (ev.t === 'limit-hit') {
+        limitResets.set(page.id, ev.resetsAt)
+        // Waiting for usage was asked for: keep waiting (the reset time may have moved)
+        if (autoResume.has(page.id)) scheduleResume(page.id, ev.resetsAt)
+        ev.auto = autoResume.has(page.id)
+      }
+      if (ev.t === 'result' && !ev.isError) autoResume.delete(page.id)
       send('claude:event', ev, page.id)
       const ref = pageRef(page)
       rt.narrator.handle(ev, ref)
@@ -1461,6 +1501,16 @@ app.whenReady().then(() => {
     if (id) await pages.release(page)
     return term
   })
+  ipcMain.handle('claude:auto-resume', (_e, on: boolean, pageId?: string) => {
+    const page = pages.pick(pageId)
+    if (!on) {
+      cancelResume(page.id)
+      return
+    }
+    scheduleResume(page.id, limitResets.get(page.id) ?? null)
+    rt.narrator.limitLine('limitAuto')
+  })
+
   ipcMain.handle('claude:interrupt', async (_e, pageId?: string) => {
     const page = pages.pick(pageId)
     rt.narrator.onInterrupt(page.id)

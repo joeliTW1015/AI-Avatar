@@ -45,6 +45,10 @@ const DEFAULT_LINES: Record<string, SpokenLine[]> = {
     line("It's late. Please get some sleep. Goodnight.", '很晚了，請去睡一下吧。晚安。'),
     line('Goodnight. I hope tomorrow is kind to you.', '晚安，希望明天對你溫柔一點。')
   ],
+  // Plan usage limit: refused, waiting for it to come back, continuing
+  limitHit: [line("We've reached the usage limit for now.", '目前已達用量上限。')],
+  limitAuto: [line("I'll continue as soon as usage returns.", '用量恢復後，我會自動繼續。')],
+  limitBack: [line('Usage has returned. Continuing.', '用量已恢復，繼續進行。')],
   idle: [line("I'm still here, whenever you're ready.", '我還在這裡，隨時等你。')],
   interrupt: [line('Stopping now.', '已停止。'), line('Understood. Stopped.', '了解，已中斷。')],
   // Talk mode (hands-free conversation)

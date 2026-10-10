@@ -157,6 +157,24 @@
         "speech": "Take your time. I don't mind waiting.",
         "subtitle": "慢慢來，我不介意等。"
       }
+    ],
+    "limitHit": [
+      {
+        "speech": "Oh no, we've hit the usage limit! I'll be right here until it resets.",
+        "subtitle": "糟糕，我們用到用量上限了！重置之前我會在這裡等你。"
+      }
+    ],
+    "limitAuto": [
+      {
+        "speech": "Leave it to me. I'll pick things up right where we left off.",
+        "subtitle": "交給我吧，我會從中斷的地方接著做。"
+      }
+    ],
+    "limitBack": [
+      {
+        "speech": "We're back! Let me continue where we stopped.",
+        "subtitle": "我們回來了！我接著剛才中斷的地方繼續。"
+      }
     ]
   }
 }

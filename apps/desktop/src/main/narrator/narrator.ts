@@ -285,7 +285,7 @@ export class Narrator {
         ? `Weather today: ${feed.weather.map((w) => `${w.city}: ${w.line}`).join('; ')}.`
         : '',
       feed.news.length
-        ? `Top news:\n${feed.news.map((x, i) => `${i + 1}. [${x.region}] ${x.text}`).join('\n')}`
+        ? `Top news (written in Traditional Chinese; you still speak English, and the subtitle is Chinese):\n${feed.news.map((x, i) => `${i + 1}. [${x.region}] ${x.text}`).join('\n')}`
         : '',
       'Say at most two sentences: one notable thing about the weather (rain, a cold or hot day, a big gap between the two cities) only if there is one, and a brief reaction to one or two of the news items. Do not list or read out everything. Stay within what is written above and add no facts. Output one line of JSON only.'
     ]
@@ -572,6 +572,11 @@ export class Narrator {
    * tab's finished turn is reported, naming the project when several tabs are open.
    */
   handle(ev: ClaudeEvent, tab: WorkTabRef = SINGLE_TAB): void {
+    if (ev.t === 'limit-hit') {
+      this.limitTabs.add(tab.id)
+      if (tab.active) this.sayCanned('limitHit', 'uneasy')
+      return
+    }
     if (tab.mode === 'chat') return this.handleChat(ev, tab)
     const n = this.settings().narrator
     const turn = this.turns.get(tab.id)
@@ -648,7 +653,9 @@ export class Narrator {
         break
 
       case 'result':
-        void this.summarizeTurn(ev, tab)
+        // A turn cut off by the usage limit has nothing to report (she already said her line).
+        if (this.limitTabs.delete(tab.id)) this.turns.delete(tab.id)
+        else void this.summarizeTurn(ev, tab)
         break
 
       case 'error':
@@ -773,6 +780,14 @@ export class Narrator {
     if (!force && !this.settings().narrator.enabled) return
     const line = pickLine(this.ch, key)
     if (line) void this.say(line, emotion, 'none', true, force)
+  }
+
+  /** Pages whose current turn was refused by a usage limit */
+  private limitTabs = new Set<string>()
+
+  /** The fixed lines around a usage limit: `limitAuto` (waiting for it) and `limitBack` (resuming). */
+  limitLine(key: 'limitAuto' | 'limitBack'): void {
+    this.sayCanned(key, key === 'limitBack' ? 'happy' : 'relaxed')
   }
 
   /** A talk-mode cue (stopped listening, needs a click, say allow or deny). */
