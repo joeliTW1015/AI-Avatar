@@ -45,6 +45,12 @@ let missingSince = 0
 const frameSubs = new Set<(f: PadFrame | null) => void>()
 let capture: ((button: number) => void) | null = null
 
+/**
+ * Raw trigger axes seen at rest (-1), by pad index. Until then they read 0: an axis resting at 0
+ * (a keyboard dongle that also registers as a joystick) would otherwise be a half-held trigger.
+ */
+const trigRest = new Map<number, [boolean, boolean]>()
+
 /** Linux evdev order of xpad-style pads (no standard mapping): button / axis → standard */
 function normalize(gp: Gamepad): PadFrame {
   const v = (b: GamepadButton | undefined): number => b?.value ?? (b?.pressed ? 1 : 0)
@@ -61,7 +67,12 @@ function normalize(gp: Gamepad): PadFrame {
   const b = gp.buttons
   const a = gp.axes
   // Triggers come as axes from -1 (released) to 1 on most raw layouts.
-  const trig = (x: number | undefined): number => (x === undefined ? 0 : Math.max(0, (x + 1) / 2))
+  const rest = trigRest.get(gp.index) ?? [false, false]
+  if ((a[2] ?? 0) < -0.9) rest[0] = true
+  if ((a[5] ?? 0) < -0.9) rest[1] = true
+  trigRest.set(gp.index, rest)
+  const trig = (x: number | undefined, seen: boolean): number =>
+    x === undefined || !seen ? 0 : Math.max(0, (x + 1) / 2)
   const hx = a[6] ?? 0
   const hy = a[7] ?? 0
   const buttons = [
@@ -71,8 +82,8 @@ function normalize(gp: Gamepad): PadFrame {
     v(b[3]),
     v(b[4]),
     v(b[5]),
-    trig(a[2]),
-    trig(a[5]),
+    trig(a[2], rest[0]),
+    trig(a[5], rest[1]),
     v(b[6]),
     v(b[7]),
     v(b[9]),
@@ -98,12 +109,16 @@ const usable = (gp: Gamepad | null): gp is Gamepad =>
 const busy = (gp: Gamepad): boolean =>
   gp.buttons.some((b) => b.pressed || b.value > 0.5) || gp.axes.some((x) => Math.abs(x) > 0.6)
 
-/** The pad in use: the one with the latest input among the usable ones. */
+/**
+ * The pad in use: the one with the latest input among the usable ones. Pads that never had any
+ * input (dongles registered as joysticks, left behind when the real pad goes) are not counted.
+ */
 function pick(): Gamepad | null {
-  const pads = [...(navigator.getGamepads?.() ?? [])].filter(usable)
-  if (!pads.length) return null
+  const all = [...(navigator.getGamepads?.() ?? [])].filter(usable)
   const now = performance.now()
-  for (const gp of pads) if (busy(gp)) activity.set(gp.index, now)
+  for (const gp of all) if (busy(gp)) activity.set(gp.index, now)
+  const pads = all.filter((gp) => activity.has(gp.index))
+  if (!pads.length) return null
   let best = pads.find((p) => p.index === activeIndex) ?? pads[0]
   for (const gp of pads)
     if ((activity.get(gp.index) ?? -1) > (activity.get(best.index) ?? -1)) best = gp
@@ -289,6 +304,11 @@ export function initController(): void {
   window.addEventListener('focus', start)
   window.addEventListener('blur', stop)
   window.addEventListener('gamepadconnected', () => document.hasFocus() && start())
+  // Indexes are reused: a pad plugged in later starts with no input and no trigger rest seen.
+  window.addEventListener('gamepaddisconnected', (e) => {
+    activity.delete(e.gamepad.index)
+    trigRest.delete(e.gamepad.index)
+  })
   // Back to mouse / keyboard: the focus ring and hints go.
   const leave = (): void => {
     if (!useStore.getState().padMode) return
