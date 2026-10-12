@@ -173,6 +173,8 @@ export class Narrator {
   /** Last thing the user did (prompt, answer, approval); idle remarks count from here. */
   private lastActivity = Date.now()
   private idleRemarks = 0
+  /** When the last idle remark started: the next wait counts from it, not from the user's last act */
+  private lastIdleAt = 0
   private lastIdleTopic = -1
   private lastStyle = -1
   /** Relationship and instability (main sets it): read into every prompt, nudged by doubts */
@@ -237,6 +239,7 @@ export class Narrator {
   touch(): void {
     this.lastActivity = Date.now()
     this.idleRemarks = 0
+    this.lastIdleAt = 0
   }
 
   /**
@@ -414,9 +417,13 @@ export class Narrator {
     const n = this.settings().narrator
     if (!n.enabled || !n.speakOn.idle || this.busyTabs.size > 0 || !this.isFocused()) return
     const now = Date.now()
+    // After the first remark the gap doubles each time, counted from the previous remark: coming
+    // back to the window after a long absence gives one remark, not a catch-up burst.
     const wait = n.idleMinutes * 60_000 * 2 ** this.idleRemarks
-    if (now - this.lastActivity < wait || now - this.lastSpokeAt < MIN_REMARK_GAP_MS) return
+    if (now - Math.max(this.lastActivity, this.lastIdleAt) < wait) return
+    if (now - this.lastSpokeAt < MIN_REMARK_GAP_MS) return
     this.idleRemarks++
+    this.lastIdleAt = now
     // Some idle moments carry today's question instead of a remark.
     if (this.questions && Math.random() < QUESTION_CHANCE) {
       const q = this.questions.take()
