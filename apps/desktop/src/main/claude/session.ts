@@ -259,6 +259,8 @@ export class ClaudeSession {
    * the same bridge session so the Claude app keeps the same conversation.
    */
   private remote: { name: string; bridgeId?: string } | null = null
+  /** Ultracode wanted for this session (the CLI forgets it on restart) */
+  private ultracode = false
   /** uuids of the messages sent from here: their replays are not messages from elsewhere */
   private sentUuids = new Set<string>()
   /** Last entry of the main conversation chain: where the next user message hangs */
@@ -356,6 +358,7 @@ export class ClaudeSession {
     })
     void this.pump(this.q)
     if (this.remote) void this.enableRemote(this.q)
+    if (this.ultracode) void this.applyUltracode(this.q)
     // Control requests work before the first prompt, so the pickers fill in right away.
     // Skills and plugins can change between sessions, so refresh every start.
     void this.loadCapabilities(this.q)
@@ -552,10 +555,47 @@ export class ClaudeSession {
   async setModel(model: string): Promise<void> {
     await this.q?.setModel(model || undefined)
     if (model) this.model = model
+    // The new model may not support ultracode.
+    if (this.ultracode && this.q) await this.applyUltracode(this.q)
   }
 
   async setEffort(effort: EffortLevel | ''): Promise<void> {
-    await this.q?.applyFlagSettings({ effortLevel: effort || null })
+    // An effort change without the ultracode key turns ultracode off.
+    await this.q?.applyFlagSettings({
+      effortLevel: effort || null,
+      ...(this.ultracode ? { ultracode: true } : {})
+    })
+  }
+
+  /** Ultracode is wanted (set before the CLI starts, e.g. a restored page) */
+  wantUltracode(on: boolean): void {
+    this.ultracode = on
+  }
+
+  /**
+   * Ultracode: Claude orchestrates with the Workflow tool (many agents). Session-scoped in the
+   * CLI, so it is applied again whenever the CLI starts. Throws when the session can't have it.
+   */
+  async setUltracode(on: boolean): Promise<void> {
+    this.ultracode = on
+    if (!this.q) return
+    try {
+      await this.q.applyFlagSettings({ ultracode: on })
+    } catch (err) {
+      this.ultracode = false
+      throw err
+    }
+  }
+
+  /** Apply a wanted ultracode to a (new) CLI; when it is refused, it goes off with a notice. */
+  private async applyUltracode(q: Query): Promise<void> {
+    try {
+      await q.applyFlagSettings({ ultracode: true })
+    } catch (err) {
+      if (q !== this.q) return
+      this.ultracode = false
+      this.emit({ t: 'ultracode', on: false, error: String((err as Error)?.message ?? err) })
+    }
   }
 
   /** Close the live session, replay a stored transcript into the log, then resume it. */

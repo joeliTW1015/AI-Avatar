@@ -1047,6 +1047,9 @@ app.whenReady().then(() => {
   ipcMain.handle('claude:set-effort', (_e, effort: EffortLevel | '', pageId?: string) =>
     pages.setEffort(pageId, effort)
   )
+  ipcMain.handle('claude:set-ultracode', (_e, on: boolean, pageId?: string) =>
+    pages.setUltracode(pageId, on)
+  )
   ipcMain.handle('claude:capabilities', () => pages.active()?.session.getCapabilities() ?? null)
   ipcMain.handle('attachments:pick', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, {

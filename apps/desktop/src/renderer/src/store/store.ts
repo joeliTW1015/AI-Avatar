@@ -596,6 +596,10 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         })
       return { ...log, remote: { state: ev.state, url, detail: ev.detail } }
     }
+    case 'ultracode':
+      if (ev.error)
+        fx.toast({ label: 'ULTRACODE', detail: `Turned off: ${ev.error}`, tone: 'warn' })
+      return log
     case 'limit-hit':
       fx.toast({ label: 'USAGE LIMIT', detail: 'Wait for the reset to continue', tone: 'warn' })
       return {

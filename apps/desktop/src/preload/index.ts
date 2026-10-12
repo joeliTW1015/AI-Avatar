@@ -54,6 +54,7 @@ const api: AppApi = {
 
   setModel: (model, page) => ipcRenderer.invoke('claude:set-model', model, page),
   setEffort: (effort, page) => ipcRenderer.invoke('claude:set-effort', effort, page),
+  setUltracode: (on, page) => ipcRenderer.invoke('claude:set-ultracode', on, page),
   getCapabilities: () => ipcRenderer.invoke('claude:capabilities'),
   pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
   readAttachment: (path) => ipcRenderer.invoke('attachments:read', path),

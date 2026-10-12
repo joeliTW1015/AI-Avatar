@@ -138,12 +138,18 @@ export class Pages {
     page.session = new ClaudeSession(this.settings, this.profileFor(s))
     page.session.cwd = s().cwd
     if (s().remote) page.session.wantRemote(remoteName(s()))
+    if (s().ultracode) page.session.wantUltracode(true)
     page.session.on((ev) => {
       if (ev.t === 'history') page.history = ev
       else if (ev.t === 'context') page.context = ev
       if (ev.t === 'init' || ev.t === 'history') {
         page.started = true
         this.registry.update(appId, { claudeSessionId: ev.sessionId, lastUsedAt: Date.now() })
+        this.onChange()
+      }
+      // Ultracode could not be applied (model, workflows off): the page no longer keeps it.
+      if (ev.t === 'ultracode' && !ev.on && s().ultracode) {
+        this.registry.update(appId, { ultracode: false })
         this.onChange()
       }
       if (s().mode === 'chat') this.chatUpgrade(page, ev)
@@ -273,7 +279,8 @@ export class Pages {
           model: s.model ?? '',
           effort: s.effort ?? '',
           started: p.started,
-          ...(s.remote ? { remote: true } : {})
+          ...(s.remote ? { remote: true } : {}),
+          ...(s.ultracode ? { ultracode: true } : {})
         }
       }),
       activeId: this.activeId
@@ -369,6 +376,23 @@ export class Pages {
     this.registry.update(page.appId, { effort })
     if (page.session.running) await page.session.setEffort(effort || this.defaultEffort(page))
     this.onChange()
+  }
+
+  /** Ultracode for a work page; remembered per session and applied whenever its CLI starts. */
+  async setUltracode(id: string | undefined, on: boolean): Promise<void> {
+    const page = this.pick(id)
+    const s = this.sessionOf(page)
+    if (s.mode !== 'work') throw new Error('Ultracode is for work pages')
+    this.registry.update(s.id, { ultracode: on })
+    try {
+      if (page.session.running) await page.session.setUltracode(on)
+      else page.session.wantUltracode(on)
+    } catch (err) {
+      this.registry.update(s.id, { ultracode: false })
+      throw err
+    } finally {
+      this.onChange()
+    }
   }
 
   /** Chat's and study's own default (empty: the Claude Code one) */

@@ -454,6 +454,8 @@ export type ClaudeEvent =
    * off / connecting / the CLI's bridge state (ready, connected, reconnecting, failed…)
    */
   | { t: 'remote'; state: string; url?: string | null; detail?: string }
+  /** Ultracode (Workflow orchestration) for this page's session; `error` when it could not stay on */
+  | { t: 'ultracode'; on: boolean; error?: string }
   /** The turn was refused because a plan usage limit is used up (`resetsAt` null when unknown) */
   | {
       t: 'limit-hit'
@@ -516,6 +518,8 @@ export interface AppSession {
   chapter?: string
   /** Work: Remote Control stays on (re-enabled whenever its CLI starts) */
   remote?: boolean
+  /** Work: ultracode stays on (applied whenever its CLI starts) */
+  ultracode?: boolean
   createdAt: number
   lastUsedAt: number
 }
@@ -952,6 +956,8 @@ export interface TabInfo {
   started: boolean
   /** Remote Control is switched on for this page */
   remote?: boolean
+  /** Ultracode is switched on for this page */
+  ultracode?: boolean
 }
 
 export interface TabsState {
@@ -1068,6 +1074,8 @@ export interface AppApi {
   setModel(model: string, page?: string): Promise<void>
   getCapabilities(): Promise<{ models: ModelOption[]; commands: CommandInfo[] } | null>
   setEffort(effort: EffortLevel | '', page?: string): Promise<void>
+  /** Work pages: ultracode (Claude runs many agents through the Workflow tool) on or off */
+  setUltracode(on: boolean, page?: string): Promise<void>
   pickAttachments(): Promise<Attachment[]>
   /** Read a dropped file by path (use getPathForFile first) */
   readAttachment(path: string): Promise<Attachment>

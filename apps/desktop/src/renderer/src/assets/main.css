@@ -900,6 +900,11 @@ body[data-resizing='1'] canvas {
   font-size: 16px;
   cursor: pointer;
 }
+.effort button[data-ultra][aria-pressed='true'] {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(224, 160, 28, 0.1);
+}
 .tab-new:hover {
   color: var(--signal);
 }

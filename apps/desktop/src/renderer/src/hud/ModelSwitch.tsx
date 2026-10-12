@@ -1,5 +1,6 @@
 import type { EffortLevel } from '../../../shared/types'
 import { activePage, useStore } from '../store/store'
+import { errText } from './tabs'
 
 const EFFORT_LABELS: Record<EffortLevel, string> = {
   low: 'Low',
@@ -24,6 +25,13 @@ export function ModelSwitch(): React.JSX.Element {
   })
   const chosen = page?.model ?? ''
   const effort = page?.effort ?? ''
+  const ultra = !!page?.ultracode
+  const toggleUltra = (): void =>
+    void window.api
+      .setUltracode(!ultra, page?.id)
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'ULTRACODE', detail: errText(err), tone: 'warn' })
+      )
   const learning = useStore((s) => s.settings?.chat.englishLearning ?? false)
 
   // An empty choice means the app default, which the CLI lists as value "default".
@@ -88,6 +96,16 @@ export function ModelSwitch(): React.JSX.Element {
                 {EFFORT_LABELS[lvl]}
               </button>
             ))}
+            {page?.mode === 'work' && (
+              <button
+                data-ultra=""
+                aria-pressed={ultra}
+                onClick={toggleUltra}
+                title="Ultracode: Claude runs many agents in parallel (Workflow tool). Uses far more of your plan."
+              >
+                Ultra
+              </button>
+            )}
           </div>
         </div>
       )}
