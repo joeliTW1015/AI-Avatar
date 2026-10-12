@@ -37,7 +37,13 @@ import type {
 import { listSkills } from '../extensions'
 import { AVATAR_AUTO_TOOLS, AVATAR_MCP, SCREEN_TOOL, avatarMcpServer } from './avatarTools'
 import { buildContent, summarize } from './attachments'
-import { MAX_TOOL_RESULT_CHARS, imagesOf, stringifyToolResult, transcriptToEvents } from './history'
+import {
+  MAX_TOOL_RESULT_CHARS,
+  imagesOf,
+  isMetaText,
+  stringifyToolResult,
+  transcriptToEvents
+} from './history'
 import { cliOptions } from './cliPath'
 import { costOf } from '../usageBackfill'
 
@@ -932,7 +938,8 @@ export class ClaudeSession {
               .map((b) => b.text)
               .join('\n')
           : ''
-    if (!text.trim()) return
+    // Local commands run there (/model, /clear…) echo as caveats and stdout, with no turn after.
+    if (!text.trim() || isMetaText(text)) return
     this.emit({ t: 'user', text, uuid: msg.uuid, prevUuid: this.lastChainUuid, remote: true })
     if (msg.uuid) this.lastChainUuid = msg.uuid
     if (!this.busy) {

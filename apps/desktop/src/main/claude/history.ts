@@ -39,7 +39,7 @@ export function stringifyToolResult(content: unknown): string {
 type Block = { type: string; [k: string]: unknown }
 
 /** Transcript noise Claude Code stores as user turns: command echoes, reminders, caveats. */
-function isMetaText(text: string): boolean {
+export function isMetaText(text: string): boolean {
   const t = text.trimStart()
   return (
     t.startsWith('<command-') ||
