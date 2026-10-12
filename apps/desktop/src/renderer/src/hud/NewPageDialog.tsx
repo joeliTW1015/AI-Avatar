@@ -63,7 +63,8 @@ function NewPagePanel(): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [importable, setImportable] = useState<SessionSummary[] | null>(null)
   const [adopting, setAdopting] = useState<{ id: string; name: string } | null>(null)
-  const [name, setName] = useState('')
+  /** What the user typed; null until then, and the name follows the chosen folder / file */
+  const [typed, setTyped] = useState<string | null>(null)
   const [mode, setMode] = useState<SessionMode>('work')
   const [folder, setFolder] = useState(current?.mode === 'work' ? current.cwd : '')
   const [doc, setDoc] = useState('')
@@ -73,6 +74,10 @@ function NewPagePanel(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const close = (): void => useStore.getState().setNewPageOpen(false)
+  const picked = mode === 'work' ? folder : studyKind === 'folder' ? studyFolder : doc
+  const name =
+    typed ??
+    (picked ? (mode === 'study' && studyKind === 'file' ? stem(picked) : fileName(picked)) : '')
 
   useEffect(() => {
     void window.api.appSessions().then((list) => {
@@ -284,7 +289,7 @@ function NewPagePanel(): React.JSX.Element {
                 autoFocus
                 placeholder="e.g. Thesis code, Weekend chat, ML lecture 5"
                 maxLength={80}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setTyped(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && valid) void create()
                 }}
@@ -352,8 +357,6 @@ function NewPagePanel(): React.JSX.Element {
                       if (!picked) return
                       if (studyKind === 'folder') setStudyFolder(picked)
                       else setDoc(picked)
-                      if (!name.trim())
-                        setName(studyKind === 'folder' ? fileName(picked) : stem(picked))
                     }}
                   >
                     Choose…
