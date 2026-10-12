@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { logOf, switchTab, useStore } from '../store/store'
 import { MODE_MARK, MODE_NAME } from './sessionText'
 import { closeTab } from './tabs'
@@ -39,6 +39,36 @@ export function TabStrip(): React.JSX.Element | null {
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }, [active, tabs.length])
 
+  // Does the list overflow? Then a ▾ lists all pages.
+  const [over, setOver] = useState(false)
+  const [menu, setMenu] = useState(false)
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    const check = (): void => setOver(el.scrollWidth > el.clientWidth + 1)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [tabs])
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: Event): void => {
+      if (
+        e instanceof KeyboardEvent
+          ? e.key === 'Escape'
+          : !(e.target as Element).closest('.tab-more')
+      )
+        setMenu(false)
+    }
+    window.addEventListener('mousedown', close, true)
+    window.addEventListener('keydown', close, true)
+    return () => {
+      window.removeEventListener('mousedown', close, true)
+      window.removeEventListener('keydown', close, true)
+    }
+  }, [menu])
+
   return (
     <div className="tab-strip" role="tablist" aria-label="Pages">
       <div className="tab-list" ref={list}>
@@ -71,6 +101,41 @@ export function TabStrip(): React.JSX.Element | null {
           </div>
         ))}
       </div>
+      {(over || menu) && (
+        <div className="tab-more">
+          <button
+            className="tab-more-btn"
+            aria-label="All pages"
+            aria-expanded={menu}
+            title="All pages"
+            onClick={() => setMenu((m) => !m)}
+          >
+            ▾
+          </button>
+          {menu && (
+            <div className="tab-menu" role="listbox" aria-label="All pages">
+              {tabs.map((t, i) => (
+                <button
+                  key={t.id}
+                  role="option"
+                  aria-selected={t.id === active}
+                  className="tab-menu-item"
+                  onClick={() => {
+                    switchTab(t.id)
+                    setMenu(false)
+                  }}
+                >
+                  <span className="tab-mode" aria-hidden="true">
+                    {MODE_MARK[t.mode]}
+                  </span>
+                  <span className="tab-dot" data-state={states[i]} aria-hidden="true" />
+                  <span className="tab-name">{t.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <button
         className="tab-new"
         aria-label="New page"

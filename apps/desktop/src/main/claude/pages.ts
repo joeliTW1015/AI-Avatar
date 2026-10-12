@@ -15,7 +15,7 @@ import type { SessionRegistry } from '../sessions/registry'
 import { ClaudeSession, type SessionProfile } from './session'
 
 /** Each page runs its own Claude Code process (~300 MB). */
-export const MAX_TABS = 6
+export const MAX_TABS = 10
 
 export interface Page {
   id: string

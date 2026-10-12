@@ -903,6 +903,60 @@ body[data-resizing='1'] canvas {
 .tab-new:hover {
   color: var(--signal);
 }
+/* Overflow: a ▾ at the right edge lists every page when they do not all fit. */
+.tab-more {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+.tab-more-btn {
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+  padding: 0 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tab-more-btn:hover,
+.tab-more-btn[aria-expanded='true'] {
+  color: var(--signal);
+}
+.tab-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  max-width: 320px;
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--panel-solid);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 6px 18px rgba(28, 36, 48, 0.12);
+}
+.tab-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--graphite);
+  text-align: left;
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.tab-menu-item:hover {
+  background: var(--signal-soft);
+}
+.tab-menu-item[aria-selected='true'] {
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--signal);
+}
 
 .session-bar {
   padding: 16px 20px 14px;
@@ -3101,9 +3155,14 @@ body[data-resizing='1'] canvas {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--hairline);
+  background: #fff;
+  color: var(--ink);
   font: inherit;
   font-size: 13px;
   outline: none;
+}
+.ask-other-input::placeholder {
+  color: var(--mist);
 }
 .ask-other-input:focus {
   border-color: var(--signal);
@@ -4236,6 +4295,8 @@ html.pet body {
   width: 64px;
   height: 28px;
   border: 1px solid var(--hairline);
+  background: #fff;
+  color: var(--ink);
   font-family: var(--font-mono);
   padding: 0 6px;
 }
