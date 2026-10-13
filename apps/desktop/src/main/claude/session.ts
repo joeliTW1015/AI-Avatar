@@ -236,6 +236,13 @@ type RemoteQuery = Query & {
   ): Promise<{ session_url?: string; bridge_session_id?: string } | undefined>
 }
 
+/** The effective settings control request, which the SDK's Query has but doesn't declare yet */
+type SettingsQuery = Query & {
+  getSettings(): Promise<{
+    applied?: { model?: string; ultracode?: boolean; ultracodeAvailable?: boolean }
+  }>
+}
+
 export class ClaudeSession {
   private q: Query | null = null
   private input: InputQueue | null = null
@@ -580,17 +587,33 @@ export class ClaudeSession {
     this.ultracode = on
     if (!this.q) return
     try {
-      await this.q.applyFlagSettings({ ultracode: on })
+      await this.pushUltracode(this.q, on)
     } catch (err) {
       this.ultracode = false
       throw err
     }
   }
 
+  /**
+   * Turn it on or off in the CLI. The flag is accepted silently when workflows are off or the
+   * model can't run it, so what the CLI reports as in effect is checked afterwards.
+   */
+  private async pushUltracode(q: Query, on: boolean): Promise<void> {
+    await q.applyFlagSettings(
+      on ? { enableWorkflows: true, ultracode: true } : { ultracode: false }
+    )
+    if (!on) return
+    const a = (await (q as SettingsQuery).getSettings()).applied
+    if (a && !a.ultracode)
+      throw new Error(
+        `${a.model ?? 'This model'} can't run ultracode${a.ultracodeAvailable === false ? '' : ' here'}`
+      )
+  }
+
   /** Apply a wanted ultracode to a (new) CLI; when it is refused, it goes off with a notice. */
   private async applyUltracode(q: Query): Promise<void> {
     try {
-      await q.applyFlagSettings({ ultracode: true })
+      await this.pushUltracode(q, true)
     } catch (err) {
       if (q !== this.q) return
       this.ultracode = false
