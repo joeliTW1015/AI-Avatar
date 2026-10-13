@@ -22,7 +22,9 @@ function Line({ text, delay }: { text: string; delay: number }): React.JSX.Eleme
 export function BootScreen(): React.JSX.Element | null {
   const enabled = useStore((s) => s.settings?.ui.dbh.boot)
   const bootSound = useStore((s) => s.settings?.ui.dbh.bootSound)
-  const sfxVolume = useStore((s) => s.settings?.ui.sfx.volume ?? 0.6)
+  const sfxVolume = useStore((s) =>
+    s.settings?.ui.muteAll ? 0 : (s.settings?.ui.sfx.volume ?? 0.6)
+  )
   const services = useStore((s) => s.services)
   const [phase, setPhase] = useState<'on' | 'fading' | 'done'>('on')
   const [memory, setMemory] = useState<number | null>(null)
@@ -120,7 +122,9 @@ export function BootScreen(): React.JSX.Element | null {
 export function ShutdownOverlay(): React.JSX.Element | null {
   const on = useStore((s) => s.shuttingDown)
   const sound = useStore((s) => !!s.settings?.ui.dbh.bootSound)
-  const sfxVolume = useStore((s) => s.settings?.ui.sfx.volume ?? 0.6)
+  const sfxVolume = useStore((s) =>
+    s.settings?.ui.muteAll ? 0 : (s.settings?.ui.sfx.volume ?? 0.6)
+  )
   const title = useDecode(on ? 'SHUTTING DOWN' : '', 500)
   useEffect(() => {
     if (on && sound) playBoot('shutdown', sfxVolume)

@@ -145,6 +145,7 @@ export class LipSync {
   readonly audio: AudioContext
   readonly analyser: AnalyserNode
   private readonly gain: GainNode
+  private readonly out: GainNode
   /** Crossfade between her plain voice and the two-way-radio sound */
   private readonly dry: GainNode
   private readonly wet: GainNode
@@ -177,8 +178,11 @@ export class LipSync {
     this.dry = this.audio.createGain()
     this.wet = this.audio.createGain()
     this.wet.gain.value = 0
-    this.gain.connect(this.dry).connect(this.audio.destination)
-    this.buildRadio().connect(this.wet).connect(this.audio.destination)
+    // Muting happens here, after the analyser's tap, so her mouth keeps moving in silence.
+    this.out = this.audio.createGain()
+    this.out.connect(this.audio.destination)
+    this.gain.connect(this.dry).connect(this.out)
+    this.buildRadio().connect(this.wet).connect(this.out)
   }
 
   /**
@@ -300,6 +304,11 @@ export class LipSync {
 
   setVolume(v: number): void {
     this.gain.gain.value = v
+  }
+
+  /** Silence everything she says (lip sync keeps running) */
+  setMuted(muted: boolean): void {
+    this.out.gain.value = muted ? 0 : 1
   }
 
   /** Audio is playing. */

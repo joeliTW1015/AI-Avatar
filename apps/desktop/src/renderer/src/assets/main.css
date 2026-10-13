@@ -323,6 +323,14 @@ button {
 .nav-stage-dot[data-on='1'] {
   background: var(--signal);
 }
+.nav-mute {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 0;
+}
+.nav-mute[aria-pressed='true'] {
+  color: var(--alert);
+}
 .nav-gear {
   display: inline-flex;
   align-items: center;

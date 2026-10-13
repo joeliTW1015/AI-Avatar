@@ -117,6 +117,7 @@ export function NavBar(): React.JSX.Element {
   const where = page?.doc ?? page?.folder ?? page?.cwd ?? ''
   const st = useStore.getState
   const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
+  const muted = useStore((s) => s.settings?.ui.muteAll ?? false)
 
   return (
     <nav className="navbar" aria-label="Navigation">
@@ -170,6 +171,38 @@ export function NavBar(): React.JSX.Element {
       >
         3D
         <span className="nav-stage-dot" data-on={stage3d ? '1' : '0'} aria-hidden="true" />
+      </button>
+      <button
+        className="nav-link nav-mute"
+        aria-pressed={muted}
+        aria-label={muted ? 'Unmute' : 'Mute all sound'}
+        title={
+          muted
+            ? 'Muted: voice, music and interface sounds are off. Click to restore (the reminder alarm still rings)'
+            : 'Mute her voice, the music and interface sounds'
+        }
+        onClick={() => void window.api.updateSettings({ ui: { muteAll: !muted } })}
+      >
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path fill="currentColor" d="M2 6h2.6L8 3v10L4.6 10H2z" />
+          {muted ? (
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              d="M10.5 6l3.5 4M14 6l-3.5 4"
+            />
+          ) : (
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              d="M10.5 6.2a2.6 2.6 0 0 1 0 3.6M12.3 4.5a5 5 0 0 1 0 7"
+            />
+          )}
+        </svg>
       </button>
       <button
         className="nav-link nav-gear"

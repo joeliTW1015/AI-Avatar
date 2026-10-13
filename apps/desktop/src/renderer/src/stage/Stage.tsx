@@ -61,6 +61,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const status = useStore(avatarStatus)
   const setSpeaking = useStore((s) => s.setSpeaking)
   const volume = useStore((s) => s.settings?.voice.volume ?? 1)
+  const muted = useStore((s) => s.settings?.ui.muteAll ?? false)
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
   // Off hides her in the pet window too (the pet is then an empty transparent window).
   const showModel = useStore((s) => s.settings?.ui.showModel ?? true)
@@ -83,6 +84,10 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   useEffect(() => {
     viewerRef.current?.setVolume(volume)
   }, [volume])
+
+  useEffect(() => {
+    viewerRef.current?.setMuted(muted)
+  }, [muted])
 
   useEffect(() => {
     viewerRef.current?.setLipSync(lipSync)

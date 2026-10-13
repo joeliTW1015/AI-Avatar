@@ -17,6 +17,7 @@ const trackUrl = (id: string): string =>
 export function MusicPlayer(): null {
   const music = useStore((s) => s.music)
   const volume = useStore((s) => s.settings?.music.volume ?? 0.6)
+  const muted = useStore((s) => s.settings?.ui.muteAll ?? false)
   const duckOn = useStore((s) => s.settings?.music.duck ?? true)
   const ringing = useStore((s) => s.timers.some((t) => t.ringing))
   const [duck, setDuck] = useState(false)
@@ -76,9 +77,10 @@ export function MusicPlayer(): null {
   useEffect(() => {
     const a = audio.current
     if (!a) return
-    const level = volume * (duckOn && duck ? DUCK_SPEECH : 1) * (ringing ? DUCK_ALARM : 1)
+    const level =
+      (muted ? 0 : volume) * (duckOn && duck ? DUCK_SPEECH : 1) * (ringing ? DUCK_ALARM : 1)
     a.gain.gain.setTargetAtTime(level, a.ctx.currentTime, 0.25)
-  }, [volume, duckOn, duck, ringing])
+  }, [volume, muted, duckOn, duck, ringing])
 
   return null
 }

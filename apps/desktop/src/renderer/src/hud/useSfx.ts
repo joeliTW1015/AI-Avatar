@@ -41,11 +41,12 @@ function toastSound(label: string, tone: string): Sfx {
 export function useSfx(): void {
   const cfg = useStore((s) => s.settings?.ui.sfx)
   const alarm = useStore((s) => s.settings?.ui.alarm)
+  const muted = useStore((s) => s.settings?.ui.muteAll ?? false)
   useEffect(() => {
     if (!cfg) return
-    configureSfx(cfg)
+    configureSfx({ ...cfg, enabled: cfg.enabled && !muted })
     preloadClips()
-  }, [cfg])
+  }, [cfg, muted])
   useEffect(() => {
     if (alarm) configureAlarm(alarm)
   }, [alarm])

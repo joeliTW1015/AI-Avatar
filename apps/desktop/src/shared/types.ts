@@ -243,6 +243,8 @@ export interface AppSettings {
     showModel: boolean
     /** The 3D stage (model, background, camera) is on; off: a light grey stage with a blue voice ring, nothing rendered */
     stage3d: boolean
+    /** Everything silent: her voice, music, interface sounds (the reminder alarm still rings) */
+    muteAll: boolean
     followCursor: boolean
     /** The stage background (a 3D place or a colour); the pet is always transparent */
     scene: SceneId

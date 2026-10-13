@@ -314,6 +314,10 @@ export class Viewer {
     this.lip.setVolume(v)
   }
 
+  setMuted(muted: boolean): void {
+    this.lip.setMuted(muted)
+  }
+
   setGaze(g: Gaze): void {
     this.gaze = g
   }
