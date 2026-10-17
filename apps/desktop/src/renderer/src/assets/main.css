@@ -619,6 +619,27 @@ button {
   --c: var(--alert);
   animation: pulse 0.7s ease-in-out infinite;
 }
+.status-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.status-toggle:disabled {
+  cursor: progress;
+}
+/* Voice services switching: the LED becomes a spinning arc */
+.led-spin {
+  border-color: color-mix(in srgb, var(--c) 22%, transparent);
+  border-top-color: var(--c);
+  animation: spin 0.8s linear infinite;
+}
 .status-text .label {
   display: block;
   line-height: 1.3;

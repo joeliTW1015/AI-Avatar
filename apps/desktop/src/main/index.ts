@@ -528,7 +528,7 @@ app.whenReady().then(() => {
       }
       if (narratorChanged) rt.narrator.resetSummarizer()
       if (next.voice.lipSync === 'phonemes' && prev.voice.lipSync !== 'phonemes')
-        void services.start('stt')
+        void services.ensure('stt')
     }
     if (JSON.stringify(next.ui.pet) !== JSON.stringify(prev.ui.pet)) pet?.resize()
     send('settings:changed', next)
@@ -1476,6 +1476,15 @@ app.whenReady().then(() => {
     }
   )
   ipcMain.handle('services:logs', (_e, name: ServiceName) => services.logs(name))
+  // One switch for both voice services (the status readout, bottom left).
+  ipcMain.handle('services:voice', async (_e, on: boolean) => {
+    store.update({ services: { voiceOff: !on } })
+    if (on) await Promise.all([services.start('tts'), services.start('stt')])
+    else {
+      rt.narrator.hush()
+      await Promise.all([services.stopAndWait('tts'), services.stopAndWait('stt')])
+    }
+  })
 
   // Claude Code sessions not in the app yet (e.g. started in a terminal): importable into Work.
   ipcMain.handle('sessions:importable', async () => {

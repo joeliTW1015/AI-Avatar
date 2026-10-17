@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ServiceState } from '../../../shared/types'
 import { avatarStatus, useStore, type AvatarStatus } from '../store/store'
 import { RollingNumber } from './RollingNumber'
+import { play } from './sfx'
 
 const STATUS_TEXT: Record<AvatarStatus, string> = {
   idle: 'Standby',
@@ -138,19 +139,87 @@ export function StatusReadout(): React.JSX.Element {
     return () => clearTimeout(t)
   }, [errorFlashUntil])
 
+  // One click switches both voice services (e.g. to free the VRAM for an experiment).
+  const services = useStore((s) => s.services)
+  const voiceOff = useStore((s) => s.settings?.services.voiceOff ?? false)
+  const [switching, setSwitching] = useState<'on' | 'off' | null>(null)
+  const toggleVoice = async (): Promise<void> => {
+    if (switching) return
+    const on = voiceOff
+    const toast = useStore.getState().pushToast
+    setSwitching(on ? 'on' : 'off')
+    play('toggle')
+    try {
+      await window.api.setVoiceServices(on)
+      const left = useStore
+        .getState()
+        .services.filter((sv) =>
+          on ? sv.status !== 'ready' && sv.status !== 'external' : sv.status === 'external'
+        )
+      play(on && left.length ? 'warn' : on ? 'complete' : 'stop')
+      toast(
+        on
+          ? {
+              label: 'VOICE SERVICES ONLINE',
+              detail: left.length
+                ? `Not ready: ${left.map((sv) => sv.name.toUpperCase()).join(', ')}`
+                : 'TTS and STT are running',
+              tone: left.length ? 'warn' : 'ok'
+            }
+          : {
+              label: 'VOICE SERVICES OFFLINE',
+              detail: left.length
+                ? `Stopped what this app runs; ${left.map((sv) => sv.name.toUpperCase()).join(', ')} runs elsewhere`
+                : 'TTS and STT stopped; their VRAM is free',
+              tone: 'info'
+            }
+      )
+    } catch (err) {
+      play('alert')
+      toast({ label: 'VOICE SERVICES', detail: String(err), tone: 'alert' })
+    } finally {
+      setSwitching(null)
+    }
+  }
+  const anyUp = services.some((sv) => sv.status === 'ready' || sv.status === 'starting')
+
   return (
     <div className="status">
-      <div className="led" data-status={status} />
-      <div className="status-text">
-        <span className="label">
-          {tts && !tts.ok ? 'Voice offline · subtitles only' : 'Status'}
-        </span>
-        <span className="status-state">
-          {talk !== 'off' && status === 'listening'
-            ? `Talk · ${TALK_TEXT[talk]}`
-            : STATUS_TEXT[status]}
-        </span>
-      </div>
+      <button
+        className="status-toggle"
+        disabled={!!switching}
+        aria-busy={!!switching}
+        onClick={() => void toggleVoice()}
+        title={
+          voiceOff || !anyUp
+            ? 'Click to start the voice services (TTS and STT)'
+            : 'Click to stop the voice services (TTS and STT) and free their VRAM'
+        }
+      >
+        {switching ? (
+          <div className="led led-spin" aria-hidden="true" />
+        ) : (
+          <div className="led" data-status={status} />
+        )}
+        <div className="status-text">
+          <span className="label">
+            {switching
+              ? switching === 'on'
+                ? 'Starting voice services'
+                : 'Stopping voice services'
+              : voiceOff
+                ? 'Voice services off · subtitles only'
+                : tts && !tts.ok
+                  ? 'Voice offline · subtitles only'
+                  : 'Status'}
+          </span>
+          <span className="status-state">
+            {talk !== 'off' && status === 'listening'
+              ? `Talk · ${TALK_TEXT[talk]}`
+              : STATUS_TEXT[status]}
+          </span>
+        </div>
+      </button>
       <ServiceLights />
     </div>
   )

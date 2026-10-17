@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { activePage, avatarStatus, useStore } from '../store/store'
 import { Viewer } from './viewer'
+import { VoiceStage, type Speaker } from './voiceStage'
 import { stageRef } from './stageRef'
 import { MODES } from './led'
 import { isSplatScene } from '../../../shared/scenes'
@@ -22,11 +23,28 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const pet = variant === 'pet'
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
-  const [progress, setProgress] = useState<number | null>(0)
+  /** Her voice: the viewer, or with the 3D stage off a voice-only stage (no WebGL at all) */
+  const voiceRef = useRef<Speaker | null>(null)
+  // The pet window always draws her; only the main window's stage can be switched off. The
+  // stage is remounted when this changes (App keys it), so it is fixed for this mount.
+  const stage3d = useStore((s) => pet || (s.settings?.ui.stage3d ?? true))
+  const [progress, setProgress] = useState<number | null>(stage3d ? 0 : null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!stage3d) {
+      const voice = new VoiceStage()
+      voiceRef.current = voice
+      stageRef.voice = voice
+      return () => {
+        voice.dispose()
+        voiceRef.current = null
+        if (stageRef.voice === voice) stageRef.voice = null
+      }
+    }
     const viewer = new Viewer(canvasRef.current!, pet)
+    voiceRef.current = viewer
+    stageRef.voice = viewer
     viewerRef.current = viewer
     Object.assign(window, { __viewer: viewer }) // debug handle for devtools
     stageRef.viewer = viewer
@@ -44,8 +62,13 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
       cancelled = true
       viewer.dispose()
       viewerRef.current = null
+      voiceRef.current = null
       if (stageRef.viewer === viewer) stageRef.viewer = null
+      if (stageRef.voice === viewer) stageRef.voice = null
+      if ((window as { __viewer?: unknown }).__viewer === viewer)
+        delete (window as { __viewer?: unknown }).__viewer
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stage3d is fixed per mount
   }, [pet])
 
   // Study pages shrink her into a corner portrait beside the reader.
@@ -65,8 +88,6 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const lipSync = useStore((s) => s.settings?.voice.lipSync ?? 'visemes')
   // Off hides her in the pet window too (the pet is then an empty transparent window).
   const showModel = useStore((s) => s.settings?.ui.showModel ?? true)
-  // The pet window always draws her; only the main window's stage can be switched off.
-  const stage3d = useStore((s) => pet || (s.settings?.ui.stage3d ?? true))
   const ringRef = useRef<HTMLDivElement>(null)
   const statusRef = useRef<keyof typeof LED_COLORS>('idle')
   const followCursor = useStore((s) => s.settings?.ui.followCursor ?? true)
@@ -82,15 +103,15 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   const seenGesture = useRef(useStore.getState().gesture?.n)
 
   useEffect(() => {
-    viewerRef.current?.setVolume(volume)
+    voiceRef.current?.setVolume(volume)
   }, [volume])
 
   useEffect(() => {
-    viewerRef.current?.setMuted(muted)
+    voiceRef.current?.setMuted(muted)
   }, [muted])
 
   useEffect(() => {
-    viewerRef.current?.setLipSync(lipSync)
+    voiceRef.current?.setLipSync(lipSync)
   }, [lipSync])
 
   useEffect(() => {
@@ -104,7 +125,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
 
   // With the stage off the ring behind the HUD is the only sign of her voice.
   useEffect(() => {
-    const v = viewerRef.current
+    const v = voiceRef.current
     if (!v || stage3d) return
     // The ring behaves like the LED at her temple: same colour per status, same circling speed,
     // flashing (alert, error) and pulse (talking); her voice only swells and brightens it.
@@ -218,11 +239,11 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
   }, [busy, awaiting, pet])
 
   useEffect(() => {
-    const v = viewerRef.current
+    const v = voiceRef.current
     if (!speech || !v) return
     let current = true
     setSpeaking(true)
-    v.playMotion(speech.motion)
+    viewerRef.current?.playMotion(speech.motion)
     const done = speech.stream
       ? v.speakStream(speech.id, speech.speech)
       : v.speak(speech.audio, speech.speech, speech.track)
@@ -238,7 +259,7 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
 
   return (
     <>
-      <canvas ref={canvasRef} />
+      {stage3d && <canvas ref={canvasRef} />}
       {!stage3d && (
         <div className="stage-off" ref={ringRef} aria-hidden="true">
           <div className="voice-ring">

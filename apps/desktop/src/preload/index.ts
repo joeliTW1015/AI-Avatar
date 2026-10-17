@@ -162,6 +162,7 @@ const api: AppApi = {
   servicesStatus: () => ipcRenderer.invoke('services:status'),
   serviceControl: (name, action) => ipcRenderer.invoke('services:control', name, action),
   serviceLogs: (name) => ipcRenderer.invoke('services:logs', name),
+  setVoiceServices: (on) => ipcRenderer.invoke('services:voice', on),
   onServices: (cb) => subscribe<ServiceState[]>('services:event', cb),
 
   usageHistory: (count, unit) => ipcRenderer.invoke('usage:history', count, unit),

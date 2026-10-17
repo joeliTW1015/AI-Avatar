@@ -89,6 +89,7 @@ export class ServiceManager {
     const auto = { ...this.settings().services.autoStart }
     // Phoneme lip sync runs in the speech (STT) service.
     if (this.settings().voice.lipSync === 'phonemes') auto.stt = true
+    if (this.settings().services.voiceOff) auto.tts = auto.stt = false
     await Promise.all(
       (['tts', 'stt'] as const).map(async (name) => {
         if (auto[name]) await this.start(name)
@@ -120,7 +121,18 @@ export class ServiceManager {
   /** Make sure a service is reachable, starting it when possible. */
   async ensure(name: ServiceName): Promise<boolean> {
     if (await responds(DEFS[name].endpoint(this.settings()))) return true
+    // Switched off by the user (e.g. to keep the VRAM for something else): don't bring it back.
+    if (this.settings().services.voiceOff) return false
     return this.start(name)
+  }
+
+  /** Stop a service this app started and wait (up to 8 s) for its process to exit. */
+  async stopAndWait(name: ServiceName): Promise<void> {
+    const proc = this.procs.get(name)
+    if (!proc) return
+    const gone = new Promise((r) => proc.child.once('exit', r))
+    this.stop(name)
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 8000))])
   }
 
   private async doStart(name: ServiceName): Promise<boolean> {
@@ -197,11 +209,8 @@ export class ServiceManager {
   }
 
   async restart(name: ServiceName): Promise<void> {
-    const proc = this.procs.get(name)
-    if (proc) {
-      const gone = new Promise((r) => proc.child.once('exit', r))
-      this.stop(name)
-      await Promise.race([gone, new Promise((r) => setTimeout(r, 8000))])
+    if (this.procs.has(name)) {
+      await this.stopAndWait(name)
       // Let an interrupted start loop notice and settle before starting again.
       await this.waiters.get(name)
     }

@@ -221,6 +221,9 @@ export class Viewer {
     this.lip.stop()
     if (this.vrm) VRMUtils.deepDispose(this.vrm.scene)
     this.renderer.dispose()
+    // Give the GPU memory back now rather than whenever the context is collected.
+    this.renderer.forceContextLoss()
+    void this.lip.audio.close().catch(() => undefined)
   }
 
   async load(info: CharacterInfo, onProgress?: (p: number) => void): Promise<void> {

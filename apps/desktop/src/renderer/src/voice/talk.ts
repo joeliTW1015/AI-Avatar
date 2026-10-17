@@ -122,7 +122,7 @@ class TalkLoop {
     const cfg = st.settings?.voice.talk
     this.vad.silenceMs = cfg?.silenceMs ?? 1000
     const rms = f.rms
-    const out = stageRef.viewer?.speechOutput() ?? { playing: false, rms: 0 }
+    const out = stageRef.voice?.speechOutput() ?? { playing: false, rms: 0 }
 
     // Learn her echo while she talks and the user doesn't (outliers are probably the user).
     if (out.playing && !this.vad.speaking && out.rms > 0.01) {
@@ -213,7 +213,7 @@ class TalkLoop {
     }
     if (this.lastPlaying) {
       // Barge-in: stop her and drop whatever she had queued.
-      stageRef.viewer?.stopSpeaking()
+      stageRef.voice?.stopSpeaking()
       void window.api.hush()
     }
     st.setTalk('capturing')

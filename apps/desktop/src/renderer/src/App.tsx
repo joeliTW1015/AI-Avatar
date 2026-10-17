@@ -153,7 +153,8 @@ function App(): React.JSX.Element {
         data-tone={darkStage && stage3d ? 'dark' : undefined}
         data-stage3d={stage3d ? '1' : '0'}
       >
-        <Stage key={characterRev} />
+        {/* The 3D stage switched off remounts without WebGL, so it holds no GPU memory. */}
+        <Stage key={`${characterRev}:${stage3d ? '3d' : 'flat'}`} />
         <StudyReader />
         <NavBar />
         <div className="stage-left">

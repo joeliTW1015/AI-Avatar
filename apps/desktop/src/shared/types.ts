@@ -307,6 +307,8 @@ export interface AppSettings {
   services: {
     /** Start local services with the app (only when their endpoint is on this machine) */
     autoStart: { tts: boolean; stt: boolean }
+    /** Switched off from the status readout: nothing starts them until switched back on */
+    voiceOff: boolean
   }
   extensions: {
     /** Skill ids hidden from Claude (applied when a session starts) */
@@ -1277,6 +1279,8 @@ export interface AppApi {
   servicesStatus(): Promise<ServiceState[]>
   serviceControl(name: ServiceName, action: 'start' | 'stop' | 'restart'): Promise<void>
   serviceLogs(name: ServiceName): Promise<string>
+  /** TTS and STT together: off stops both and keeps them from starting; resolves when settled */
+  setVoiceServices(on: boolean): Promise<void>
   onServices(cb: (s: ServiceState[]) => void): () => void
 
   usageHistory(count: number, unit?: UsageUnit): Promise<UsageHistory>

@@ -106,7 +106,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   services: {
     // STT holds a Whisper model in VRAM; it starts on first dictation instead.
-    autoStart: { tts: true, stt: false }
+    autoStart: { tts: true, stt: false },
+    voiceOff: false
   },
   extensions: {
     disabledSkills: []

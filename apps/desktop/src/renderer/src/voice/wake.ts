@@ -73,7 +73,7 @@ class WakeLoop {
 
   private frame(f: VadFrame, dt: number, data: Float32Array): void {
     if (this.gone) return
-    const out = stageRef.viewer?.speechOutput() ?? { playing: false, rms: 0 }
+    const out = stageRef.voice?.speechOutput() ?? { playing: false, rms: 0 }
     // Her own voice is not the user's: no request may start while she speaks.
     const gate = out.playing && !this.recording ? Infinity : 0
     this.silero.push(data, this.mic.sampleRate)
