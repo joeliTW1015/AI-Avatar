@@ -183,6 +183,7 @@ const api: AppApi = {
   onTabsChanged: (cb) => subscribe<TabsState>('tabs:changed', cb),
   onCloseTabKey: (cb) => subscribe<void>('app:close-tab', cb),
   togglePet: (open) => ipcRenderer.invoke('pet:toggle', open),
+  releaseGpu: () => ipcRenderer.invoke('gpu:release'),
   petOpen: () => ipcRenderer.invoke('pet:open'),
   onPetChanged: (cb) => subscribe<boolean>('pet:changed', cb),
   memoryGet: () => ipcRenderer.invoke('memory:get'),

@@ -1299,6 +1299,8 @@ export interface AppApi {
 
   /** Pet mode: a small transparent window with just the avatar */
   togglePet(open?: boolean): Promise<boolean>
+  /** 3D stage off: restart the GPU process so its pooled VRAM is freed (false: not done) */
+  releaseGpu(): Promise<boolean>
   petOpen(): Promise<boolean>
   onPetChanged(cb: (open: boolean) => void): () => void
 

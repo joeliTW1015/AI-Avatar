@@ -99,11 +99,7 @@ function ServiceLights(): React.JSX.Element | null {
   const services = useStore((s) => s.services)
   if (!services.length) return null
   return (
-    <button
-      className="svc-lights"
-      onClick={() => useStore.getState().setSettingsOpen(true)}
-      title="Voice services (Settings → Voice → Services)"
-    >
+    <span className="svc-lights">
       {services.map((sv) => (
         <span
           key={sv.name}
@@ -114,7 +110,7 @@ function ServiceLights(): React.JSX.Element | null {
           {sv.name.toUpperCase()}
         </span>
       ))}
-    </button>
+    </span>
   )
 }
 
@@ -219,8 +215,9 @@ export function StatusReadout(): React.JSX.Element {
               : STATUS_TEXT[status]}
           </span>
         </div>
+        {/* Part of the switch: the whole bottom-left readout turns the voice services on / off */}
+        <ServiceLights />
       </button>
-      <ServiceLights />
     </div>
   )
 }

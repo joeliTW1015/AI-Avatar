@@ -36,7 +36,10 @@ export function Stage({ variant = 'full' }: { variant?: 'full' | 'pet' }): React
       const voice = new VoiceStage()
       voiceRef.current = voice
       stageRef.voice = voice
+      // Once the viewer's context is gone, have the GPU process hand its pooled VRAM back.
+      const release = window.setTimeout(() => void window.api.releaseGpu(), 1500)
       return () => {
+        clearTimeout(release)
         voice.dispose()
         voiceRef.current = null
         if (stageRef.voice === voice) stageRef.voice = null

@@ -384,6 +384,9 @@ function createWindow(): void {
 // and logs "vaInitialize failed" on machines without a working VA-API driver (harmless but noisy).
 app.commandLine.appendSwitch('disable-accelerated-video-decode')
 app.commandLine.appendSwitch('disable-accelerated-video-encode')
+// Switching the 3D stage off restarts the GPU process to give its VRAM back (see gpu:release);
+// without this, a few restarts would make Chromium fall back to software rendering for good.
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 
 // The packaged app is called CyberLife Assistant, which would move its data to a new folder:
 // keep settings, sessions and memory where they have always been (tests pass --user-data-dir).
@@ -503,7 +506,9 @@ app.whenReady().then(() => {
     if (changed.name === 'tts' && (changed.status === 'ready' || changed.status === 'external')) {
       rt.tts.clearCache()
       rt.warmup()
-    }
+      send('avatar:event', { t: 'tts-status', ok: true, detail: 'GPT-SoVITS online' })
+    } else if (changed.name === 'tts' && changed.status === 'stopped')
+      send('avatar:event', { t: 'tts-status', ok: false, detail: 'Stopped' })
   })
   // Hands the daily question to the (new) narrator; set where the questionnaire lives, below.
   let attachQuestions = (): void => {}
@@ -1234,6 +1239,20 @@ app.whenReady().then(() => {
     return pet!.open
   })
   ipcMain.handle('pet:open', () => !!pet?.open)
+  // The 3D stage is off and its WebGL context gone, but the GPU process keeps the memory it
+  // pooled (about 350 MiB after the model was shown). Restarting it (Chromium relaunches it at
+  // once) brings the app down to ~100 MiB of VRAM. Not while the pet window draws her.
+  ipcMain.handle('gpu:release', () => {
+    if (pet?.open || settings().ui.stage3d) return false
+    const gpu = app.getAppMetrics().find((m) => m.type === 'GPU')
+    if (!gpu) return false
+    try {
+      process.kill(gpu.pid, 'SIGKILL')
+      return true
+    } catch {
+      return false
+    }
+  })
 
   // Reminders: ring in the window showing her, and she says what it's for.
   const timers = new TimerService(

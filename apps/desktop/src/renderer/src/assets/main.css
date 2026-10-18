@@ -3382,7 +3382,7 @@ body[data-resizing='1'] canvas {
   color: var(--graphite);
   cursor: pointer;
 }
-.svc-lights:hover {
+.status-toggle:hover .svc-lights {
   border-color: var(--hairline);
 }
 .svc-lights span {
