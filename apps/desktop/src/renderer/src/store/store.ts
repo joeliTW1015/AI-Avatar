@@ -540,6 +540,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         })
       return {
         ...log,
+        // A finished turn is never still working, even if its busy event went missing.
+        busy: false,
         costUsd: ev.costUsd,
         items: [
           // Tool calls cut off by an interrupt or failure never get a result; close them out.

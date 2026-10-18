@@ -958,6 +958,8 @@ export interface TabInfo {
   effort: EffortLevel | ''
   /** The CLI has run (restored pages start when first shown) */
   started: boolean
+  /** A turn is running in its CLI right now (main's own view) */
+  working?: boolean
   /** Remote Control is switched on for this page */
   remote?: boolean
   /** Ultracode is switched on for this page */

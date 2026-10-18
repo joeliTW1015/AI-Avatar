@@ -38,6 +38,7 @@ import { useBridge } from './store/bridge'
 import { useSfx } from './hud/useSfx'
 import { useWake } from './voice/useWake'
 import { useGamepad } from './gamepad/useGamepad'
+import { useBusyWatchdog } from './store/useBusyWatchdog'
 import { PadHints } from './gamepad/PadHints'
 
 /** Ctrl+W: a study page's reader closes its focused file first (it cancels the event), else the page. */
@@ -56,6 +57,7 @@ function App(): React.JSX.Element {
   useSfx()
   useWake(!petOpen)
   useGamepad()
+  useBusyWatchdog()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {

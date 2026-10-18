@@ -502,6 +502,13 @@ export class ClaudeSession {
     this.q?.close()
     this.q = null
     this.input = null
+    // The pump stops listening once q is cleared, so its finally never reports this: a turn cut
+    // off here (restart, upgrade, rewind, close) would leave the page "working" for good.
+    if (this.busy) {
+      this.busy = false
+      this.interrupting = false
+      this.emit({ t: 'busy', busy: false })
+    }
   }
 
   /** `echo: false` sends without a user event (the app re-sending a message on its own). */
@@ -810,6 +817,7 @@ export class ClaudeSession {
       if (q === this.q) {
         this.q = null
         this.input = null
+        this.busy = false
         this.emit({ t: 'busy', busy: false })
       }
     }

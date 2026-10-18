@@ -279,6 +279,7 @@ export class Pages {
           model: s.model ?? '',
           effort: s.effort ?? '',
           started: p.started,
+          working: p.session.working,
           ...(s.remote ? { remote: true } : {}),
           ...(s.ultracode ? { ultracode: true } : {})
         }
