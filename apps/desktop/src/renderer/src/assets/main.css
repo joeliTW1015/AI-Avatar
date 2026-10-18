@@ -8,9 +8,11 @@
   --panel: rgba(255, 255, 255, 0.78);
   --panel-dense: rgba(255, 255, 255, 0.9);
   --panel-solid: #ffffff;
+  /* Fields, chips and white cards: dark on dark scenes (the stage swaps it) */
+  --surface: #fff;
   --ink: #1c2430;
   --graphite: #66717f;
-  --mist: #9aa5b2;
+  --mist: #7f8a97;
   --hairline: #c9d1da;
   --hairline-soft: #e1e6ec;
   --signal: #2f8fd8;
@@ -62,7 +64,7 @@ select {
   color: var(--ink);
   -webkit-text-fill-color: currentColor;
   caret-color: var(--signal);
-  background-color: #fff;
+  background-color: var(--surface);
   user-select: text;
 }
 input::placeholder,
@@ -73,7 +75,7 @@ textarea::placeholder {
 }
 option {
   color: var(--ink);
-  background: #fff;
+  background: var(--surface);
 }
 
 button {
@@ -251,6 +253,9 @@ button {
   text-transform: uppercase;
   color: var(--signal);
 }
+.stage[data-tone='dark'] .nav-primary {
+  background: var(--panel);
+}
 .nav-primary:hover {
   background: var(--signal-soft);
 }
@@ -347,9 +352,10 @@ button {
 }
 .nav-menu {
   /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
+  --surface: #fff;
   --ink: #1c2430;
   --graphite: #66717f;
-  --mist: #9aa5b2;
+  --mist: #7f8a97;
   --hairline: #c9d1da;
   --hairline-soft: #e1e6ec;
   --signal: #2f8fd8;
@@ -361,7 +367,7 @@ button {
   min-width: 180px;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   color: var(--ink);
@@ -1277,7 +1283,7 @@ body[data-resizing='1'] canvas {
   max-height: 55%;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 10px 28px rgba(28, 36, 48, 0.18);
   -webkit-app-region: no-drag;
@@ -1705,7 +1711,7 @@ body[data-resizing='1'] canvas {
   height: 30px;
   padding: 0 10px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   font: inherit;
   font-size: 12.5px;
   outline: none;
@@ -1838,7 +1844,7 @@ body[data-resizing='1'] canvas {
   gap: 12px;
   padding: 9px 14px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   text-align: left;
 }
 .alarm-pick:hover {
@@ -2040,10 +2046,15 @@ body[data-resizing='1'] canvas {
   color: #fff;
   filter: brightness(1.05);
 }
+/* Dark scenes: the signal blue is lighter there, so primary buttons take dark text */
+.stage[data-tone='dark'] .btn-primary:not(:disabled),
+.stage[data-tone='dark'] .btn-primary:hover:not(:disabled) {
+  color: #0b1620;
+}
 .btn-primary:disabled {
-  background: var(--hairline);
+  background: var(--hairline-soft);
   border-color: var(--hairline);
-  color: #fff;
+  color: var(--graphite);
 }
 .btn-quiet {
   border-color: transparent;
@@ -3127,7 +3138,7 @@ body[data-resizing='1'] canvas {
   padding: 9px 12px;
   text-align: left;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   transition:
     border-color 150ms,
     background 150ms;
@@ -3189,7 +3200,7 @@ body[data-resizing='1'] canvas {
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: 13px;
@@ -4065,7 +4076,7 @@ html.pet body {
   padding: 10px 12px;
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
-  background: #fff;
+  background: var(--surface);
 }
 .file-card-icon {
   flex: none;
@@ -4114,7 +4125,7 @@ html.pet body {
   width: min(440px, 80vw);
   max-height: 360px;
   overflow: auto;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 10px 28px rgba(28, 36, 48, 0.12);
   padding: 8px 0;
@@ -4194,7 +4205,7 @@ html.pet body {
   justify-content: space-between;
   align-items: center;
   padding: 4px 8px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   color: var(--signal);
   text-align: left;
@@ -4251,7 +4262,7 @@ html.pet body {
   width: 46px;
   height: 26px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   font-family: var(--font-mono);
   font-size: 12px;
   text-align: center;
@@ -4273,7 +4284,7 @@ html.pet body {
   height: 28px;
   padding: 0 9px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   font: inherit;
   font-size: 12.5px;
   outline: none;
@@ -4301,7 +4312,7 @@ html.pet body {
   display: grid;
   gap: 8px;
   padding: 12px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 10px 28px rgba(28, 36, 48, 0.12);
   animation: fade 140ms ease both;
@@ -4329,7 +4340,7 @@ html.pet body {
   width: 64px;
   height: 28px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font-family: var(--font-mono);
   padding: 0 6px;
@@ -4459,7 +4470,7 @@ html.pet body {
   max-width: 1600px;
   margin: 24px auto 120px;
   padding: clamp(20px, 3vw, 48px) clamp(20px, 4vw, 64px);
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   font-size: 15px;
   line-height: 1.7;
@@ -4588,7 +4599,7 @@ html.pet body {
   color: var(--ink);
 }
 .file-tab[aria-selected='true'] {
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   box-shadow: inset 0 1px 0 var(--hairline);
 }
@@ -4849,7 +4860,7 @@ html.pet body {
   width: min(560px, calc(100% - 40px));
   transform: translateX(-50%);
   display: grid;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--signal);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.18);
   animation: fade 120ms ease both;
@@ -4903,7 +4914,7 @@ html.pet body {
   display: flex;
   min-width: max-content;
   margin: 16px 16px 120px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   font-family: var(--font-mono);
   line-height: 1.6;
@@ -4947,7 +4958,7 @@ html.pet body {
 }
 .img-box img {
   display: block;
-  background: #fff;
+  background: var(--surface);
   box-shadow:
     0 1px 0 var(--hairline),
     0 6px 22px rgba(28, 36, 48, 0.1);
@@ -5001,7 +5012,7 @@ html.pet body {
   top: 12px;
   transform: translateX(-50%);
   padding: 5px 10px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--signal);
   color: var(--signal);
 }
@@ -5030,7 +5041,7 @@ html.pet body {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--signal);
   box-shadow: 0 8px 22px rgba(28, 36, 48, 0.14);
   animation: fade 120ms ease both;
@@ -5057,7 +5068,7 @@ html.pet body {
   z-index: 11;
   width: min(420px, 60%);
   transform: translateX(-50%);
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 12px 32px rgba(28, 36, 48, 0.16);
   animation: unfold 220ms var(--ease) both;
@@ -5292,7 +5303,7 @@ html.pet body {
 .chip {
   padding: 3px 10px;
   border: 1px solid var(--hairline);
-  background: #fff;
+  background: var(--surface);
   font-size: 12.5px;
   color: var(--graphite);
 }
@@ -5308,7 +5319,7 @@ html.pet body {
   z-index: 26;
   width: min(420px, 92vw);
   transform: translateX(-50%);
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   animation: unfold 220ms var(--ease) both;
@@ -5533,7 +5544,7 @@ html.pet body {
 }
 .todo-input:focus {
   border-color: var(--signal);
-  background: #fff;
+  background: var(--surface);
 }
 .todo-add .tool-btn {
   width: 28px;
@@ -5679,7 +5690,7 @@ html.pet body {
   content: '';
   position: absolute;
   inset: 1.5px;
-  background: #fff;
+  background: var(--surface);
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
   transition: background 160ms var(--ease);
 }
@@ -5711,7 +5722,7 @@ html.pet body {
   height: 24px;
   padding: 0 6px;
   border: 1px solid var(--signal);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
@@ -5785,7 +5796,7 @@ html.pet body {
   display: grid;
   gap: 12px;
   padding: 16px 20px 18px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--signal);
   box-shadow:
     0 0 0 6px rgba(47, 143, 216, 0.12),
@@ -6058,9 +6069,10 @@ html.pet body {
 /* The music library picker (MusicPicker), under the bar */
 .music-picker {
   /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
+  --surface: #fff;
   --ink: #1c2430;
   --graphite: #66717f;
-  --mist: #9aa5b2;
+  --mist: #7f8a97;
   --hairline: #c9d1da;
   --hairline-soft: #e1e6ec;
   --panel: rgba(255, 255, 255, 0.78);
@@ -6076,7 +6088,7 @@ html.pet body {
   max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   color: var(--ink);
@@ -6260,7 +6272,7 @@ html.pet body {
 .scan-import .scene-thumb {
   display: grid;
   place-items: center;
-  color: var(--mist);
+  color: var(--graphite);
   font: 300 28px/1 var(--font-mono);
   background:
     linear-gradient(var(--hairline) 1px, transparent 1px) 0 0 / 16px 16px,
@@ -6356,6 +6368,7 @@ html.pet body {
   --panel: rgba(14, 18, 26, 0.6);
   --panel-dense: rgba(14, 18, 26, 0.78);
   --panel-solid: #161b24;
+  --surface: #1d2430;
   --signal: #5fb0ee;
   --signal-soft: rgba(95, 176, 238, 0.16);
   color: var(--ink);
@@ -6383,9 +6396,10 @@ html.pet body {
 }
 /* The study reader is paper whatever the scene. */
 .stage[data-tone='dark'] .study-reader {
+  --surface: #fff;
   --ink: #1c2430;
   --graphite: #66717f;
-  --mist: #9aa5b2;
+  --mist: #7f8a97;
   --hairline: #c9d1da;
   --hairline-soft: #e1e6ec;
   --panel: rgba(255, 255, 255, 0.78);
@@ -6615,7 +6629,7 @@ html.pet body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #fff;
+  background: var(--surface);
   color: #141518;
   font-weight: 700;
   font-size: calc(13px * var(--s));
@@ -7014,7 +7028,7 @@ html.pet body {
   right: 9%;
   top: 50%;
   height: calc(2px * var(--s));
-  background: #fff;
+  background: var(--surface);
   transform-origin: left;
   animation: dbhfx-strike 2.8s both;
 }
@@ -7516,7 +7530,7 @@ html.pet body {
 }
 .timer-chip:hover,
 .timer-chip[aria-pressed='true'] {
-  background: #fff;
+  background: var(--surface);
 }
 .timer-chip-left {
   font-family: var(--font-mono);
@@ -7746,7 +7760,7 @@ html[data-input='pad'] body {
   height: 40px;
   border: 1px solid var(--graphite);
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
 }
 .pad-stick[data-lit='1'] {
   border-color: var(--signal);

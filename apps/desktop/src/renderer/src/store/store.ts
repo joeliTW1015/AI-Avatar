@@ -966,3 +966,6 @@ export async function rewindTo(itemId: string, what: RewindTarget): Promise<Rewi
   s.pushToast({ label: 'REWOUND', detail: parts.join(' · ') || 'nothing to restore', tone: 'ok' })
   return res
 }
+
+// Debug handle for devtools and the test driver (like window.__viewer)
+Object.assign(window, { __store: useStore })

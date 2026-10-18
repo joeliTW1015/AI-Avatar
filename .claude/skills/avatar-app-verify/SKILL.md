@@ -63,6 +63,8 @@ node $D '[{"wait":8000},{"key":"Control+g"},{"wait":2000,"shot":"git","crop":[0,
 
 Useful `window.api` calls: `getSettings/updateSettings`, `getCapabilities` (models, slash commands), `getLimits`,
 `listSessions`, `listMcp`, `listSkills`, `gitStatus`, `previewVoice()`, `transcribe(buffer)`.
+Store: `window.__store` is the zustand store — `getState().setQuestion(…)`, `setState({ permissions: [{ reqId, toolName: 'AskUserQuestion' | 'ExitPlanMode' | 'Bash', input, tab: getState().activeTab }] })` etc. put any card or form on screen without Claude.
+Contrast: `scripts/contrast.js` is an expression `(min = 3) => [...]` listing visible text / input values / placeholders below that WCAG ratio; strip its leading `//` lines and evaluate it in each state, with a light and a dark scene (`ui.scene: 'color-midnight'`).
 Debug hook: `window.__viewer.setExpressionOverride(name, weight|null)`, `.playMotion('nod'|'bow'|…)`, `.setBusy(true)` (think pose), `.gestures.look`, `.head`, `.idle`, `.camera`, `.controls`.
 Notifications only fire while unfocused: in `mainEval` set `BrowserWindow.getAllWindows()[0].isFocused = () => false` and wrap `Notification.prototype.show` to record titles.
 Speech events: `window.api.onAvatarEvent` sees `say` (with `stream: true`), then `say-chunk` (PCM) and `say-end`.
