@@ -1009,9 +1009,13 @@ export class ClaudeSession {
               .map((b) => b.text)
               .join('\n')
           : ''
+    // A finished background task's notice: not typed by anyone, but Claude answers it.
+    const notice = text.trimStart().startsWith('<task-notification>')
     // Local commands run there (/model, /clear…) echo as caveats and stdout, with no turn after.
-    if (!text.trim() || isMetaText(text)) return
-    this.emit({ t: 'user', text, uuid: msg.uuid, prevUuid: this.lastChainUuid, remote: true })
+    if (!text.trim() || (isMetaText(text) && !notice)) return
+    if (!notice) {
+      this.emit({ t: 'user', text, uuid: msg.uuid, prevUuid: this.lastChainUuid, remote: true })
+    }
     if (msg.uuid) this.lastChainUuid = msg.uuid
     if (!this.busy) {
       this.busy = true

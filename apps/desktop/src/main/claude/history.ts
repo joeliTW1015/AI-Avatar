@@ -38,13 +38,17 @@ export function stringifyToolResult(content: unknown): string {
 
 type Block = { type: string; [k: string]: unknown }
 
-/** Transcript noise Claude Code stores as user turns: command echoes, reminders, caveats. */
+/**
+ * Transcript noise Claude Code stores as user turns: command echoes, reminders, caveats, and the
+ * notices of finished background tasks.
+ */
 export function isMetaText(text: string): boolean {
   const t = text.trimStart()
   return (
     t.startsWith('<command-') ||
     t.startsWith('<local-command') ||
     t.startsWith('<system-reminder>') ||
+    t.startsWith('<task-notification>') ||
     t.startsWith('Caveat: The messages below')
   )
 }
