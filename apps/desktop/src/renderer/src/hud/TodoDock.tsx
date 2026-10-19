@@ -29,7 +29,8 @@ interface Drag {
   settling: boolean
 }
 
-/** Row geometry measured when the drag starts (list coordinates, so scrolling does not matter) */
+/** Row geometry measured when the drag starts (list coordinates, so scrolling does not matter;
+ *  unrounded, so the row lands on the exact pixel) */
 interface Geo {
   ids: string[]
   tops: number[]
@@ -143,13 +144,17 @@ export function TodoDock(): React.JSX.Element {
     const from = g.ids.indexOf(p.id)
     const last = g.ids.length - 1
     // The row stays inside the list (a row dragged past the end would stretch the scroll area)
-    const min = -g.tops[from]
+    const min = g.tops[0] - g.tops[from]
     const max = g.tops[last] + g.heights[last] - g.tops[from] - g.heights[from]
     const dy = Math.min(max, Math.max(min, lastY.current - g.y0 + list.scrollTop - g.scroll0))
-    const mid = g.tops[from] + g.heights[from] / 2 + dy
+    // A row makes room once the dragged row's leading edge crosses its middle, so pushed to
+    // either end it always takes the first or last place (whatever the rows' heights)
+    const top = g.tops[from] + dy
+    const bottom = top + g.heights[from]
     let to = 0
     g.ids.forEach((_, j) => {
-      if (j !== from && g.tops[j] + g.heights[j] / 2 < mid) to++
+      const mid = g.tops[j] + g.heights[j] / 2
+      if (j < from ? mid <= top : j > from && mid < bottom) to++
     })
     setDrag((d) => (d && !d.settling ? { ...d, dy, to } : d))
   }
@@ -168,7 +173,12 @@ export function TodoDock(): React.JSX.Element {
   }
 
   const onDown = (e: React.PointerEvent<HTMLLIElement>, id: string): void => {
-    if (e.button !== 0 || rows.length < 2 || (e.target as Element).closest('button, input')) return
+    if (
+      e.button !== 0 ||
+      rows.length < 2 ||
+      (e.target as Element).closest('button, input, textarea')
+    )
+      return
     press.current = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY }
     lastY.current = e.clientY
   }
@@ -183,10 +193,12 @@ export function TodoDock(): React.JSX.Element {
       const ids = rows.map((t) => t.id)
       const els = ids.map((x) => rowEls.current.get(x))
       if (!list || els.some((el) => !el)) return
+      const listTop = list.getBoundingClientRect().top - list.scrollTop
+      const rects = els.map((el) => el!.getBoundingClientRect())
       geo.current = {
         ids,
-        tops: els.map((el) => el!.offsetTop),
-        heights: els.map((el) => el!.offsetHeight),
+        tops: rects.map((r) => r.top - listTop),
+        heights: rects.map((r) => r.height),
         y0: p.y,
         scroll0: list.scrollTop
       }
@@ -209,9 +221,8 @@ export function TodoDock(): React.JSX.Element {
     if (!g || !drag) return
     // Ease into the slot, then save: the row lands exactly where the list will put it
     const { from, to } = drag
-    const [lo, hi] = from < to ? [from + 1, to] : [to, from - 1]
-    const span = g.heights.slice(lo, hi + 1).reduce((a, b) => a + b, 0)
-    setDrag({ ...drag, dy: from < to ? span : -span, settling: true })
+    const landTop = from < to ? g.tops[to] + g.heights[to] - g.heights[from] : g.tops[to]
+    setDrag({ ...drag, dy: landTop - g.tops[from], settling: true })
     const ids = g.ids.filter((x) => x !== p.id)
     ids.splice(to, 0, p.id)
     setTimeout(() => {
@@ -227,6 +238,13 @@ export function TodoDock(): React.JSX.Element {
     if (drag.from < drag.to && i > drag.from && i <= drag.to) return -drag.h
     if (drag.from > drag.to && i >= drag.to && i < drag.from) return drag.h
     return 0
+  }
+
+  /** The place row `i` shows while a drag is in progress: the number it will have once dropped */
+  const place = (i: number): number => {
+    if (!drag) return i
+    if (i === drag.from) return drag.to
+    return i + Math.sign(shift(i))
   }
 
   const status = todos.length === 0 ? 'EMPTY' : open.length === 0 ? 'ALL CLEAR' : null
@@ -301,7 +319,7 @@ export function TodoDock(): React.JSX.Element {
                     onPointerCancel={onUp}
                   >
                     <span className="todo-idx" aria-hidden="true">
-                      <span className="todo-no">{pad(i + 1)}</span>
+                      <span className="todo-no">{pad(place(i) + 1)}</span>
                       <svg className="todo-grip" viewBox="0 0 8 12" width="8" height="12">
                         <path
                           d="M1 1h2M5 1h2M1 4h2M5 4h2M1 7h2M5 7h2M1 10h2M5 10h2"
@@ -320,17 +338,21 @@ export function TodoDock(): React.JSX.Element {
                       onKeyDown={(e) => nudge(e, i)}
                     />
                     {editing?.id === t.id ? (
-                      <input
+                      <textarea
                         className="todo-edit"
                         value={editing.value}
                         maxLength={200}
+                        rows={1}
                         autoFocus
                         aria-label="Task name"
                         onFocus={(e) => {
                           skipBlur.current = false
                           e.currentTarget.select()
                         }}
-                        onChange={(e) => setEditing({ id: t.id, value: e.target.value })}
+                        // A task is one line: pasted line breaks become spaces
+                        onChange={(e) =>
+                          setEditing({ id: t.id, value: e.target.value.replace(/\s*\n\s*/g, ' ') })
+                        }
                         onBlur={() => {
                           if (skipBlur.current) skipBlur.current = false
                           else void finishEdit(true)
@@ -338,6 +360,7 @@ export function TodoDock(): React.JSX.Element {
                         onKeyDown={(e) => {
                           e.stopPropagation()
                           if (e.key === 'Enter' || e.key === 'Escape') {
+                            e.preventDefault()
                             skipBlur.current = true
                             void finishEdit(e.key === 'Enter')
                           }

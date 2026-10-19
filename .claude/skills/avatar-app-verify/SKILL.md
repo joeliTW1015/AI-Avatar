@@ -21,7 +21,7 @@ Screenshots land in `$SHOTS` (default `/tmp/ai-avatar-shots`).
 
 ## 2. Step reference
 
-Each step is an object; keys run in this order: `wait`, `type`, `fill`, `key`, `click`, `waitFor`,
+Each step is an object; keys run in this order: `wait`, `type`, `fill`, `key`, `click`, `mouse`, `waitFor`,
 `approveUntilResult`/`denyUntilResult`, `dictateFile`, `eval`, `mainEval`, `shot`.
 
 | key | meaning |
@@ -31,6 +31,7 @@ Each step is an object; keys run in this order: `wait`, `type`, `fill`, `key`, `
 | `fill: ["selector", "text"]` | fill another field (e.g. `.plan-foot textarea`) |
 | `key: "Control+g"` | keypress (`Control+o` Sessions, `Control+g` Git, `Control+e` Extensions, `Control+u` Usage, `Control+Comma` Settings, `Control+m` mic, `Escape`) |
 | `click: "selector"` | Playwright selector, e.g. `button:has-text(\"Generate message\")` |
+| `mouse: [["move",x,y,steps?],["down"],["up"],["dblclick",x,y],["wait",ms]]` | real pointer input in CSS px (drags, double-clicks); `sendInputEvent` drags do not reach React pointer handlers |
 | `waitFor: "selector"`, `timeout` | e.g. `.entry-result` = the turn finished |
 | `approveUntilResult` / `denyUntilResult` | answer every permission dial until a new result appears (plans need `click` on `button:has-text(\"Approve · Accept Edits\")`) |
 | `dictateFile: "/path.wav"` | run the dictation pipeline (STT + polish) on a file |

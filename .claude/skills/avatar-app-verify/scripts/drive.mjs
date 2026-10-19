@@ -95,6 +95,14 @@ for (const s of steps) {
     if (s.fill) await page.fill(s.fill[0], s.fill[1])
     if (s.key) await page.keyboard.press(s.key)
     if (s.click) await page.click(s.click)
+    // [["move", x, y, steps?], ["down"], ["up"], ["dblclick", x, y], ["wait", ms]] in CSS px
+    if (s.mouse)
+      for (const [op, a, b, c] of s.mouse) {
+        if (op === 'move') await page.mouse.move(a, b, { steps: c ?? 1 })
+        else if (op === 'down' || op === 'up') await page.mouse[op]()
+        else if (op === 'dblclick') await page.mouse.dblclick(a, b)
+        else if (op === 'wait') await page.waitForTimeout(a)
+      }
     if (s.waitFor) await page.waitForSelector(s.waitFor, { timeout: s.timeout ?? 120000 })
     if (s.approveUntilResult || s.denyUntilResult) {
       const end = Date.now() + (s.timeout ?? 180000)

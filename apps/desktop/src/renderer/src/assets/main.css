@@ -5717,15 +5717,24 @@ html.pet body {
   border-width: 0 2px 2px 0;
   transform: rotate(40deg);
 }
+/* Wraps like the task text and grows with it */
 .todo-edit {
+  display: block;
+  width: 100%;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
+  box-sizing: border-box;
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 2px 6px;
   border: 1px solid var(--signal);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  field-sizing: content;
+  resize: none;
   outline: none;
   user-select: text;
   cursor: text;
