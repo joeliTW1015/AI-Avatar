@@ -49,6 +49,16 @@
   - 備案：yt-dlp 抽音訊走現有 `music://` 管線，整合最完整（ducking、音量、MCP 工具全部沿用），但違反 YouTube ToS、直連網址會過期、yt-dlp 要常更新，僅限個人使用。
   - 利：官方嵌入合規；弊：廣告、部分影片禁止嵌入（錯誤 101/150）、要有 fallback 提示。
 
+## 學習模式（2026-10-18 討論）
+
+- **瀏覽互動式 HTML/JS 網頁（M）**：
+  - 現況：`.html`/`.js` 在 study 只能當原始碼看（`CodeReader`）；已有 `studydoc://<session>/<路徑>` 協定可提供資料夾內的檔案。
+  - 做法：新增 `HtmlReader`，用 `<iframe src="studydoc://…">` 顯示，工具列「預覽 / 原始碼」切換；相對引用的 js、css、圖片自動走同一協定。
+  - 安全：`sandbox="allow-scripts"`，不加 `allow-same-origin`，頁面碰不到 `window.avatar` 與 app DOM；CSP 加 `frame-src studydoc:`，`serveDocFile` 對 HTML 回應加專屬 CSP（只允許 `studydoc:`、`data:`、`blob:`，不連外網）。
+  - 檔案變動沿用既有 `rev` 機制自動重新載入，AI 改完頁面即時更新。
+  - 限制：CDN 函式庫（如 Chart.js）載不進來，需內嵌或做成開關；sandbox 下 `localStorage` 受限；iframe 內無法標註、高亮。
+  - 之後再加：iframe 內選取文字問 Chloe（`postMessage` 橋接）。
+
 ## 遠端使用（2026-10-04 研究）
 
 目標：用手機或筆電打開這個 APP 的介面，模型、TTS、STT、Claude Code 都還是跑在這台 PC 上。

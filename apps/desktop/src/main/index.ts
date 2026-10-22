@@ -626,6 +626,8 @@ app.whenReady().then(() => {
   /** Pages that continue by themselves when a plan usage limit lifts, and when that is expected */
   const autoResume = new Map<string, ReturnType<typeof setTimeout> | null>()
   const limitResets = new Map<string, string | null>()
+  /** Pages where the user cancelled the automatic continue (until their next successful turn) */
+  const resumeOptOut = new Set<string>()
   const cancelResume = (id: string): void => {
     const t = autoResume.get(id)
     if (t) clearTimeout(t)
@@ -664,11 +666,18 @@ app.whenReady().then(() => {
       if (limits.observe(ev)) return
       if (ev.t === 'limit-hit') {
         limitResets.set(page.id, ev.resetsAt)
-        // Waiting for usage was asked for: keep waiting (the reset time may have moved)
-        if (autoResume.has(page.id)) scheduleResume(page.id, ev.resetsAt)
+        // Continuing is the default; keep waiting too when the reset time moved
+        if (!resumeOptOut.has(page.id)) {
+          const first = !autoResume.has(page.id)
+          scheduleResume(page.id, ev.resetsAt)
+          if (first) rt.narrator.limitLine('limitAuto')
+        }
         ev.auto = autoResume.has(page.id)
       }
-      if (ev.t === 'result' && !ev.isError) autoResume.delete(page.id)
+      if (ev.t === 'result' && !ev.isError) {
+        autoResume.delete(page.id)
+        resumeOptOut.delete(page.id)
+      }
       send('claude:event', ev, page.id)
       const ref = pageRef(page)
       rt.narrator.handle(ev, ref)
@@ -1539,9 +1548,11 @@ app.whenReady().then(() => {
   ipcMain.handle('claude:auto-resume', (_e, on: boolean, pageId?: string) => {
     const page = pages.pick(pageId)
     if (!on) {
+      resumeOptOut.add(page.id)
       cancelResume(page.id)
       return
     }
+    resumeOptOut.delete(page.id)
     scheduleResume(page.id, limitResets.get(page.id) ?? null)
     rt.narrator.limitLine('limitAuto')
   })

@@ -249,7 +249,9 @@ function LimitCard({ item }: { item: Extract<LogItem, { kind: 'limit' }> }): Rea
         className={item.auto ? 'btn' : 'btn btn-primary'}
         onClick={() => useStore.getState().setLimitAuto(item.id, !item.auto)}
       >
-        {item.auto ? 'Waiting… cancel auto-continue' : 'Continue automatically when usage returns'}
+        {item.auto
+          ? 'Continuing when usage returns — cancel'
+          : 'Continue automatically when usage returns'}
       </button>
     </div>
   )
