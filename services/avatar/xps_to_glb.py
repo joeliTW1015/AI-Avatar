@@ -29,6 +29,9 @@ PROFILES = {
         # The head texture's freckles and moles read as aged skin: even them out, but leave the
         # painted features alone (u0, u1, v0, v1 of eyes + brows, lips, nostrils; image top-down).
         "clean_skin": [(0.22, 0.78, 0.645, 0.82), (0.36, 0.64, 0.33, 0.43), (0.42, 0.58, 0.43, 0.47)],
+        # The rip rests with the lips slightly parted (reads as gaping): close them into the rest
+        # pose (a softer PP), so every shape and the runtime jaw start from a closed mouth.
+        "rest_face": lambda: {**upper_lip(0.0006, -0.001), **lower_lip(0.0006, 0.0014)},
     },
 }
 PROFILE = PROFILES.get(argv[2].lower() if len(argv) > 2 else "", {})
@@ -643,6 +646,8 @@ def to_t_pose(arm, meshes):
     right = ["UpperArm_L" if mislabelled else "UpperArm_R", "Forearm_R", "Hand_R", "Bip_FMiddle01_R"]
     align_chain(arm, left, Vector((1, 0, 0)))
     align_chain(arm, right, Vector((-1, 0, 0)))
+    if "rest_face" in PROFILE:
+        apply_expression(arm, with_inner(PROFILE["rest_face"]()))
     bpy.context.view_layer.objects.active = None
     for ob in meshes:
         bpy.context.view_layer.objects.active = ob
