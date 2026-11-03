@@ -6079,6 +6079,37 @@ html.pet body {
 }
 
 /* The music library picker (MusicPicker), under the bar */
+.music-vol {
+  position: relative;
+  display: inline-flex;
+}
+.music-vol-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: -4px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #c9d1da;
+  box-shadow: 0 10px 28px rgba(28, 36, 48, 0.16);
+  color: #1c2430;
+  animation: unfold 200ms var(--ease) both;
+}
+.music-vol-pop input {
+  width: 120px;
+  accent-color: #2f8fd8;
+}
+.music-vol-pop .label {
+  min-width: 30px;
+  text-align: right;
+}
+.music-bar:has(.music-vol-pop) {
+  z-index: 5;
+}
+
 .music-picker {
   /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
   --surface: #fff;

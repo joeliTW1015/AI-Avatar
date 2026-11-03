@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MusicAction } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { errText } from './tabs'
@@ -15,7 +15,10 @@ const ICONS: Record<string, string> = {
     'M2 4.5h2.6l5 7H12v-1.6l2.5 2.3L12 14.5v-1.5H8.8l-5-7H2zM12 2v1.5H8.8L7.4 5.5 6.5 4.3 8 2.5h4V1l2.5 2.3L12 5.6zM2 11.5h1.8l1.4-2 .9 1.2L4.6 13H2z',
   order: 'M2 4h9v1.5H2zM2 7.3h9v1.5H2zM2 10.5h6V12H2zM12 8.5v5l3-2.5z',
   library:
-    'M2 3h8v1.5H2zM2 6.3h8v1.5H2zM2 9.5h5V11H2zM13 2.5v7.2a2 2 0 1 1-1.5-1.9V2.5zM10.5 2.5H14V4h-3.5z'
+    'M2 3h8v1.5H2zM2 6.3h8v1.5H2zM2 9.5h5V11H2zM13 2.5v7.2a2 2 0 1 1-1.5-1.9V2.5zM10.5 2.5H14V4h-3.5z',
+  volume:
+    'M2 6h2.6L8 3v10L4.6 10H2zM10 5.5a3.5 3.5 0 0 1 0 5l-.9-.9a2.2 2.2 0 0 0 0-3.2zM11.8 3.7a6 6 0 0 1 0 8.6l-.9-.9a4.7 4.7 0 0 0 0-6.8z',
+  mute: 'M2 6h2.6L8 3v10L4.6 10H2zM10 6l4 4-.9.9-4-4zM14 6l-4 4 .9.9 4-4z'
 }
 
 function Icon({ name }: { name: string }): React.JSX.Element {
@@ -128,6 +131,55 @@ function MusicExtras(): React.JSX.Element {
   )
 }
 
+/** Volume button with a pop-up slider (closes on an outside click or Escape) */
+function VolumeButton(): React.JSX.Element {
+  const volume = useStore((s) => s.settings?.music.volume ?? 0.6)
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent): void => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('keydown', key)
+    }
+  }, [open])
+  return (
+    <span className="music-vol" ref={root}>
+      <button
+        className="music-btn"
+        aria-pressed={open}
+        aria-label="Music volume"
+        title={`Music volume ${Math.round(volume * 100)}%`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name={volume === 0 ? 'mute' : 'volume'} />
+      </button>
+      {open && (
+        <div className="music-vol-pop">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            aria-label="Music volume"
+            onChange={(e) => void window.api.updateSettings({ music: { volume: +e.target.value } })}
+          />
+          <span className="label">{Math.round(volume * 100)}%</span>
+        </div>
+      )}
+    </span>
+  )
+}
+
 /** The library button and its pop-up picker */
 function PickButton(): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -206,6 +258,7 @@ export function MusicBar({ compact = false }: { compact?: boolean }): React.JSX.
         <button className="music-btn" onClick={() => act('next')} aria-label="Next">
           <Icon name="next" />
         </button>
+        {!compact && <VolumeButton />}
         {!compact && <PickButton />}
       </span>
       {!compact && <MusicProgress />}
