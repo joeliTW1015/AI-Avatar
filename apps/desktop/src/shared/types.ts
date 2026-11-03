@@ -623,6 +623,9 @@ export interface StudyHighlight {
   page: number
   /** PDF: boxes on the page as fractions of its width / height [x, y, w, h] */
   rects: [number, number, number, number][]
+  /** PDF: 2 = rects measured on a text layer that lines up with the page; older ones are
+   *  measured again from their text */
+  v?: 2
   /** The highlighted text (Markdown: searched for when `at` no longer fits) */
   text: string
   /** Markdown: position in the rendered text (characters without whitespace) and the text there,

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 // Electron's V8, which the legacy builds polyfill.
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import type { TextItem } from 'pdfjs-dist/types/src/display/api'
 import {
   EventBus,
   PDFFindController,
@@ -38,7 +39,8 @@ export function PdfReader({
   onPos,
   onView,
   onText,
-  onHighlightClick
+  onHighlightClick,
+  onRemeasure
 }: {
   data: ArrayBuffer
   startPage?: number
@@ -52,6 +54,8 @@ export function PdfReader({
   /** The text of every page, once (for the tutor's index) */
   onText?: (pages: string[]) => void
   onHighlightClick: (id: string, at: { x: number; y: number }) => void
+  /** An older highlight measured again from its text (see StudyHighlight.v) */
+  onRemeasure?: (id: string, rects: StudyHighlight['rects']) => void
 }): React.JSX.Element {
   const owner = useId()
   const box = useRef<HTMLDivElement>(null)
@@ -60,10 +64,35 @@ export function PdfReader({
   const pdfDoc = useRef<PDFDocumentProxy | null>(null)
   const hl = useRef(highlights)
   const [error, setError] = useState<string | null>(null)
-  const cb = useRef({ onReady, onPos, onView, onText, onHighlightClick })
+  const cb = useRef({ onReady, onPos, onView, onText, onHighlightClick, onRemeasure })
   useEffect(() => {
-    cb.current = { onReady, onPos, onView, onText, onHighlightClick }
+    cb.current = { onReady, onPos, onView, onText, onHighlightClick, onRemeasure }
   })
+
+  /**
+   * Highlights saved while the text layer sat off the page (before v 2) are found again by their
+   * text on a freshly drawn page and their boxes measured anew.
+   */
+  const remeasure = (n: number): void => {
+    const pageEl = box.current?.querySelector<HTMLElement>(`.page[data-page-number="${n}"]`)
+    const layer = pageEl?.querySelector('.textLayer')
+    if (!pageEl || !layer) return
+    const bb = pageEl.getBoundingClientRect()
+    const left = bb.left + pageEl.clientLeft
+    const top = bb.top + pageEl.clientTop
+    const w = pageEl.clientWidth
+    const h = pageEl.clientHeight
+    for (const x of hl.current) {
+      if (x.page !== n || x.v) continue
+      const found = findRange(layer, x.text)
+      if (!found) continue
+      const rects: StudyHighlight['rects'] = []
+      for (const r of found.range.getClientRects())
+        if (r.width >= 1 && r.height >= 1)
+          rects.push([(r.left - left) / w, (r.top - top) / h, r.width / w, r.height / h])
+      if (rects.length) cb.current.onRemeasure?.(x.id, rects)
+    }
+  }
 
   /** Boxes for the stored highlights on every rendered page */
   const drawHighlights = (): void => {
@@ -154,6 +183,7 @@ export function PdfReader({
     )
     eventBus.on('pagerendered', drawHighlights)
     eventBus.on('textlayerrendered', (e: { pageNumber: number }) => {
+      remeasure(e.pageNumber)
       drawHighlights()
       // The page being read aloud was just (re)drawn: mark its sentence again.
       if (reading && reading.page === e.pageNumber) markReading(reading.page, readingText)
@@ -171,6 +201,36 @@ export function PdfReader({
       const page = await pdfDoc.current!.getPage(n)
       const tc = await page.getTextContent()
       return tc.items.map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : '')).join('')
+    }
+
+    /**
+     * A page's text for reading aloud: only print at the main text's size or larger — footnotes,
+     * captions, tables and superscript marks are left out, as are sideways text (arXiv stamps)
+     * and page numbers.
+     */
+    const spokenText = async (n: number): Promise<string> => {
+      const page = await pdfDoc.current!.getPage(n)
+      const [, y0, , y1] = page.view
+      const margin = (y1 - y0) * 0.07
+      const items = (await page.getTextContent()).items.filter(
+        (it): it is TextItem =>
+          'str' in it &&
+          it.transform[0] > 0 &&
+          Math.abs(it.transform[1]) < 0.01 &&
+          !(
+            /^\s*\d+\s*$/.test(it.str) &&
+            (it.transform[5] < y0 + margin || it.transform[5] > y1 - margin)
+          )
+      )
+      const size = (it: (typeof items)[number]): number =>
+        Math.round(Math.hypot(it.transform[2], it.transform[3]) * 2) / 2
+      const weight = new Map<number, number>()
+      for (const it of items) weight.set(size(it), (weight.get(size(it)) ?? 0) + it.str.length)
+      const body = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0
+      // A left-out mark still parts the words around it.
+      return items
+        .map((it) => (size(it) < body * 0.95 ? ' ' : it.str) + (it.hasEOL ? '\n' : ''))
+        .join('')
     }
 
     const handle: ReaderHandle = {
@@ -200,7 +260,7 @@ export function PdfReader({
       readFrom: async () => {
         const out: ReadChunk[] = []
         for (let n = v.currentPageNumber; n <= v.pagesCount; n++)
-          out.push(...chunk(await pageText(n), n))
+          out.push(...chunk(await spokenText(n), n))
         return out
       },
       showReading: (c) => {

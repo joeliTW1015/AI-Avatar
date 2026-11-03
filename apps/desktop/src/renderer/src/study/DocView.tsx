@@ -20,7 +20,7 @@ import { PdfReader } from './PdfReader'
 import type { OutlineItem, ReaderHandle } from './reader'
 import type { Jump } from './StudyReader'
 import { studyKind } from '../../../shared/studyFiles'
-import { chunk, flatOffsets, readableText, type ReadChunk } from './text'
+import { chunk, flatOffsets, readableText, spoken, type ReadChunk } from './text'
 
 const uid = (): string => Math.random().toString(36).slice(2, 10)
 
@@ -241,7 +241,7 @@ export function DocView({
       await window.api.studyRead(
         page.id,
         rel,
-        chunks.map((c) => c.text),
+        chunks.map((c) => spoken(c.text)),
         full ? { from, to } : undefined
       )
     } catch (err) {
@@ -328,6 +328,7 @@ export function DocView({
       id: uid(),
       page: sel.page,
       rects: sel.rects,
+      ...(sel.page ? { v: 2 as const } : {}),
       text: sel.text,
       ...(sel.anchor ?? {}),
       createdAt: Date.now()
@@ -707,6 +708,12 @@ export function DocView({
                 : (texts) => void window.api.studyIndex(page.id, rel, texts).catch(() => {})
             }
             onHighlightClick={onHighlightClick}
+            onRemeasure={(id, rects) =>
+              update((a) => ({
+                ...a,
+                highlights: a.highlights.map((h) => (h.id === id ? { ...h, rects, v: 2 } : h))
+              }))
+            }
           />
         )}
         {doc?.kind === 'md' && ann && (

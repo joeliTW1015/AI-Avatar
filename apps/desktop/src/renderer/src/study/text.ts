@@ -11,12 +11,15 @@ const CHUNK_CHARS = 220
 /** Split text into sentences (English and CJK punctuation). */
 export function sentences(text: string): string[] {
   const clean = text
-    .replace(/-\n(?=\p{Ll})/gu, '') // words hyphenated across lines
+    .replace(/-\s*\n\s*(?=\p{Ll})/gu, '') // words hyphenated across lines
     .replace(/\s+/g, ' ')
     .trim()
   if (!clean) return []
+  // Not after abbreviations such as "Fig. 2" or "et al. (2020)".
   return clean
-    .split(/(?<=[.!?。！？；])\s+(?=[\p{Lu}\p{N}("“'\p{Script=Han}])|(?<=[。！？；])/u)
+    .split(
+      /(?<=[.!?。！？；])(?<!\b(?:Figs?|Tabs?|Eqs?|Secs?|Refs?|No|vs|al|e\.g|i\.e|cf)\.)\s+(?=[\p{Lu}\p{N}("“'\p{Script=Han}])|(?<=[。！？；])/u
+    )
     .map((s) => s.trim())
     .filter(Boolean)
 }
@@ -35,6 +38,19 @@ export function chunk(text: string, page = 0): ReadChunk[] {
   }
   if (cur) out.push({ page, text: cur })
   return out
+}
+
+/**
+ * What is said for a chunk: without citations — numeric ([12], [4, 40], [31–33]) and author-year
+ * ((Smith et al., 2020; Lee, 2021)) — which only interrupt a sentence read aloud.
+ */
+export function spoken(text: string): string {
+  return text
+    .replace(/\s*\[\d+(?:\s*[-–,]\s*\d+)*\]/g, '')
+    .replace(/\s*\(([^()]{0,200})\)/g, (m, inner: string) =>
+      /\bet al\b|\p{Lu}[\p{L}'-]+,? (?:19|20)\d{2}[a-z]?\b/u.test(inner) ? '' : m
+    )
+    .replace(/\s+([.,;:!?])/g, '$1')
 }
 
 /** Text without whitespace, with each character's text node and offset (for finding passages). */
