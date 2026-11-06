@@ -40,6 +40,7 @@ import { useWake } from './voice/useWake'
 import { useGamepad } from './gamepad/useGamepad'
 import { useBusyWatchdog } from './store/useBusyWatchdog'
 import { PadHints } from './gamepad/PadHints'
+import { useDarkTheme } from './theme'
 
 /** Ctrl+W: a study page's reader closes its focused file first (it cancels the event), else the page. */
 function closeKey(): void {
@@ -146,13 +147,18 @@ function App(): React.JSX.Element {
   )
   const pip = useStore((s) => s.studyPip)
   const stage3d = useStore((s) => s.settings?.ui.stage3d ?? true)
+  const darkTheme = useDarkTheme()
+  // The HUD over the stage reads against the scene; with the 3D stage off or the study reader
+  // covering it, against the app theme.
+  const overScene = stage3d && !(mode === 'study' && studyView !== 'chat')
+  const stageTone = (overScene ? darkStage : darkTheme) ? 'dark' : 'light'
 
   return (
     <div className="app" data-mode={mode} data-study-view={studyView} data-pip={pip ? '1' : '0'}>
       <section
         className="stage"
         aria-label="Avatar"
-        data-tone={darkStage && stage3d ? 'dark' : undefined}
+        data-tone={stageTone}
         data-stage3d={stage3d ? '1' : '0'}
       >
         {/* The 3D stage switched off remounts without WebGL, so it holds no GPU memory. */}

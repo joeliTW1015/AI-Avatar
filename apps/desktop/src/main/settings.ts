@@ -70,6 +70,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     pinnedCommands: ['compact', 'clear', 'review'],
     showModel: true,
     stage3d: true,
+    theme: 'system',
+    glass: true,
     muteAll: false,
     followCursor: true,
     scene: 'window-light',

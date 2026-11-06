@@ -1,5 +1,6 @@
 import { runUiAction } from '../hud/uiActions'
 import { useEffect } from 'react'
+import { useTheme } from '../theme'
 import { logOf, useStore } from './store'
 
 /**
@@ -7,6 +8,7 @@ import { logOf, useStore } from './store'
  * load the initial state. Used by every window: the full app and the pet.
  */
 export function useBridge(): void {
+  useTheme()
   useEffect(() => {
     const s = useStore.getState()
     const offs = [

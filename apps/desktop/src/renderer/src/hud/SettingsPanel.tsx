@@ -385,6 +385,7 @@ function SettingsDialog({
             {page === 'services' && <ServicesPage {...tabProps} />}
             {page === 'volume' && <VolumePage {...tabProps} />}
             {page === 'alarm' && <AlarmPage {...tabProps} />}
+            {page === 'appearance' && <AppearancePage {...tabProps} />}
             {page === 'background' && <BackgroundPage {...tabProps} />}
             {page === 'library' && <LibraryPage {...tabProps} />}
             {page === 'avatar' && <AvatarPage {...tabProps} />}
@@ -1084,6 +1085,35 @@ function AdjustButton({ id, set }: { id: SceneId; set: TabProps['set'] }): React
     >
       Adjust
     </button>
+  )
+}
+
+function AppearancePage({ settings, set }: TabProps): React.JSX.Element {
+  return (
+    <>
+      <div className="settings-grid">
+        <Field
+          label="主題"
+          hint="跟隨系統：照桌面（COSMIC）的深淺色切換；深色用 Tokyo Night 配色。舞台上的文字仍依場景明暗調整"
+        >
+          <Segmented
+            label="主題"
+            value={settings.ui.theme}
+            options={[
+              { value: 'system', label: '跟隨系統' },
+              { value: 'light', label: '淺色' },
+              { value: 'dark', label: '深色' }
+            ]}
+            onChange={(theme) => set('ui', { theme })}
+          />
+        </Field>
+      </div>
+      <Toggle
+        checked={settings.ui.glass}
+        onChange={(glass) => set('ui', { glass })}
+        label="毛玻璃效果（浮在舞台上的卡片、選單、抽屜與對話框半透明並模糊背景；關閉改為實心，較省 GPU）"
+      />
+    </>
   )
 }
 

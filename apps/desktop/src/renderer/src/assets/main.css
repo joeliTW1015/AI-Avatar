@@ -1,25 +1,57 @@
-/* Design tokens — light, clinical "android interface" look. One accent, amber and red reserved for status. */
+/* Design tokens — light, clinical "android interface" look. One accent, amber and red reserved for status.
+   Two layers: --app-* is the theme's palette (light here, Tokyo Night below); the public tokens
+   (--ink, --surface…) point at it. The stage swaps the public ones to suit its scene, and panels
+   that must follow the app theme wherever they sit reset them with `--ink: var(--app-ink)`… */
 :root {
-  /* A light-only UI: form controls must not take the desktop's dark theme colours (on Linux
-     inputs otherwise get the GTK theme's light text on our white fields). */
+  /* Form controls take the app's scheme, not the desktop's (main sets nativeTheme to match). */
   color-scheme: light;
-  --paper: #eef1f4;
-  --paper-deep: #dfe4ea;
-  --panel: rgba(255, 255, 255, 0.78);
-  --panel-dense: rgba(255, 255, 255, 0.9);
-  --panel-solid: #ffffff;
+  --app-paper: #eef1f4;
+  --app-paper-deep: #dfe4ea;
+  /* Gradient tops, code blocks */
+  --app-paper-hi: #f6f8fa;
+  --app-panel-solid: #ffffff;
+  --app-surface: #fff;
+  /* Text fields and other inset wells */
+  --app-field: #fbfcfd;
+  --app-ink: #1c2430;
+  --app-graphite: #66717f;
+  --app-mist: #7f8a97;
+  --app-hairline: #c9d1da;
+  --app-hairline-soft: #e1e6ec;
+  --app-signal: #2f8fd8;
+  --app-signal-soft: rgba(47, 143, 216, 0.1);
+  --app-amber: #e0a01c;
+  --app-alert: #d8433a;
+  --app-ok: #2f8fd8;
+  --app-add: var(--add);
+
+  /* Glass: how much of the panel colour covers what is behind (HUD cards over the stage,
+     dialogs and drawers, the veil behind dialogs) and the blur that frosts it. */
+  --hud-a: 72%;
+  --glass-a: 80%;
+  --veil-a: 50%;
+  --glass-blur: blur(16px) saturate(1.4);
+
+  --paper: var(--app-paper);
+  --paper-deep: var(--app-paper-deep);
+  --paper-hi: var(--app-paper-hi);
+  --panel-solid: var(--app-panel-solid);
+  --panel: color-mix(in srgb, var(--app-panel-solid) var(--hud-a), transparent);
+  --panel-dense: color-mix(in srgb, var(--app-panel-solid) 90%, transparent);
   /* Fields, chips and white cards: dark on dark scenes (the stage swaps it) */
-  --surface: #fff;
-  --ink: #1c2430;
-  --graphite: #66717f;
-  --mist: #7f8a97;
-  --hairline: #c9d1da;
-  --hairline-soft: #e1e6ec;
-  --signal: #2f8fd8;
-  --signal-soft: rgba(47, 143, 216, 0.1);
-  --amber: #e0a01c;
-  --alert: #d8433a;
-  --ok: #2f8fd8;
+  --surface: var(--app-surface);
+  --field: var(--app-field);
+  --ink: var(--app-ink);
+  --graphite: var(--app-graphite);
+  --mist: var(--app-mist);
+  --hairline: var(--app-hairline);
+  --hairline-soft: var(--app-hairline-soft);
+  --signal: var(--app-signal);
+  --signal-soft: var(--app-signal-soft);
+  --amber: var(--app-amber);
+  --alert: var(--app-alert);
+  --ok: var(--app-ok);
+  --add: var(--app-add);
 
   --font-display: 'Barlow Condensed', 'Noto Sans CJK TC', 'Noto Sans TC', sans-serif;
   --font-body: 'Barlow', 'Noto Sans CJK TC', 'Noto Sans TC', 'PingFang TC', sans-serif;
@@ -27,6 +59,69 @@
 
   --track-wide: 0.18em;
   --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+
+/* Dark theme: the desktop's Tokyo Night (deep space) palette */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --app-paper: #0c1020;
+  --app-paper-deep: #090c18;
+  --app-paper-hi: #10152a;
+  --app-panel-solid: #111628;
+  --app-surface: #182036;
+  --app-field: #0e1324;
+  --app-ink: #c8d3ea;
+  --app-graphite: #a9b6cf;
+  --app-mist: #8b9bb8;
+  --app-hairline: #2b3654;
+  --app-hairline-soft: #1a2238;
+  --app-signal: #4a90d9;
+  --app-signal-soft: rgba(74, 144, 217, 0.16);
+  --app-amber: #d9b77e;
+  --app-alert: #e06c86;
+  --app-ok: #4a90d9;
+  --app-add: #8fbf7a;
+  --hud-a: 68%;
+  --glass-a: 78%;
+  --veil-a: 45%;
+}
+:root[data-theme='dark'] ::selection {
+  background: #1e2f4f;
+}
+/* The pet window is transparent: nothing of the desktop gets blurred, so its panels stay denser. */
+:root.pet {
+  --hud-a: 90%;
+}
+/* Glass off: solid panels, nothing blurred (saves the GPU) */
+:root[data-glass='0'] {
+  --hud-a: 94%;
+  --glass-a: 100%;
+  --veil-a: 80%;
+  --glass-blur: none;
+}
+
+/* Panels that follow the app theme wherever they sit (the stage swaps the tokens for its scene) */
+.nav-menu,
+.music-picker,
+.music-vol-pop,
+.study-reader,
+:root[data-theme='dark'] .stage[data-tone='dark'] {
+  --paper: var(--app-paper);
+  --paper-deep: var(--app-paper-deep);
+  --paper-hi: var(--app-paper-hi);
+  --panel-solid: var(--app-panel-solid);
+  --panel: color-mix(in srgb, var(--app-panel-solid) var(--hud-a), transparent);
+  --panel-dense: color-mix(in srgb, var(--app-panel-solid) 90%, transparent);
+  --surface: var(--app-surface);
+  --field: var(--app-field);
+  --ink: var(--app-ink);
+  --graphite: var(--app-graphite);
+  --mist: var(--app-mist);
+  --hairline: var(--app-hairline);
+  --hairline-soft: var(--app-hairline-soft);
+  --signal: var(--app-signal);
+  --signal-soft: var(--app-signal-soft);
+  color: var(--ink);
 }
 
 * {
@@ -141,9 +236,25 @@ button {
   height: 100%;
 }
 
-/* 3D stage off: plain light grey, a blue ring that swells with her voice, no mouse camera */
+/* 3D stage off: plain light grey (deep blue in the dark theme), a blue ring that swells with her
+   voice, no mouse camera */
 .stage[data-stage3d='0'] {
   background: #e9ecef;
+}
+:root[data-theme='dark'] .stage {
+  background:
+    radial-gradient(
+      ellipse 60% 55% at 50% 42%,
+      rgba(74, 144, 217, 0.08) 0%,
+      rgba(74, 144, 217, 0) 70%
+    ),
+    radial-gradient(circle at 1px 1px, rgba(200, 211, 234, 0.05) 1px, transparent 0) 0 0 / 22px 22px,
+    linear-gradient(
+      180deg,
+      var(--app-paper-hi) 0%,
+      var(--app-paper) 55%,
+      var(--app-paper-deep) 100%
+    );
 }
 .stage[data-stage3d='0'] > canvas {
   visibility: hidden;
@@ -211,7 +322,7 @@ button {
   height: 260px;
   z-index: 6;
   border: 1px solid var(--hairline);
-  background: linear-gradient(180deg, #f1f3f5, #e3e7ea);
+  background: linear-gradient(180deg, var(--paper-hi), var(--paper-deep));
 }
 .app[data-mode='study']:not([data-study-view='chat']) .voice-ring {
   width: 110px;
@@ -351,15 +462,7 @@ button {
   flex-shrink: 0;
 }
 .nav-menu {
-  /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
-  --surface: #fff;
-  --ink: #1c2430;
-  --graphite: #66717f;
-  --mist: #7f8a97;
-  --hairline: #c9d1da;
-  --hairline-soft: #e1e6ec;
-  --signal: #2f8fd8;
-  --signal-soft: rgba(47, 143, 216, 0.1);
+  /* The app theme's panel, even over a scene of the other tone (tokens reset at the top) */
   position: absolute;
   top: calc(100% + 8px);
   left: -10px;
@@ -367,7 +470,8 @@ button {
   min-width: 180px;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) var(--glass-a), transparent);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   color: var(--ink);
@@ -524,7 +628,7 @@ button {
   display: flex;
   align-items: stretch;
   background: var(--panel);
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   min-width: 220px;
   animation: toast-in 380ms var(--ease) both;
@@ -571,7 +675,7 @@ button {
   display: inline-block;
   padding: 8px 18px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border-top: 1px solid var(--hairline);
   border-bottom: 1px solid var(--hairline);
   font-size: 16px;
@@ -744,7 +848,7 @@ button {
   font-size: 12.5px;
   font-family: var(--font-mono);
   color: var(--ink);
-  background: #fbfcfd;
+  background: var(--field);
   border: 1px solid var(--hairline);
   padding: 3px 6px;
   outline: none;
@@ -1229,6 +1333,76 @@ body[data-resizing='1'] canvas {
   color: var(--ink, #1c2128);
   padding: 0;
 }
+/* Code colours in the dark theme (github.css is the light one): the desktop's Tokyo Night */
+:root[data-theme='dark'] {
+  .hljs {
+    color: var(--ink);
+  }
+  .hljs-doctag,
+  .hljs-keyword,
+  .hljs-meta .hljs-keyword,
+  .hljs-template-tag,
+  .hljs-template-variable,
+  .hljs-type,
+  .hljs-variable.language_ {
+    color: #a48fe0;
+  }
+  .hljs-title,
+  .hljs-title.class_,
+  .hljs-title.class_.inherited__,
+  .hljs-title.function_,
+  .hljs-section {
+    color: #6aa6e6;
+  }
+  .hljs-attr,
+  .hljs-attribute,
+  .hljs-literal,
+  .hljs-meta,
+  .hljs-number,
+  .hljs-operator,
+  .hljs-variable,
+  .hljs-selector-attr,
+  .hljs-selector-class,
+  .hljs-selector-id {
+    color: #e0956a;
+  }
+  .hljs-regexp,
+  .hljs-string,
+  .hljs-meta .hljs-string {
+    color: #8fbf7a;
+  }
+  .hljs-built_in,
+  .hljs-symbol {
+    color: #5fb3d4;
+  }
+  .hljs-comment,
+  .hljs-code,
+  .hljs-formula {
+    color: #5f6f8f;
+  }
+  .hljs-name,
+  .hljs-quote,
+  .hljs-selector-tag,
+  .hljs-selector-pseudo {
+    color: #e06c86;
+  }
+  .hljs-subst,
+  .hljs-emphasis,
+  .hljs-strong {
+    color: var(--ink);
+  }
+  .hljs-bullet {
+    color: #d9b77e;
+  }
+  .hljs-addition {
+    color: #8fbf7a;
+    background-color: rgba(143, 191, 122, 0.12);
+  }
+  .hljs-deletion {
+    color: #e06c86;
+    background-color: rgba(224, 108, 134, 0.12);
+  }
+}
 .md-table {
   max-width: 100%;
   overflow-x: auto;
@@ -1309,7 +1483,7 @@ body[data-resizing='1'] canvas {
 
 .tool {
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
 }
 .tool[data-nested='1'] {
   margin-left: 18px;
@@ -1503,8 +1677,8 @@ body[data-resizing='1'] canvas {
   z-index: 20;
   display: grid;
   place-items: center;
-  background: rgba(238, 241, 244, 0.72);
-  backdrop-filter: blur(3px);
+  background: color-mix(in srgb, var(--paper) var(--veil-a), transparent);
+  backdrop-filter: var(--glass-blur);
   animation: fade 200ms ease both;
 }
 .dial {
@@ -1532,10 +1706,10 @@ body[data-resizing='1'] canvas {
   height: 230px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.6),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 60%, transparent),
     0 0 0 11px var(--hairline-soft);
   display: grid;
   place-content: center;
@@ -1646,8 +1820,8 @@ body[data-resizing='1'] canvas {
   z-index: 30;
   display: grid;
   place-items: center;
-  background: rgba(238, 241, 244, 0.78);
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--paper) var(--veil-a), transparent);
+  backdrop-filter: var(--glass-blur);
   animation: fade 180ms ease both;
 }
 .settings {
@@ -1656,10 +1830,10 @@ body[data-resizing='1'] canvas {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 55%, transparent),
     0 0 0 11px var(--hairline-soft);
   animation: unfold 320ms var(--ease) both;
 }
@@ -1934,7 +2108,7 @@ body[data-resizing='1'] canvas {
   font: inherit;
   font-size: 13.5px;
   color: var(--ink);
-  background: #fbfcfd;
+  background: var(--field);
   border: 1px solid var(--hairline);
   padding: 7px 10px;
   outline: none;
@@ -2255,7 +2429,7 @@ body[data-resizing='1'] canvas {
   max-width: 240px;
   padding: 3px 6px 3px 3px;
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
 }
 .attachment img {
   width: 32px;
@@ -2311,8 +2485,8 @@ body[data-resizing='1'] canvas {
   position: fixed;
   inset: 0;
   z-index: 25;
-  background: rgba(238, 241, 244, 0.55);
-  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--paper) var(--veil-a), transparent);
+  backdrop-filter: var(--glass-blur);
   animation: fade 160ms ease both;
 }
 .drawer {
@@ -2323,10 +2497,10 @@ body[data-resizing='1'] canvas {
   width: min(560px, 92vw);
   display: flex;
   flex-direction: column;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border-right: 1px solid var(--hairline);
   box-shadow:
-    10px 0 0 rgba(255, 255, 255, 0.5),
+    10px 0 0 color-mix(in srgb, var(--panel-solid) 50%, transparent),
     11px 0 0 var(--hairline-soft);
   animation: drawer-in 280ms var(--ease) both;
 }
@@ -2355,7 +2529,7 @@ body[data-resizing='1'] canvas {
   font-size: 13.5px;
   padding: 6px 10px;
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
   outline: none;
 }
 .drawer-search:focus {
@@ -2515,7 +2689,7 @@ body[data-resizing='1'] canvas {
   font-size: 13px;
   padding: 5px 8px;
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
   color: var(--ink);
 }
 .git-sync {
@@ -2581,7 +2755,7 @@ body[data-resizing='1'] canvas {
 }
 .git-letter[data-l='A'],
 .git-letter[data-l='U'] {
-  color: #2e9e6a;
+  color: var(--add);
 }
 .git-letter[data-l='D'] {
   color: var(--alert);
@@ -2601,7 +2775,7 @@ body[data-resizing='1'] canvas {
   gap: 6px;
 }
 .git-add {
-  color: #2e9e6a;
+  color: var(--add);
 }
 .git-del {
   color: var(--alert);
@@ -2611,7 +2785,7 @@ body[data-resizing='1'] canvas {
   font-size: 12.5px;
   padding: 8px 10px;
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
   resize: vertical;
   outline: none;
   color: var(--ink);
@@ -2764,7 +2938,7 @@ body[data-resizing='1'] canvas {
   gap: 12px;
   padding: 14px;
   border: 1px solid var(--hairline);
-  background: #fbfcfd;
+  background: var(--field);
 }
 .btn[data-danger='1'] {
   color: var(--alert);
@@ -3041,10 +3215,10 @@ body[data-resizing='1'] canvas {
   height: min(860px, 90vh);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 55%, transparent),
     0 0 0 11px var(--hairline-soft);
   animation: unfold 320ms var(--ease) both;
 }
@@ -3086,10 +3260,10 @@ body[data-resizing='1'] canvas {
   max-height: 90vh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 55%, transparent),
     0 0 0 11px var(--hairline-soft);
   animation: unfold 320ms var(--ease) both;
 }
@@ -3167,7 +3341,7 @@ body[data-resizing='1'] canvas {
 [aria-checked='true'] > .ask-mark {
   border-color: var(--signal);
   background: var(--signal);
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 3px var(--panel-solid);
 }
 .ask-label {
   font-size: 14px;
@@ -3222,10 +3396,10 @@ body[data-resizing='1'] canvas {
   max-height: 86vh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 55%, transparent),
     0 0 0 11px var(--hairline-soft);
   animation: unfold 320ms var(--ease) both;
 }
@@ -3718,7 +3892,7 @@ html.pet body {
   gap: 2px;
   padding: 4px 6px 4px 12px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--hairline);
   -webkit-app-region: drag;
   /* Faint until the pointer is over the pet (hover can't be relied on over a drag region). */
@@ -3760,7 +3934,7 @@ html.pet body {
   bottom: 8px;
   display: flex;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
 }
 .pet-input:focus-within {
@@ -3815,7 +3989,7 @@ html.pet body {
   width: 100%;
   padding: 6px 8px 6px 12px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
   animation: unfold 240ms var(--ease) both;
@@ -3902,7 +4076,7 @@ html.pet body {
   max-width: 100%;
   padding: 4px 10px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   font-size: 13px;
   animation: unfold 240ms var(--ease) both;
@@ -3935,10 +4109,10 @@ html.pet body {
   height: min(640px, 88vh);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
-  background: var(--panel-solid);
+  background: color-mix(in srgb, var(--panel-solid) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow:
-    0 0 0 10px rgba(255, 255, 255, 0.55),
+    0 0 0 10px color-mix(in srgb, var(--panel-solid) 55%, transparent),
     0 0 0 11px var(--hairline-soft);
   animation: unfold 320ms var(--ease) both;
 }
@@ -3986,7 +4160,7 @@ html.pet body {
   gap: 10px;
   border: 1px solid var(--hairline);
   padding: 4px 4px 4px 10px;
-  background: #fbfcfd;
+  background: var(--field);
 }
 .path-value {
   flex: 1;
@@ -4180,9 +4354,9 @@ html.pet body {
   height: 260px;
   z-index: 6;
   border: 1px solid var(--hairline);
-  background: linear-gradient(180deg, #f6f8fa, var(--paper-deep));
+  background: linear-gradient(180deg, var(--paper-hi), var(--paper-deep));
   box-shadow:
-    0 0 0 4px rgba(255, 255, 255, 0.7),
+    0 0 0 4px color-mix(in srgb, var(--panel-solid) 70%, transparent),
     0 10px 30px rgba(28, 36, 48, 0.14);
 }
 .app[data-mode='study']:not([data-study-view='chat']) .stage-strip,
@@ -4246,7 +4420,7 @@ html.pet body {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.92);
+  background: color-mix(in srgb, var(--panel-solid) 92%, transparent);
   border-bottom: 1px solid var(--hairline);
 }
 .reader-bar .modes button {
@@ -4379,7 +4553,7 @@ html.pet body {
   width: 250px;
   overflow: auto;
   border-right: 1px solid var(--hairline);
-  background: rgba(255, 255, 255, 0.86);
+  background: color-mix(in srgb, var(--panel-solid) 86%, transparent);
   padding: 8px 0;
 }
 .reader-side-item {
@@ -4485,7 +4659,7 @@ html.pet body {
 .md-page pre {
   overflow: auto;
   padding: 10px 12px;
-  background: #f6f8fa;
+  background: var(--paper-hi);
   border: 1px solid var(--hairline-soft);
 }
 .md-page table {
@@ -4581,7 +4755,7 @@ html.pet body {
   min-height: 31px;
   overflow-x: auto;
   scrollbar-width: thin;
-  background: rgba(244, 246, 248, 0.92);
+  background: color-mix(in srgb, var(--paper-hi) 92%, transparent);
   border-bottom: 1px solid var(--hairline);
 }
 .file-tab {
@@ -4672,7 +4846,7 @@ html.pet body {
   flex-wrap: wrap;
   gap: 6px;
   padding: 5px 10px;
-  background: rgba(255, 255, 255, 0.92);
+  background: color-mix(in srgb, var(--panel-solid) 92%, transparent);
   border-bottom: 1px solid var(--hairline);
 }
 .doc-bar .btn-quiet[aria-pressed='true'] {
@@ -4934,7 +5108,7 @@ html.pet body {
   padding-right: 10px;
   text-align: right;
   color: var(--mist);
-  background: #fafbfc;
+  background: var(--field);
   border-right: 1px solid var(--hairline-soft);
   user-select: none;
 }
@@ -5322,7 +5496,8 @@ html.pet body {
   z-index: 26;
   width: min(420px, 92vw);
   transform: translateX(-50%);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) var(--glass-a), transparent);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   animation: unfold 220ms var(--ease) both;
@@ -5536,7 +5711,7 @@ html.pet body {
   padding: 0 8px;
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
-  background: rgba(255, 255, 255, 0.6);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
   color: var(--ink);
   font: inherit;
   font-size: 13px;
@@ -5920,7 +6095,7 @@ html.pet body {
   gap: 8px;
   padding: 5px 6px 5px 10px;
   background: var(--panel);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
 }
@@ -6092,15 +6267,16 @@ html.pet body {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  background: #fff;
-  border: 1px solid #c9d1da;
+  background: color-mix(in srgb, var(--surface) var(--glass-a), transparent);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline);
   box-shadow: 0 10px 28px rgba(28, 36, 48, 0.16);
-  color: #1c2430;
+  color: var(--ink);
   animation: unfold 200ms var(--ease) both;
 }
 .music-vol-pop input {
   width: 120px;
-  accent-color: #2f8fd8;
+  accent-color: var(--signal);
 }
 .music-vol-pop .label {
   min-width: 30px;
@@ -6111,17 +6287,8 @@ html.pet body {
 }
 
 .music-picker {
-  /* Always the light panel, even over a dark scene (the stage swaps these tokens) */
-  --surface: #fff;
-  --ink: #1c2430;
-  --graphite: #66717f;
-  --mist: #7f8a97;
-  --hairline: #c9d1da;
-  --hairline-soft: #e1e6ec;
-  --panel: rgba(255, 255, 255, 0.78);
-  --panel-solid: #ffffff;
-  --signal: #2f8fd8;
-  --signal-soft: rgba(47, 143, 216, 0.1);
+  /* The app theme's panel, even over a scene of the other tone (tokens reset at the top) */
+  backdrop-filter: var(--glass-blur);
   position: absolute;
   top: calc(100% + 6px);
   left: -2px;
@@ -6131,7 +6298,7 @@ html.pet body {
   max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) var(--glass-a), transparent);
   border: 1px solid var(--hairline);
   box-shadow: 0 14px 36px rgba(28, 36, 48, 0.16);
   color: var(--ink);
@@ -6401,19 +6568,42 @@ html.pet body {
   min-width: 160px;
 }
 
-/* Dark scenes (city night, fireplace, space, graphite, midnight): light HUD text, dark fades */
+/* Dark scenes (city night, fireplace, space, graphite, midnight): light HUD text, dark fades.
+   In the dark theme the app's own tokens are used instead (reset at the top). */
 .stage[data-tone='dark'] {
   --ink: #e9eef4;
   --graphite: #b6c1cc;
   --mist: #8d9aa8;
   --hairline: rgba(220, 230, 240, 0.28);
   --hairline-soft: rgba(220, 230, 240, 0.14);
-  --panel: rgba(14, 18, 26, 0.6);
+  --panel: color-mix(in srgb, #0e121a var(--hud-a), transparent);
   --panel-dense: rgba(14, 18, 26, 0.78);
   --panel-solid: #161b24;
   --surface: #1d2430;
+  --field: #161b24;
   --signal: #5fb0ee;
   --signal-soft: rgba(95, 176, 238, 0.16);
+  color: var(--ink);
+}
+/* Bright scenes in the dark theme: the HUD over them keeps the light tokens. */
+:root[data-theme='dark'] .stage[data-tone='light'] {
+  --paper: #eef1f4;
+  --paper-deep: #dfe4ea;
+  --paper-hi: #f6f8fa;
+  --panel-solid: #ffffff;
+  --panel: color-mix(in srgb, #fff var(--hud-a), transparent);
+  --panel-dense: rgba(255, 255, 255, 0.9);
+  --surface: #fff;
+  --field: #fbfcfd;
+  --ink: #1c2430;
+  --graphite: #66717f;
+  --mist: #7f8a97;
+  --hairline: #c9d1da;
+  --hairline-soft: #e1e6ec;
+  --signal: #2f8fd8;
+  --signal-soft: rgba(47, 143, 216, 0.1);
+  --amber: #e0a01c;
+  --alert: #d8433a;
   color: var(--ink);
 }
 .stage[data-tone='dark']::after {
@@ -6436,20 +6626,6 @@ html.pet body {
   text-shadow:
     0 0 8px rgba(255, 255, 255, 0.16),
     0 0 2px rgba(0, 0, 0, 0.5);
-}
-/* The study reader is paper whatever the scene. */
-.stage[data-tone='dark'] .study-reader {
-  --surface: #fff;
-  --ink: #1c2430;
-  --graphite: #66717f;
-  --mist: #7f8a97;
-  --hairline: #c9d1da;
-  --hairline-soft: #e1e6ec;
-  --panel: rgba(255, 255, 255, 0.78);
-  --panel-solid: #ffffff;
-  --signal: #2f8fd8;
-  --signal-soft: rgba(47, 143, 216, 0.1);
-  color: var(--ink);
 }
 
 /* ---------- CyberLife: logo, boot / shutdown ---------- */
@@ -6488,8 +6664,8 @@ html.pet body {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(ellipse 60% 50% at 50% 45%, #ffffff 0%, rgba(255, 255, 255, 0) 70%),
-    linear-gradient(180deg, #f6f8fa, var(--paper) 60%, var(--paper-deep));
+    radial-gradient(ellipse 60% 50% at 50% 45%, var(--panel-solid) 0%, transparent 70%),
+    linear-gradient(180deg, var(--paper-hi), var(--paper) 60%, var(--paper-deep));
   color: var(--ink);
   cursor: pointer;
   transition: opacity 420ms var(--ease);
@@ -6559,7 +6735,7 @@ html.pet body {
 }
 .pet .shutdown-screen {
   position: absolute;
-  background: rgba(246, 248, 250, 0.92);
+  background: color-mix(in srgb, var(--paper-hi) 92%, transparent);
 }
 .pet .boot-logo {
   width: 70%;
@@ -7174,7 +7350,7 @@ html.pet body {
   position: absolute;
   z-index: 4;
   background: var(--panel);
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-top: 2px solid var(--signal);
   padding: 12px 16px 14px;
@@ -7564,7 +7740,7 @@ html.pet body {
   padding: 0 12px;
   overflow: hidden;
   background: var(--panel);
-  backdrop-filter: blur(8px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-left: 2px solid var(--signal);
   color: var(--signal);
@@ -7720,7 +7896,7 @@ html[data-input='pad'] body {
   display: flex;
   gap: 14px;
   padding: 6px 14px;
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--panel-solid) 94%, transparent);
   border: 1px solid var(--hairline);
   box-shadow: 0 8px 24px rgba(28, 36, 48, 0.12);
   pointer-events: none;
@@ -7753,7 +7929,7 @@ html[data-input='pad'] body {
   stroke: none;
 }
 .pad-glyph .pad-fill {
-  fill: rgba(255, 255, 255, 0.9);
+  fill: color-mix(in srgb, var(--surface) 90%, transparent);
 }
 .pad-glyph .pad-arm {
   fill: currentColor;
@@ -7791,7 +7967,7 @@ html[data-input='pad'] body {
   inset: 26px 6px 0;
   border: 1px solid var(--hairline);
   border-radius: 46px 46px 70px 70px;
-  background: linear-gradient(180deg, #fff, var(--paper));
+  background: linear-gradient(180deg, var(--surface), var(--paper));
 }
 .pad-spot {
   position: absolute;
@@ -7877,7 +8053,7 @@ html[data-input='pad'] body {
   flex-direction: column;
   gap: 6px;
   background: var(--panel);
-  backdrop-filter: blur(10px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--hairline);
   border-top: 2px solid var(--signal);
   color: var(--ink);

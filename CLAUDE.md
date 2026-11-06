@@ -39,7 +39,7 @@ No test suite: verify behaviour by driving the built app (skill `avatar-app-veri
 
 ## Rules
 
-- Design: Detroit-Become-Human **light** UI (white/grey, 1px lines, one blue accent; amber = working, red = alert). No XP/levels/achievements; DBH-style narrative feedback (relationship ▲▼, software instability, chapter cards) is fine. Nav top-left, Objective top-right, permission modes in English (Ask / Accept Edits / Plan).
+- Design: Detroit-Become-Human **light** UI (white/grey, 1px lines, one blue accent; amber = working, red = alert), plus a Tokyo Night dark theme (`ui.theme`, follows the desktop by default) and frosted glass (`ui.glass`): new CSS uses the tokens, never literal colours. No XP/levels/achievements; DBH-style narrative feedback (relationship ▲▼, software instability, chapter cards) is fine. Nav top-left, Objective top-right, permission modes in English (Ask / Accept Edits / Plan).
 - Game-ripped assets and extracted voice data are personal use only and gitignored (`characters/*/source/`, `characters/*/voice/`, `characters/*/voice_ref.wav`, `characters/chloe/model.vrm`). Never commit or redistribute them.
 - A finished feature or fix is shipped right away, without asking: `services/desktop/ship.sh "subject" ["body"…]` (typecheck + lint → commit → push → install; set `SHIP_TRAILER` to the commit trailer). Verify it first (skill `avatar-app-verify`). Anything else (experiments, half-done work) is not committed unless asked. Git features are tested in throwaway repos, never this one.
 - Tests change `~/.config/ai-avatar/{settings.json,usage.jsonl}` and start servers on 9880/9881 (the app stops its own on quit) — clean up afterwards.

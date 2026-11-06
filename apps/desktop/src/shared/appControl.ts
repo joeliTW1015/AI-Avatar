@@ -1,5 +1,6 @@
 import { ALARM_SOUNDS } from './alarms'
 import type { SettingsPage } from './settingsPages'
+import type { ThemeChoice } from './types'
 
 /** What Chloe (her app tools) and the spoken commands can do to the interface */
 
@@ -127,10 +128,19 @@ export const SETTING_DEFS: Record<string, SettingDef> = {
     }
   },
   stage3d: {
-    desc: 'the 3D stage — model and background — on/off (off: a plain light grey stage with a blue ring that pulses while you speak; saves the GPU)',
+    desc: 'the 3D stage — model and background — on/off (off: a plain stage — light grey, deep blue in dark mode — with a blue ring that pulses while you speak; saves the GPU)',
     make: (v) => {
       const f = flag(v)
       return f === null ? 'Give on or off.' : { ui: { stage3d: f } }
+    }
+  },
+  theme: {
+    desc: 'interface colours: light, dark (Tokyo Night) or system (follow the desktop)',
+    make: (v) => {
+      const s = String(v).toLowerCase()
+      return ['light', 'dark', 'system'].includes(s)
+        ? { ui: { theme: s as ThemeChoice } }
+        : 'Choose light, dark or system.'
     }
   },
   subtitleLang: {

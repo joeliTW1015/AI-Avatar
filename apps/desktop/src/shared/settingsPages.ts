@@ -11,6 +11,7 @@ export type SettingsPage =
   | 'services'
   | 'volume'
   | 'alarm'
+  | 'appearance'
   | 'background'
   | 'library'
   | 'avatar'
@@ -127,6 +128,12 @@ export const GROUPS: GroupDef[] = [
     label: 'Display',
     zh: '畫面',
     pages: [
+      {
+        id: 'appearance',
+        label: 'Appearance',
+        hint: '深色／淺色主題、毛玻璃',
+        keys: '外觀 主題 theme 深色 淺色 dark light mode 夜間 跟隨系統 毛玻璃 glass 透明 blur'
+      },
       {
         id: 'background',
         label: 'Background',

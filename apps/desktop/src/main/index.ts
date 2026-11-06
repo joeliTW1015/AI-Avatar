@@ -363,7 +363,7 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#eef1f4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0c1020' : '#eef1f4',
     autoHideMenuBar: true,
     title: APP_NAME,
     ...(process.platform === 'linux' ? { icon } : {}),
@@ -446,9 +446,6 @@ app.on('second-instance', () => (pet?.open ? pet.show() : showMain()))
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId(APP_ID)
-  // The UI is light only: keep Chromium's own controls (text fields, dropdowns, scrollbars) off
-  // a dark desktop theme, which would give them light text on the app's white fields.
-  nativeTheme.themeSource = 'light'
 
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
@@ -497,6 +494,9 @@ app.whenReady().then(() => {
 
   const store = new SettingsStore()
   const settings = (): AppSettings => store.current
+  // Chromium's own controls (fields, dropdowns, scrollbars) and prefers-color-scheme follow the
+  // app's theme; 'system' reads the desktop's colour scheme (xdg portal).
+  nativeTheme.themeSource = settings().ui.theme
   const defaultCwd = settings().claude.defaultCwd || process.env.AVATAR_CWD || homedir()
 
   let rt = new Runtime(settings().character, settings)
@@ -536,6 +536,7 @@ app.whenReady().then(() => {
         void services.ensure('stt')
     }
     if (JSON.stringify(next.ui.pet) !== JSON.stringify(prev.ui.pet)) pet?.resize()
+    if (next.ui.theme !== prev.ui.theme) nativeTheme.themeSource = next.ui.theme
     send('settings:changed', next)
   })
 
@@ -986,6 +987,9 @@ app.whenReady().then(() => {
   ipcMain.handle('app:character', () => characterInfo(rt.character))
 
   ipcMain.handle('settings:get', () => settings())
+  ipcMain.handle('theme:dark', () => nativeTheme.shouldUseDarkColors)
+  // Fires when themeSource changes and when the desktop switches its scheme.
+  nativeTheme.on('updated', () => send('theme:dark', nativeTheme.shouldUseDarkColors))
   ipcMain.handle('settings:update', (_e, patch: SettingsPatch) => store.update(patch))
   ipcMain.handle('settings:default-prompt', () => DEFAULT_PROMPT_TEMPLATE)
 

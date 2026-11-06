@@ -3,6 +3,9 @@ import type { SceneId, SceneView, SplatMeta, SplatScene, SplatSceneId } from './
 import type { UiAction } from './appControl'
 import type { PadAction } from './gamepad'
 
+/** The interface colour scheme the user picked */
+export type ThemeChoice = 'system' | 'light' | 'dark'
+
 /** 'auto': a model classifier approves or denies each request (asks when unsure) */
 export type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
 
@@ -243,6 +246,10 @@ export interface AppSettings {
     showModel: boolean
     /** The 3D stage (model, background, camera) is on; off: a light grey stage with a blue voice ring, nothing rendered */
     stage3d: boolean
+    /** Light / dark (Tokyo Night) interface; system follows the desktop's colour scheme */
+    theme: ThemeChoice
+    /** Frosted glass on the cards and panels that float over the stage (off: solid panels) */
+    glass: boolean
     /** Everything silent: her voice, music, interface sounds (the reminder alarm still rings) */
     muteAll: boolean
     followCursor: boolean
@@ -1067,6 +1074,9 @@ export interface AppApi {
   updateSettings(patch: SettingsPatch): Promise<AppSettings>
   defaultPromptTemplate(): Promise<string>
   onSettingsChanged(cb: (s: AppSettings) => void): () => void
+  /** The app is dark right now (main's nativeTheme: the setting, or the desktop's scheme) */
+  themeDark(): Promise<boolean>
+  onThemeDark(cb: (dark: boolean) => void): () => void
   listCharacters(): Promise<{ id: string; name: string }[]>
   getCharacterBundle(id: string): Promise<CharacterBundle>
   saveCharacter(
