@@ -1,34 +1,6 @@
 import { spawn } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, delimiter, join } from 'node:path'
-import { bundledClaude } from './claude/cliPath'
-
-/** Where to look for programs: PATH, plus the usual user folders a desktop launch may leave out */
-function find(bin: string): string | null {
-  const dirs = [
-    ...(process.env.PATH ?? '').split(delimiter),
-    join(homedir(), '.local', 'bin'),
-    join(homedir(), '.claude', 'local'),
-    '/usr/local/bin',
-    '/usr/bin'
-  ]
-  for (const dir of dirs.filter(Boolean)) {
-    const p = join(dir, bin)
-    try {
-      accessSync(p, constants.X_OK)
-      return p
-    } catch {
-      // not here
-    }
-  }
-  return null
-}
-
-/** The user's own `claude` (same login, kept up to date), else the one bundled with the SDK */
-export function claudeCli(): string {
-  return find('claude') ?? bundledClaude()
-}
+import { basename } from 'node:path'
+import { findProgram as find } from './claude/cliPath'
 
 /** Terminal emulators and how each runs a command in a folder */
 const TERMINALS: [string, (cwd: string, cmd: string[]) => string[]][] = [

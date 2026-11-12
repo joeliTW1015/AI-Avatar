@@ -53,17 +53,9 @@ const LANGS: { value: Lang; label: string }[] = [
   { value: 'zh', label: '中文' }
 ]
 
-/** Used when the CLI hasn't reported its models yet (no page has started) */
-const MODELS = [
-  'haiku',
-  'sonnet',
-  'opus',
-  'claude-haiku-5-5',
-  'claude-haiku-4-5',
-  'claude-sonnet-5',
-  'claude-opus-5-5',
-  'claude-fable-5-1'
-]
+/** Used when the CLI hasn't reported its models yet (no page has started): the family aliases,
+    which Claude Code always points at the newest model of each (no ids to go stale here) */
+const MODELS = ['fable', 'opus', 'sonnet', 'haiku']
 
 const PLACEHOLDERS: [string, string][] = [
   ['{{name}}', '角色名字'],

@@ -44,7 +44,7 @@ import {
   stringifyToolResult,
   transcriptToEvents
 } from './history'
-import { cliOptions } from './cliPath'
+import { cliOptions, currentClaude } from './cliPath'
 import { costOf } from '../usageBackfill'
 
 /** Larger files are not loaded for the permission diff. */
@@ -254,6 +254,8 @@ export class ClaudeSession {
   private pendingTextKeys = new Map<string, string[]>()
   private interrupting = false
   private busy = false
+  /** The Claude Code binary this session's CLI was started from */
+  private cli = ''
   /** total_cost_usd is cumulative per query(); remember it to get each turn's cost. */
   private lastTotalCost: number | null = 0
   /** This turn's cost from its messages' token counts, by message id (for when the total can't say) */
@@ -323,10 +325,12 @@ export class ClaudeSession {
           .map((s) => s.id)
       : undefined
     const custom = this.profile.custom?.() ?? null
+    const cli = cliOptions()
+    this.cli = cli.pathToClaudeCodeExecutable
     this.q = query({
       prompt: this.input,
       options: {
-        ...cliOptions(),
+        ...cli,
         cwd: opts.cwd,
         resume: opts.resume,
         ...(opts.forkAt ? { resumeSessionAt: opts.forkAt, forkSession: true } : {}),
@@ -422,6 +426,14 @@ export class ClaudeSession {
   /** Whether a turn is running. */
   get working(): boolean {
     return this.busy
+  }
+
+  /**
+   * Claude Code was updated since this CLI started and nothing is in flight: restarting in place
+   * picks up the new version (its models and aliases) without losing the conversation.
+   */
+  get outdated(): boolean {
+    return !!this.q && !this.busy && this.pending.size === 0 && this.cli !== currentClaude()
   }
 
   /** Restart the live session in place (same conversation) so config changes take effect. */

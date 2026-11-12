@@ -20,7 +20,8 @@ import { homedir } from 'node:os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
-import { claudeCli, openTerminal } from './terminal'
+import { openTerminal } from './terminal'
+import { claudeCli } from './claude/cliPath'
 import { TimerService } from './timers'
 import { TodoService } from './todos'
 import { MusicService } from './music'
@@ -1930,6 +1931,17 @@ app.whenReady().then(() => {
   mainWindow!.webContents.once('did-finish-load', () => timers.start())
   // Start the CLI right away so models and slash commands are known before the first prompt.
   void pages.init()
+  // Claude Code updates itself (new models, new aliases): every 10 minutes, idle pages whose CLI
+  // is older than the installed one restart in place (same conversation) to pick it up, and the
+  // model pickers refresh from the new CLI. Busy pages or ones waiting on a permission go later.
+  setInterval(() => {
+    for (const page of pages.all())
+      if (page.session.outdated)
+        void page.session
+          .restartInPlace()
+          .then(() => console.log(`[claude] page ${page.id} moved to the updated Claude Code`))
+          .catch((err) => console.error('[claude] restart for the update failed:', err))
+  }, 10 * 60_000)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
