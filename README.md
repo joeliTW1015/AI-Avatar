@@ -2,6 +2,38 @@
 
 Claude Code 的圖形前端：左邊是 3D VRM 角色，右邊是工作紀錄。角色不念全文，只在關鍵時刻用自己的個性講一句摘要。介面走底特律變人風格的淺色 HUD。
 
+> 個人專案，非官方、與 Quantic Dream／Sony／Anthropic 無關。「Detroit: Become Human」、CyberLife、Chloe、Connor 等名稱與設定屬其權利人；本 repo 只有程式與自寫的角色文字，**不含任何遊戲素材**。
+
+## 先看這裡：clone 之後你需要自己補的東西
+
+為了避免著作權問題，下面這些**沒有放進 repo**，第一次跑會缺，請自己準備（缺了 app 仍能開，只是對應功能沒有）：
+
+| 缺什麼 | 影響 | 怎麼補 |
+|---|---|---|
+| **3D 模型** `characters/<角色>/model.vrm` | 舞台上沒有角色，顯示 `MODEL LOAD FAILED` | 放你自己有權使用的 VRM 1.0（例如 VRoid Studio 做的）。檔名在 `character.json` 的 `model` |
+| **聲音** `characters/<角色>/voice_ref.wav` + 逐字稿 | 沒有 TTS，角色只動嘴＋字幕 | 錄一段自己的 3–10 秒乾淨人聲，逐字稿填進 `character.json` 的 `voice.promptText`；再 `npm run tts:install`、`npm run tts`（GPT-SoVITS，需要 NVIDIA GPU） |
+| **語音輸入（可選）** | 沒有麥克風輸入／喚醒詞 | `npm run stt`（faster-whisper） |
+| **背景場景** `assets/scenes/` | 沒有 3D 場景背景，用純色 | `services/scenes/fetch-scenes.sh`（Poly Haven CC0 + NASA）；3D 掃描 `services/scenes/fetch-splats.sh`，請遵守各來源授權 |
+| **音樂** `~/AI_Avatar/Music/` | 音樂列是空的 | 放自己的音樂，或 `services/music/fetch-placeholder.sh`（Incompetech，CC-BY，需標示） |
+| **介面音效、CyberLife 標誌** | 用內建合成音效、沒有遊戲標誌 | 這些是遊戲素材，repo 不提供。自己有的話放 `characters/_shared/sfx/`、`characters/_shared/brand/`（已 gitignore）；`services/sfx`、`services/brand` 的腳本是作者個人用的，用不用自己決定、自負授權責任 |
+
+你可能還要**改**：
+
+- **角色與人設**：`characters/chloe/`、`characters/connor/` 是依遊戲角色寫的人設（只有文字）。要散佈你自己的版本，建議複製成新角色並改名、改 `persona.md`（見下方「自訂角色」）
+- **App 名稱與圖示**：`apps/desktop/src/shared/app.ts`、`apps/desktop/electron-builder.yml`、`apps/desktop/build/icons/`、`resources/icon.png`（目前是簡單的自繪三角形圖示）
+- **你自己的設定**：存在 `~/.config/ai-avatar/`、`~/AI_Avatar/`（不在 repo 內）；每個人的記憶、對話、設定都是各自的
+- **Claude 登入**：沿用本機已登入的 `claude`（Claude Code），沒有的話先安裝並登入
+- `CLAUDE.md` 與 `.claude/skills/` 是作者給 Claude Code 用的開發筆記，可以直接刪掉或改成你的
+
+需要：Node.js、已登入的 Claude Code；語音功能另需 Python 與 NVIDIA GPU。
+
+快速開始：
+
+```bash
+npm --prefix apps/desktop install
+npm run dev
+```
+
 ## 架構
 
 ```
@@ -20,11 +52,6 @@ services/tts/            GPT-SoVITS 安裝／啟動腳本
 - TTS 沒開時只顯示字幕，角色照樣會動嘴
 
 ## 使用
-
-```bash
-npm --prefix apps/desktop install
-npm run dev
-```
 
 環境變數：
 
@@ -102,7 +129,7 @@ services/tts/train-voice.sh <角色>    # v2ProPlus，SoVITS 8 epoch + GPT 15 ep
 
 ## Chloe 模型（XPS → VRM）
 
-`characters/chloe/model.vrm` 由遊戲擷取的 XPS 檔轉出（僅限個人使用，已排除在 git 之外）：
+`characters/chloe/model.vrm` 由遊戲擷取的 XPS 檔轉出（僅限作者個人使用，已排除在 git 之外，repo 不提供；你可以用自己的 VRM 取代）：
 
 ```bash
 services/avatar/convert-xps.sh chloe    # 需要 Blender（預設 ~/.local/opt/blender/blender）
