@@ -182,6 +182,7 @@ const api: AppApi = {
   tabsHistory: (id) => ipcRenderer.invoke('tabs:history', id),
   tabsClose: (id) => ipcRenderer.invoke('tabs:close', id),
   tabsActivate: (id) => ipcRenderer.invoke('tabs:activate', id),
+  tabsReorder: (ids) => ipcRenderer.invoke('tabs:reorder', ids),
   onTabsChanged: (cb) => subscribe<TabsState>('tabs:changed', cb),
   onCloseTabKey: (cb) => subscribe<void>('app:close-tab', cb),
   togglePet: (open) => ipcRenderer.invoke('pet:toggle', open),

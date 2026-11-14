@@ -336,6 +336,20 @@ export class Pages {
     await this.ensure(page)
   }
 
+  /** Put the pages in this order (ids it doesn't name keep their place after the named ones). */
+  reorder(ids: string[]): void {
+    const next = new Map<string, Page>()
+    for (const id of ids) {
+      const page = this.pages.get(id)
+      if (page) next.set(id, page)
+    }
+    for (const [id, page] of this.pages) if (!next.has(id)) next.set(id, page)
+    if ([...next.keys()].join() === [...this.pages.keys()].join()) return
+    this.pages = next
+    this.save()
+    this.onChange()
+  }
+
   async close(id: string): Promise<void> {
     const page = this.pages.get(id)
     if (!page) return

@@ -1,10 +1,12 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import { prepareMath } from '../hud/mathText'
+import { MermaidBlock } from '../hud/MermaidBlock'
+import { codeLang, textOf } from '../hud/nodeText'
 import type { StudyHighlight } from '../../../shared/types'
 import type { OutlineItem, ReaderHandle } from './reader'
 import { chunk, findRange, flatten, locate, paint, type ReadChunk } from './text'
@@ -15,6 +17,16 @@ const FONT_DEFAULT = 4
 
 /** Blocks that are read aloud one after another */
 const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,td,th,figcaption'
+
+/** ```mermaid blocks become diagrams; other code stays as it is */
+const COMPONENTS: Components = {
+  pre: ({ children }) =>
+    codeLang(children) === 'mermaid' ? (
+      <MermaidBlock src={textOf(children).replace(/\n$/, '')} />
+    ) : (
+      <pre>{children}</pre>
+    )
+}
 
 const Body = memo(function Body({
   text,
@@ -36,6 +48,7 @@ const Body = memo(function Body({
       remarkPlugins={[remarkGfm, remarkMath]}
       rehypePlugins={[rehypeKatex]}
       urlTransform={urlTransform}
+      components={COMPONENTS}
     >
       {prepareMath(text)}
     </ReactMarkdown>
@@ -43,8 +56,9 @@ const Body = memo(function Body({
 })
 
 /**
- * Markdown notes and slides as a page: GitHub-flavoured Markdown with KaTeX math. Highlights
- * and the sentence being read are drawn with CSS highlights (no change to the rendered text).
+ * Markdown notes and slides as a page: GitHub-flavoured Markdown with KaTeX math and Mermaid
+ * diagrams. Highlights and the sentence being read are drawn with CSS highlights (no change to
+ * the rendered text).
  */
 export function MdReader({
   text,
@@ -132,7 +146,10 @@ export function MdReader({
         // From the first block still on screen to the end.
         const top = container.getBoundingClientRect().top
         const blocks = [...root.querySelectorAll<HTMLElement>(BLOCKS)].filter(
-          (el) => !el.querySelector(BLOCKS) && el.getBoundingClientRect().bottom > top + 8
+          (el) =>
+            !el.querySelector(BLOCKS) &&
+            !el.closest('.md-mermaid') && // diagram labels aren't read
+            el.getBoundingClientRect().bottom > top + 8
         )
         readFrom = 0
         const out: ReadChunk[] = []

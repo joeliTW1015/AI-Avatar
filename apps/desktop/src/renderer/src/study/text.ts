@@ -62,7 +62,13 @@ export interface Flat {
 export function flatten(root: Node): Flat {
   const at: Flat['at'] = []
   let text = ''
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  // Diagram labels (Mermaid SVG) are drawing, not document text: no highlights or finds in them.
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) =>
+      n.parentElement?.closest('.md-mermaid-svg')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT
+  })
   for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
     const s = n.data
     for (let i = 0; i < s.length; i++) {

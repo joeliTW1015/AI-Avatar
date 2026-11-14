@@ -1231,6 +1231,8 @@ export interface AppApi {
   tabsHistory(id: string): Promise<Extract<ClaudeEvent, { t: 'history' }> | null>
   tabsClose(id: string): Promise<void>
   tabsActivate(id: string): Promise<void>
+  /** Put the pages in this order (dragged tabs); kept across restarts */
+  tabsReorder(ids: string[]): Promise<void>
   onTabsChanged(cb: (s: TabsState) => void): () => void
   /** Ctrl+W, caught before the window menu could close the window */
   onCloseTabKey(cb: () => void): () => void

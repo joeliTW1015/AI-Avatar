@@ -944,6 +944,20 @@ body[data-resizing='1'] canvas {
   flex-shrink: 0.25;
   min-width: 120px;
 }
+/* Dragging a tab (TabStrip): it follows the pointer, the others slide aside */
+.tab-item[data-drag='aside'] {
+  transition: transform 0.15s ease;
+}
+.tab-item[data-drag='moving'] {
+  position: relative;
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--ink) 18%, transparent);
+  cursor: grabbing;
+}
+.tab-item[data-drag='moving'] .tab {
+  cursor: grabbing;
+}
 .tab {
   display: flex;
   align-items: center;
@@ -1326,6 +1340,40 @@ body[data-resizing='1'] canvas {
 .entry-text .md-code pre code {
   font-size: 12.5px;
   line-height: 1.55;
+}
+/* Mermaid diagrams (hud/MermaidBlock.tsx): centred at their own size, wide ones shrink to fit */
+.md-mermaid-svg {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  overflow-x: auto;
+  user-select: none;
+}
+.md-mermaid-svg svg {
+  flex: none;
+  height: auto;
+}
+/* Mermaid names its node labels .label: keep the HUD's uppercase label style off them (also in
+   the off-screen copy it measures them in, which is why this isn't scoped to .md-mermaid). */
+svg[id^='mermaid-'] .label {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.md-mermaid pre,
+.md-page .md-mermaid pre {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+}
+.md-mermaid-error {
+  padding: 4px 12px 6px;
+  border-top: 1px solid var(--hairline-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--alert);
 }
 /* highlight.js (github theme) colours, on the block's own background */
 .md-code .hljs {

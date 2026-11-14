@@ -1535,6 +1535,7 @@ app.whenReady().then(() => {
   ipcMain.handle('tabs:history', (_e, id: string) => pages.replay(id))
   ipcMain.handle('tabs:close', (_e, id: string) => pages.close(id))
   ipcMain.handle('tabs:activate', (_e, id: string) => pages.activate(id))
+  ipcMain.handle('tabs:reorder', (_e, ids: string[]) => pages.reorder(ids))
   ipcMain.handle('claude:open-terminal', async (_e, pageId?: string) => {
     const page = pages.pick(pageId)
     const s = pages.sessionOf(page)
