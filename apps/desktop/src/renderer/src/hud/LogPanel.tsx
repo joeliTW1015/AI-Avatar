@@ -8,6 +8,7 @@ import { diffForTool } from './diffInput'
 import { toolLabel, toolSummary } from './toolSummary'
 import { errText } from './tabs'
 import { Markdown } from './Markdown'
+import { stampText } from './timeText'
 
 type ToolItem = Extract<LogItem, { kind: 'tool' }>
 
@@ -105,15 +106,32 @@ function ToolInput({
   )
 }
 
+/** When a message was sent, shown while the pointer is over it (nothing for unknown times) */
+function EntryTime({ at }: { at: number }): React.JSX.Element | null {
+  if (!at) return null
+  return (
+    <time
+      className="entry-time"
+      dateTime={new Date(at).toISOString()}
+      title={new Date(at).toLocaleString()}
+    >
+      {stampText(at)}
+    </time>
+  )
+}
+
 const TextBlock = memo(function TextBlock({
   text,
-  streaming
+  streaming,
+  at
 }: {
   text: string
   streaming: boolean
+  at: number
 }) {
   return (
     <div className={`entry entry-text${streaming ? ' caret' : ''}`}>
+      <EntryTime at={at} />
       <Markdown text={text} />
     </div>
   )
@@ -123,12 +141,14 @@ const TextBlock = memo(function TextBlock({
 const ChatReply = memo(function ChatReply({
   text,
   streaming,
-  by
+  by,
+  at
 }: {
   text: string
   streaming: boolean
   /** The character who wrote it (older replies: unknown, shown as the current one) */
   by?: string
+  at: number
 }): React.JSX.Element {
   const current = useStore((s) => s.characterName)
   const who = by ?? current
@@ -139,7 +159,10 @@ const ChatReply = memo(function ChatReply({
   const { written } = splitChatReply(text)
   return (
     <div className={`entry entry-chloe${streaming ? ' caret' : ''}`}>
-      <div className="label">{who}</div>
+      <div className="entry-head">
+        <span className="label">{who}</span>
+        <EntryTime at={at} />
+      </div>
       {segments.map((sg, i) => (
         <div className="entry-chloe-seg" key={i}>
           <div className="entry-chloe-speech">{sg.speech}</div>
@@ -175,6 +198,7 @@ function Entry({
         <div className="entry entry-user">
           <div className="entry-user-head">
             <span className="label">{item.remote ? 'You · Claude app' : 'You'}</span>
+            <EntryTime at={item.at} />
             {!chat && idle && item.uuid && (
               <button
                 className="btn-quiet entry-rewind"
@@ -203,9 +227,9 @@ function Entry({
       )
     case 'text':
       return chat ? (
-        <ChatReply text={item.text} streaming={item.streaming} by={item.by} />
+        <ChatReply text={item.text} streaming={item.streaming} by={item.by} at={item.at} />
       ) : (
-        <TextBlock text={item.text} streaming={item.streaming} />
+        <TextBlock text={item.text} streaming={item.streaming} at={item.at} />
       )
     case 'tool': {
       const file = madeFile(item, folder)

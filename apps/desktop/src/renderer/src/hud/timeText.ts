@@ -19,3 +19,17 @@ export function useNow(on = true): number {
   }, [on])
   return now
 }
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/** When a message was sent: "14:05" today, "11/18 14:05" this year, else "2025/11/18 14:05" */
+export function stampText(at: number, now = Date.now()): string {
+  const d = new Date(at)
+  const n = new Date(now)
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (d.toDateString() === n.toDateString()) return time
+  const day = `${d.getMonth() + 1}/${d.getDate()}`
+  return d.getFullYear() === n.getFullYear()
+    ? `${day} ${time}`
+    : `${d.getFullYear()}/${day} ${time}`
+}

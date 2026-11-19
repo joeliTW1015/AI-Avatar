@@ -405,9 +405,11 @@ export type ClaudeEvent =
       prevUuid?: string
       /** Typed elsewhere (the Claude app / claude.ai through Remote Control) */
       remote?: boolean
+      /** When it was sent (ms; transcripts only — live events are stamped on arrival) */
+      at?: number
     }
   | { t: 'text-delta'; blockKey: string; text: string }
-  | { t: 'text'; blockKey: string; text: string }
+  | { t: 'text'; blockKey: string; text: string; at?: number }
   | {
       t: 'tool-use'
       id: string

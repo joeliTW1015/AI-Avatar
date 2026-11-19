@@ -61,7 +61,9 @@ export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
   for (const m of messages) {
     const msg = m.message as { content?: unknown } | undefined
     const content = msg?.content
-    const ids = { uuid: m.uuid, prevUuid }
+    // Transcript entries carry an ISO timestamp the SDK type doesn't declare.
+    const stamp = Date.parse((m as { timestamp?: string }).timestamp ?? '')
+    const ids = { uuid: m.uuid, prevUuid, ...(stamp ? { at: stamp } : {}) }
     prevUuid = m.uuid
     if (m.type === 'user') {
       if (typeof content === 'string') {
@@ -99,7 +101,12 @@ export function transcriptToEvents(messages: SessionMessage[]): ClaudeEvent[] {
     } else if (m.type === 'assistant' && Array.isArray(content)) {
       ;(content as Block[]).forEach((b, i) => {
         if (b.type === 'text' && typeof b.text === 'string' && !m.parent_tool_use_id) {
-          out.push({ t: 'text', blockKey: `${m.uuid}:${i}`, text: b.text })
+          out.push({
+            t: 'text',
+            blockKey: `${m.uuid}:${i}`,
+            text: b.text,
+            ...(stamp ? { at: stamp } : {})
+          })
         } else if (b.type === 'tool_use') {
           const input = (b.input ?? {}) as Record<string, unknown>
           out.push({

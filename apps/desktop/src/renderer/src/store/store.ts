@@ -46,6 +46,8 @@ export type LogItem =
       speaker?: string
       /** Typed in the Claude app (Remote Control) */
       remote?: boolean
+      /** When it was sent (ms); 0 = unknown (an old transcript) */
+      at: number
     }
   | {
       kind: 'text'
@@ -54,6 +56,8 @@ export type LogItem =
       streaming: boolean
       /** Chat: the character who wrote this reply (absent on replies from before it was recorded) */
       by?: string
+      /** When it was written (ms); 0 = unknown */
+      at: number
     }
   | {
       kind: 'tool'
@@ -328,6 +332,8 @@ interface State extends LogState {
 let toastSeq = 0
 /** True while a resumed transcript is being replayed into the log. */
 let replaying = false
+/** A log entry's time: the event's own, else now — except in a replay, where unknown stays 0 */
+const stampOf = (at: number | undefined): number => at ?? (replaying ? 0 : Date.now())
 let itemSeq = 0
 const nextId = (): string => `i${++itemSeq}`
 
@@ -438,6 +444,7 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
             uuid: ev.uuid,
             prevUuid: ev.prevUuid,
             speaker: speakerOf(ev.text),
+            at: stampOf(ev.at),
             ...(ev.remote ? { remote: true } : {})
           }
         ],
@@ -461,7 +468,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
               id: ev.blockKey,
               text: ev.text,
               streaming: true,
-              by: replyBy(log.items)
+              by: replyBy(log.items),
+              at: Date.now()
             }
           ]
         }
@@ -475,12 +483,15 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       if (fx.chat && ev.text.includes('[tools]'))
         return { ...log, items: log.items.filter((i) => i.id !== ev.blockKey) }
       const idx = log.items.findIndex((i) => i.kind === 'text' && i.id === ev.blockKey)
+      const prev = idx === -1 ? undefined : (log.items[idx] as Extract<LogItem, { kind: 'text' }>)
       const item: LogItem = {
         kind: 'text',
         id: ev.blockKey,
         text: ev.text,
         streaming: false,
-        by: replyBy(log.items)
+        by: replyBy(log.items),
+        // A streamed reply keeps the time it started.
+        at: prev?.at || stampOf(ev.at)
       }
       if (idx === -1) return { ...log, items: [...log.items, item] }
       const items = log.items.slice()
