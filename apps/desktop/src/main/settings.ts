@@ -50,7 +50,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   llm: {
     provider: 'auto',
-    model: ''
+    // Measured 2026-12: ~1 s with JSON output; the newest Flash models were overloaded (25 s+).
+    // If it disappears, calls fall back to the other Flash models (llm/index.ts candidates()).
+    model: 'gemini-3.5-flash'
   },
   claude: {
     model: '',

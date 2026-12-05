@@ -1006,7 +1006,7 @@ function LlmSection({ settings, set }: TabProps): React.JSX.Element {
             )}
           </div>
         </Field>
-        <Field label="Gemini 模型" hint={modelErr || '空白＝這把 key 可用的最新 Flash'}>
+        <Field label="Gemini 模型" hint={modelErr || '忙碌或下架時會自動改用其他 Flash 模型'}>
           <select value={l.model} onChange={(e) => set('llm', { model: e.target.value })}>
             <option value="">自動（最新 Flash）</option>
             {l.model && !known && <option value={l.model}>{l.model}（自訂）</option>}

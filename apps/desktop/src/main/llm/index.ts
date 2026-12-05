@@ -3,7 +3,14 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import type { AppSettings, LlmKeyStatus, LlmTestResult } from '../../shared/types'
 import { recordHelperUsage, type HelperKind } from '../claude/helperUsage'
-import { generate, listModels, pickFlash, type GeminiContent, type GeminiModelInfo } from './gemini'
+import {
+  flashCandidates,
+  generate,
+  isBusy,
+  listModels,
+  type GeminiContent,
+  type GeminiModelInfo
+} from './gemini'
 
 /**
  * Which model family runs the app's own small calls. `auto` = Gemini once a key is set,
@@ -86,13 +93,32 @@ export function geminiModels(): Promise<GeminiModelInfo[]> {
   return models
 }
 
-/** The chosen model, or the newest Flash this key can use. */
-export async function geminiModel(): Promise<string> {
+/** Models that were busy or timed out recently, until when (ms). */
+const cooling = new Map<string, number>()
+const COOL_MS = 10 * 60_000
+
+/**
+ * The models to try, in order: the chosen one (or the newest Flash) first, then other Flash
+ * models as fallbacks; ones that were busy in the last 10 minutes go last.
+ */
+async function candidates(): Promise<string[]> {
   const chosen = settings?.().llm?.model ?? ''
-  if (chosen) return chosen
-  const picked = pickFlash(await geminiModels())
-  if (!picked) throw new Error('No Gemini Flash model available for this API key')
-  return picked
+  let auto: string[] = []
+  try {
+    auto = flashCandidates(await geminiModels())
+  } catch (err) {
+    if (!chosen) throw err
+  }
+  const list = chosen ? [chosen, ...auto.filter((m) => m !== chosen)] : auto
+  if (!list.length) throw new Error('No Gemini Flash model available for this API key')
+  const now = Date.now()
+  const hot = (m: string): boolean => (cooling.get(m) ?? 0) > now
+  return [...list.filter((m) => !hot(m)), ...list.filter(hot)]
+}
+
+/** The model the next call will try first. */
+export async function geminiModel(): Promise<string> {
+  return (await candidates())[0]
 }
 
 function requireKey(): string {
@@ -108,24 +134,37 @@ export interface CompleteOptions {
   timeoutMs?: number
 }
 
-/** One Gemini call: system + messages → text. Usage is booked under `kind`. */
+/**
+ * One Gemini call: system + messages → text. Usage is booked under `kind`. A busy or slow model
+ * gets a shorter slice of the time budget and is skipped for 10 minutes; the next one is tried.
+ */
 export async function geminiComplete(
   system: string,
   contents: GeminiContent[],
   kind: HelperKind,
   o: CompleteOptions = {}
 ): Promise<string> {
-  const model = await geminiModel()
-  const r = await generate({
-    key: requireKey(),
-    model,
-    system,
-    contents,
-    json: o.json,
-    timeoutMs: o.timeoutMs ?? 30_000
-  })
-  recordHelperUsage({ kind, model, provider: 'gemini', costUsd: 0, ...r.usage })
-  return r.text.trim()
+  const key = requireKey()
+  const list = (await candidates()).slice(0, 3)
+  const deadline = Date.now() + (o.timeoutMs ?? 30_000)
+  let last: unknown = null
+  for (let i = 0; i < list.length; i++) {
+    const model = list[i]
+    const left = deadline - Date.now()
+    if (left < 1500) break
+    const slice = i < list.length - 1 ? Math.min(left, Math.max(6000, left / 2)) : left
+    try {
+      const r = await generate({ key, model, system, contents, json: o.json, timeoutMs: slice })
+      recordHelperUsage({ kind, model, provider: 'gemini', costUsd: 0, ...r.usage })
+      return r.text.trim()
+    } catch (err) {
+      last = err
+      if (!isBusy(err)) throw err
+      cooling.set(model, Date.now() + COOL_MS)
+      console.warn(`[llm] ${model} busy (${(err as Error).message.slice(0, 80)}), trying the next`)
+    }
+  }
+  throw last ?? new Error('Gemini timed out')
 }
 
 /**

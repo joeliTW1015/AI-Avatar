@@ -141,7 +141,12 @@ export async function generate(req: GeminiRequest): Promise<GeminiReply> {
     }
     const err = await errorOf(res)
     // A thinking setting this model doesn't take: try the next one.
-    if (res.status === 400 && /think/i.test(err.message) && i < THINKING_OPTIONS.length - 1) {
+    // (Some models only say "invalid argument" about it.)
+    if (
+      res.status === 400 &&
+      /think|invalid argument/i.test(err.message) &&
+      i < THINKING_OPTIONS.length - 1
+    ) {
       i++
       continue
     }
@@ -181,10 +186,10 @@ export async function listModels(key: string): Promise<GeminiModelInfo[]> {
 }
 
 /**
- * The newest plain Flash model (no lite/image/audio/live/tts variants, previews only when
- * nothing stable exists) — the default when the user hasn't picked one.
+ * Plain Flash models (no lite/image/audio/live/tts variants), newest first, previews after
+ * stable ones of the same version — the fallback order when the chosen model is busy.
  */
-export function pickFlash(models: GeminiModelInfo[]): string {
+export function flashCandidates(models: GeminiModelInfo[]): string[] {
   const plain = models
     .map((m) => m.id)
     .filter(
@@ -193,6 +198,14 @@ export function pickFlash(models: GeminiModelInfo[]): string {
   const version = (id: string): number => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0)
   const rank = (id: string): number =>
     version(id) * 10 - (/preview/.test(id) ? 1 : 0) - (/\d{3,}$|-\d{2}-\d{2}/.test(id) ? 0.5 : 0)
-  plain.sort((a, b) => rank(b) - rank(a))
-  return plain[0] ?? ''
+  return plain.sort((a, b) => rank(b) - rank(a))
+}
+
+/** True for errors worth retrying on another model: overloaded, rate-limited, gone, timed out. */
+export function isBusy(err: unknown): boolean {
+  const e = err as { name?: string; status?: number; message?: string }
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return true
+  // 404: the model was retired or isn't offered to this key.
+  if (e?.status === 404 || e?.status === 429 || e?.status === 500 || e?.status === 503) return true
+  return /high demand|overloaded|unavailable|try again later/i.test(e?.message ?? '')
 }
