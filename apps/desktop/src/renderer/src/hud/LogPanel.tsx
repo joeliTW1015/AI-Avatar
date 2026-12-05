@@ -304,8 +304,11 @@ export function LogPanel(): React.JSX.Element {
   const items = useStore((s) => s.items)
   const chat = useStore((s) => activePage(s)?.mode === 'chat')
   const who = useStore((s) => s.characterName)
-  // Only work pages rewind (file checkpoints and forks belong to project work).
-  const work = useStore((s) => (activePage(s)?.mode ?? 'work') === 'work')
+  // Only Claude Code work pages rewind (file checkpoints and forks belong to project work).
+  const work = useStore((s) => {
+    const p = activePage(s)
+    return (p?.mode ?? 'work') === 'work' && (p?.backend ?? 'claude') === 'claude'
+  })
   const busy = useStore((s) => s.busy)
   const folder = useStore((s) => {
     const p = activePage(s)

@@ -5,7 +5,9 @@ import { app } from 'electron'
 import type {
   AppSession,
   AppSettings,
+  ChatSource,
   ClaudeEvent,
+  WorkEngine,
   EffortLevel,
   NewSessionRequest,
   TabInfo
@@ -13,6 +15,7 @@ import type {
 import { asksForTools } from '../chat'
 import type { SessionRegistry } from '../sessions/registry'
 import { ClaudeSession, type SessionProfile } from './session'
+import type { Backend } from '../backend/types'
 
 /** Each page runs its own Claude Code process (~300 MB). */
 export const MAX_TABS = 10
@@ -21,7 +24,8 @@ export interface Page {
   id: string
   /** The AppSession this page shows */
   appId: string
-  session: ClaudeSession
+  /** Claude Code, or a chat API for chat pages whose source is Gemini / the local model */
+  session: Backend
   /** The CLI has been started (or the transcript opened) at least once */
   started: boolean
   /** The last transcript replay, for a window that subscribed after it was sent */
@@ -76,7 +80,12 @@ export class Pages {
     /** Every event of every page, with the page it came from */
     private onEvent: (page: Page, ev: ClaudeEvent) => void,
     /** The page list or the active page changed */
-    private onChange: () => void
+    private onChange: () => void,
+    /**
+     * The page's session when it isn't Claude Code: a chat API (chat source Gemini / local) or
+     * an ACP agent (work / study engine); null = Claude Code
+     */
+    private makeBackend: (s: () => AppSession, pageId: string) => Backend | null = () => null
   ) {
     let saved: Saved | null = null
     try {
@@ -133,9 +142,18 @@ export class Pages {
   }
 
   private add(appId: string, id = randomUUID().slice(0, 8)): Page {
-    const page: Page = { id, appId, session: null as unknown as ClaudeSession, started: false }
+    const page: Page = { id, appId, session: null as unknown as Backend, started: false }
+    this.build(page)
+    this.pages.set(id, page)
+    return page
+  }
+
+  /** Create the page's session for its current source and subscribe to it. */
+  private build(page: Page): void {
+    const appId = page.appId
     const s = (): AppSession => this.sessionOf(page)
-    page.session = new ClaudeSession(this.settings, this.profileFor(s))
+    page.session =
+      this.makeBackend(s, page.id) ?? new ClaudeSession(this.settings, this.profileFor(s))
     page.session.cwd = s().cwd
     if (s().remote) page.session.wantRemote(remoteName(s()))
     if (s().ultracode) page.session.wantUltracode(true)
@@ -144,7 +162,16 @@ export class Pages {
       else if (ev.t === 'context') page.context = ev
       if (ev.t === 'init' || ev.t === 'history') {
         page.started = true
-        this.registry.update(appId, { claudeSessionId: ev.sessionId, lastUsedAt: Date.now() })
+        // API chats keep their own transcript; the Claude id stays for switching back.
+        const kind = page.session.kind
+        const engine = this.engineOf(s())
+        this.registry.update(appId, {
+          ...(kind === 'claude' ? { claudeSessionId: ev.sessionId } : {}),
+          ...(kind === 'acp' && engine !== 'claude' && ev.sessionId
+            ? { acpSessions: { ...s().acpSessions, [engine]: ev.sessionId } }
+            : {}),
+          lastUsedAt: Date.now()
+        })
         this.onChange()
       }
       // Ultracode could not be applied (model, workflows off): the page no longer keeps it.
@@ -152,11 +179,29 @@ export class Pages {
         this.registry.update(appId, { ultracode: false })
         this.onChange()
       }
-      if (s().mode === 'chat') this.chatUpgrade(page, ev)
+      if (s().mode === 'chat' && page.session.kind === 'claude') this.chatUpgrade(page, ev)
       this.onEvent(page, ev)
     })
-    this.pages.set(id, page)
-    return page
+  }
+
+  /**
+   * Who answers a chat page (Claude / Gemini / local; '' = the default). The page gets a new
+   * session for the new source, which replays its own transcript.
+   */
+  async setSource(id: string | undefined, source: ChatSource | ''): Promise<void> {
+    const page = this.pick(id)
+    const s = this.sessionOf(page)
+    if (s.mode !== 'chat') throw new Error('Only chat pages can change where replies come from')
+    if (page.session.working) throw new Error('She is still answering; try again in a moment')
+    // A model id belongs to one source: back to that source's default.
+    this.registry.update(s.id, { source: source || undefined, model: '' })
+    await page.session.dispose()
+    this.build(page)
+    page.started = false
+    page.history = undefined
+    page.context = undefined
+    this.onChange()
+    await this.ensure(page)
   }
 
   /**
@@ -222,6 +267,16 @@ export class Pages {
     if (page.started) return
     page.started = true
     const s = this.sessionOf(page)
+    if (page.session.kind === 'api') {
+      await page.session.start({ cwd: s.cwd })
+      return
+    }
+    if (page.session.kind === 'acp') {
+      const engine = this.engineOf(s)
+      const resume = engine === 'claude' ? undefined : s.acpSessions?.[engine]
+      await page.session.start({ cwd: s.cwd, resume })
+      return
+    }
     if (s.claudeSessionId) {
       try {
         await page.session.open(s.claudeSessionId, s.cwd)
@@ -239,7 +294,7 @@ export class Pages {
   }
 
   /** The active page's session; throws when no page is open. */
-  get activeSession(): ClaudeSession {
+  get activeSession(): Backend {
     return this.pick().session
   }
 
@@ -259,7 +314,7 @@ export class Pages {
   }
 
   /** The session holding a pending permission request */
-  findPending(reqId: string): ClaudeSession | undefined {
+  findPending(reqId: string): Backend | undefined {
     return this.all().find((p) => p.session.hasPending(reqId))?.session
   }
 
@@ -281,7 +336,9 @@ export class Pages {
           started: p.started,
           working: p.session.working,
           ...(s.remote ? { remote: true } : {}),
-          ...(s.ultracode ? { ultracode: true } : {})
+          ...(s.ultracode ? { ultracode: true } : {}),
+          ...(s.mode === 'chat' ? { source: this.sourceOf(s) } : { engine: this.engineOf(s) }),
+          backend: p.session.kind
         }
       }),
       activeId: this.activeId
@@ -409,6 +466,43 @@ export class Pages {
       this.onChange()
     }
   }
+
+  /** Who answers a chat session: its own choice, else the setting (auto = Gemini with a key) */
+  sourceOf(s: AppSession): ChatSource {
+    return s.source ?? this.chatSource()
+  }
+
+  /**
+   * Who runs a work / study session: its own choice; else Claude when it already has a Claude
+   * conversation (so it isn't lost); else the setting
+   */
+  engineOf(s: AppSession): WorkEngine {
+    return s.engine ?? (s.claudeSessionId ? 'claude' : this.settings().agents.engine)
+  }
+
+  /** Switch a work / study page to another agent; each agent keeps its own conversation. */
+  async setEngine(id: string | undefined, engine: WorkEngine | ''): Promise<void> {
+    const page = this.pick(id)
+    const s = this.sessionOf(page)
+    if (s.mode === 'chat') throw new Error('Chat pages pick a source, not an engine')
+    if (page.session.working)
+      throw new Error('This page is still working; wait for the turn to end')
+    this.registry.update(s.id, {
+      engine: engine || this.settings().agents.engine,
+      model: '',
+      effort: ''
+    })
+    await page.session.dispose()
+    this.build(page)
+    page.started = false
+    page.history = undefined
+    page.context = undefined
+    this.onChange()
+    await this.ensure(page)
+  }
+
+  /** Set by main: settings.chat.source resolved (auto → gemini when a key exists) */
+  chatSource: () => ChatSource = () => 'claude'
 
   /** Chat's and study's own default (empty: the Claude Code one) */
   private modeDefault(page: Page, key: 'model' | 'effort'): string {

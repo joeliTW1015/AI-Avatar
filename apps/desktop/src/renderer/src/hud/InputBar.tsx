@@ -38,6 +38,8 @@ export function InputBar(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const who = useStore((s) => s.characterName)
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
+  // Slash commands are Claude Code's; chat pages on Gemini / the local model have none.
+  const apiPage = useStore((s) => activePage(s)?.backend === 'api')
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
   const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
@@ -166,7 +168,7 @@ export function InputBar(): React.JSX.Element {
   }
 
   const canSend = !!text.trim() || attachments.length > 0
-  const pinnedCommands = pinned.map(
+  const pinnedCommands = (apiPage ? NO_PINS : pinned).map(
     (name) => commands.find((c) => c.name === name) ?? { name, description: '', argumentHint: '' }
   )
 

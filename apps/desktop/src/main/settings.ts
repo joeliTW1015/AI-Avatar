@@ -61,7 +61,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultPermissionMode: 'default',
     defaultCwd: ''
   },
+  agents: {
+    // The Claude subscription ends in January 2027: new work / study pages run on Antigravity.
+    engine: 'agy',
+    agy: 'agy',
+    omp: 'omp',
+    opencode: 'opencode'
+  },
+  local: {
+    endpoint: 'http://127.0.0.1:8787/v1',
+    model: 'qwen4'
+  },
   chat: {
+    source: 'auto',
+    geminiModel: '',
     // Chat wants quick replies; Haiku keeps them fast.
     model: 'haiku',
     effort: '',

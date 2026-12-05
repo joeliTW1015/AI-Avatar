@@ -113,7 +113,7 @@ export function SessionBar(): React.JSX.Element {
         >
           {page?.doc ? fileName(page.doc) : (page?.folder ?? page?.cwd ?? '')}
         </button>
-        {kind === 'work' && page && (
+        {kind === 'work' && page?.backend === 'claude' && (
           <button
             className="btn-quiet"
             title={
@@ -139,7 +139,9 @@ export function SessionBar(): React.JSX.Element {
             Terminal
           </button>
         )}
-        {kind === 'work' && page && <RemoteButton page={page.id} on={!!page.remote} />}
+        {kind === 'work' && page?.backend === 'claude' && (
+          <RemoteButton page={page.id} on={!!page.remote} />
+        )}
         {kind !== 'work' && page && <FilesMenu page={page.id} />}
         {kind !== 'work' && page && (
           <button

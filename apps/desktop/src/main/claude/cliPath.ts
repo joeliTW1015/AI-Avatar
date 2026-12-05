@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { accessSync, constants, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, readdirSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -17,12 +17,26 @@ export function bundledClaude(): string {
   return join(dirname(pkg), 'claude').replace(/app\.asar([/\\])/, 'app.asar.unpacked$1')
 }
 
+/** Global npm bins of the installed nvm Node versions, newest first (npm -g installs live there) */
+function nvmBins(): string[] {
+  const root = join(homedir(), '.nvm', 'versions', 'node')
+  try {
+    return readdirSync(root)
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+      .map((v) => join(root, v, 'bin'))
+  } catch {
+    return []
+  }
+}
+
 /** Where to look for programs: PATH, plus the usual user folders a desktop launch may leave out */
 export function findProgram(bin: string): string | null {
   const dirs = [
     ...(process.env.PATH ?? '').split(delimiter),
     join(homedir(), '.local', 'bin'),
     join(homedir(), '.claude', 'local'),
+    join(homedir(), '.opencode', 'bin'),
+    ...nvmBins(),
     '/usr/local/bin',
     '/usr/bin'
   ]
@@ -36,6 +50,39 @@ export function findProgram(bin: string): string | null {
     }
   }
   return null
+}
+
+/**
+ * The program that runs a coding agent's ACP server: the configured command (a path, or a name
+ * looked up in PATH and the usual folders), and for OpenCode also the desktop app's own CLI
+ * (/opt/OpenCode, or the newest under ~/.config/ai.opencode.desktop/cli) — the npm build lags
+ * behind it and can't open the desktop app's database.
+ */
+export function agentCommand(engine: string, configured: string): string {
+  const c = configured || engine
+  if (c.includes('/')) return c
+  const found = findProgram(c)
+  if (found) return found
+  if (engine === 'opencode') {
+    const root = join(homedir(), '.config', 'ai.opencode.desktop', 'cli')
+    let desktop: string[] = []
+    try {
+      desktop = readdirSync(root)
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+        .map((v) => join(root, v, 'opencode-cli'))
+    } catch {
+      // no desktop app
+    }
+    for (const p of ['/opt/OpenCode/resources/opencode-cli', ...desktop]) {
+      try {
+        accessSync(p, constants.X_OK)
+        return p
+      } catch {
+        // not here
+      }
+    }
+  }
+  return c
 }
 
 /** The user's own `claude` (same login, kept up to date), else the one bundled with the SDK */

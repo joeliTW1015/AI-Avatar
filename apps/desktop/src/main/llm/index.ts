@@ -9,7 +9,9 @@ import {
   isBusy,
   listModels,
   type GeminiContent,
-  type GeminiModelInfo
+  type GeminiModelInfo,
+  type GeminiReply,
+  type GeminiRequest
 } from './gemini'
 
 /**
@@ -144,25 +146,57 @@ export async function geminiComplete(
   kind: HelperKind,
   o: CompleteOptions = {}
 ): Promise<string> {
+  const { reply, model } = await geminiRun({ system, contents, json: o.json }, o.timeoutMs)
+  recordHelperUsage({ kind, model, provider: 'gemini', costUsd: 0, ...reply.usage })
+  return reply.text.trim()
+}
+
+/**
+ * generateContent with the model fallback: `model` (or the setting) first, other Flash models
+ * when it is busy. Returns which model answered.
+ */
+export async function geminiRun(
+  req: Omit<GeminiRequest, 'key' | 'model' | 'timeoutMs'> & { model?: string },
+  timeoutMs = 30_000,
+  retried = false
+): Promise<{ reply: GeminiReply; model: string }> {
   const key = requireKey()
-  const list = (await candidates()).slice(0, 3)
-  const deadline = Date.now() + (o.timeoutMs ?? 30_000)
+  const waits: number[] = []
+  const all = await candidates()
+  const list = (req.model ? [req.model, ...all.filter((m) => m !== req.model)] : all).slice(0, 3)
+  const deadline = Date.now() + timeoutMs
   let last: unknown = null
   for (let i = 0; i < list.length; i++) {
     const model = list[i]
     const left = deadline - Date.now()
     if (left < 1500) break
-    const slice = i < list.length - 1 ? Math.min(left, Math.max(6000, left / 2)) : left
+    const slice = Math.floor(i < list.length - 1 ? Math.min(left, Math.max(6000, left / 2)) : left)
     try {
-      const r = await generate({ key, model, system, contents, json: o.json, timeoutMs: slice })
-      recordHelperUsage({ kind, model, provider: 'gemini', costUsd: 0, ...r.usage })
-      return r.text.trim()
+      const reply = await generate({ ...req, key, model, timeoutMs: slice })
+      return { reply, model }
     } catch (err) {
       last = err
-      if (!isBusy(err)) throw err
-      cooling.set(model, Date.now() + COOL_MS)
+      // With search grounding a 429 is usually the search quota: let the caller drop search.
+      if (
+        !isBusy(err) ||
+        req.signal?.aborted ||
+        (req.googleSearch && (err as { status?: number }).status === 429)
+      )
+        throw err
+      // A rate limit says how long it lasts; overload / timeouts get the full cool-down.
+      const retryMs = (err as { retryMs?: number }).retryMs
+      cooling.set(model, Date.now() + (retryMs ?? COOL_MS))
+      if (retryMs !== undefined) waits.push(retryMs)
       console.warn(`[llm] ${model} busy (${(err as Error).message.slice(0, 80)}), trying the next`)
     }
+  }
+  // Every model is rate-limited: wait once for the shortest limit if the budget allows.
+  const wait = waits.length ? Math.min(...waits) + 250 : Infinity
+  if (!retried && wait < deadline - Date.now() - 3000 && !req.signal?.aborted) {
+    console.warn(`[llm] all models rate-limited; waiting ${Math.round(wait / 1000)} s`)
+    await new Promise((r) => setTimeout(r, wait))
+    cooling.delete(list[0])
+    return geminiRun(req, deadline - Date.now(), true)
   }
   throw last ?? new Error('Gemini timed out')
 }

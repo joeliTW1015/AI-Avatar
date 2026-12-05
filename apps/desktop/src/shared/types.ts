@@ -229,7 +229,26 @@ export interface AppSettings {
     /** Empty = $AVATAR_CWD or home */
     defaultCwd: string
   }
+  /** Coding agents for work / study pages */
+  agents: {
+    /** The engine new work / study pages start with */
+    engine: WorkEngine
+    /** Commands that start each agent's ACP server (`<command> acp`) */
+    agy: string
+    omp: string
+    opencode: string
+  }
+  /** The local model (OpenAI-compatible endpoint; llm-ctl on this machine) */
+  local: {
+    endpoint: string
+    /** Model id the chat pages use by default */
+    model: string
+  }
   chat: {
+    /** Where chat replies come from by default: auto = Gemini once a key is set, else Claude */
+    source: ChatSource | 'auto'
+    /** Gemini model for chat pages ('' = the small-model setting) */
+    geminiModel: string
     /** Model for chat mode; empty = same as claude.model */
     model: string
     /** Empty = same as claude.effort */
@@ -396,6 +415,15 @@ export interface TodoItem {
   activeForm?: string
 }
 
+/** Who answers a chat page */
+export type ChatSource = 'claude' | 'gemini' | 'local'
+
+/**
+ * Who runs a work / study page: Claude Code, or another coding agent over ACP — Antigravity
+ * (`agy acp`, Google login), oh-my-pi (`omp acp`, local models), OpenCode (`opencode acp`)
+ */
+export type WorkEngine = 'claude' | 'agy' | 'omp' | 'opencode'
+
 /** Normalized events streamed from the Claude session in main to the renderer. */
 export type ClaudeEvent =
   | { t: 'init'; sessionId: string; model: string; cwd: string; permissionMode: string }
@@ -531,6 +559,12 @@ export interface AppSession {
   pages?: number
   /** Chat: upgraded from the light session to full Claude Code (tools) */
   full?: boolean
+  /** Chat: who answers this page (unset = settings.chat.source) */
+  source?: ChatSource
+  /** Work / study: which agent runs it (unset = claude if it has a Claude transcript, else settings.agents.engine) */
+  engine?: WorkEngine
+  /** Each ACP agent's own session id for this page (resumed with session/load) */
+  acpSessions?: Partial<Record<Exclude<WorkEngine, 'claude'>, string>>
   /** Model and effort for this session (empty: the app defaults) */
   model?: string
   effort?: EffortLevel | ''
@@ -1001,6 +1035,15 @@ export interface TabInfo {
   remote?: boolean
   /** Ultracode is switched on for this page */
   ultracode?: boolean
+  /** Chat: who answers it now */
+  source?: ChatSource
+  /** Work / study: which agent runs it now */
+  engine?: WorkEngine
+  /**
+   * claude = Claude Code; api = a chat API (Gemini, local); acp = another coding agent.
+   * Only claude has rewind, MCP management, Remote Control, Ultracode and plan limits.
+   */
+  backend: 'claude' | 'api' | 'acp'
 }
 
 export interface TabsState {
@@ -1322,6 +1365,10 @@ export interface AppApi {
 
   servicesStatus(): Promise<ServiceState[]>
   /** Gemini API key for the app's own calls */
+  /** Work / study page engine (Claude / Antigravity / OMP / OpenCode); '' = back to the default */
+  setEngine(engine: WorkEngine | '', pageId?: string): Promise<void>
+  /** Chat page source (Claude / Gemini / local); '' = back to the default */
+  setChatSource(source: ChatSource | '', pageId?: string): Promise<void>
   llmKeyStatus(): Promise<LlmKeyStatus>
   llmSetKey(key: string): Promise<LlmKeyStatus>
   /** Gemini models the key can call (empty without a key) */

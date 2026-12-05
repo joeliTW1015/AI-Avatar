@@ -913,7 +913,15 @@ export function anyBusy(s: Pick<State, 'busy' | 'stash'>): boolean {
 /** Switch pages: show it now and tell main (which starts a restored page's CLI). */
 export function switchTab(id: string): void {
   useStore.getState().showTab(id)
-  void window.api.tabsActivate(id)
+  // Pages may run on different backends (Claude, Gemini, local): refresh the model list.
+  void window.api
+    .tabsActivate(id)
+    .then(() => window.api.getCapabilities())
+    .then((c) => {
+      if (c && useStore.getState().activeTab === id)
+        useStore.getState().applyClaude({ t: 'capabilities', ...c }, id)
+    })
+    .catch(() => undefined)
 }
 
 export function avatarStatus(

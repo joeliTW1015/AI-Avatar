@@ -1,6 +1,19 @@
-import type { EffortLevel } from '../../../shared/types'
+import type { ChatSource, EffortLevel, WorkEngine } from '../../../shared/types'
 import { activePage, useStore } from '../store/store'
 import { errText } from './tabs'
+
+const SOURCE_LABELS: Record<ChatSource, string> = {
+  gemini: 'Gemini',
+  claude: 'Claude',
+  local: 'Local'
+}
+
+const ENGINE_LABELS: Record<WorkEngine, string> = {
+  agy: 'Antigravity',
+  claude: 'Claude Code',
+  omp: 'OMP (local)',
+  opencode: 'OpenCode'
+}
 
 const EFFORT_LABELS: Record<EffortLevel, string> = {
   low: 'Low',
@@ -18,11 +31,29 @@ export function ModelSwitch(): React.JSX.Element {
   const page = useStore(activePage)
   const models = useStore((s) => s.models)
   const live = useStore((s) => s.model)
+  const source = page?.mode === 'chat' ? page.source : undefined
   const appModel = useStore((s) => {
+    if (source === 'gemini') return s.settings?.chat.geminiModel || s.settings?.llm.model || ''
+    if (source === 'local') return s.settings?.local.model ?? ''
+    // Other agents pick their own default model.
+    if (page?.backend === 'acp') return ''
     const own =
       page?.mode === 'chat' ? s.settings?.chat : page?.mode === 'study' ? s.settings?.study : null
     return own?.model || s.settings?.claude.model || ''
   })
+  const engine = page && page.mode !== 'chat' ? page.engine : undefined
+  const pickEngine = (v: string): void =>
+    void window.api
+      .setEngine(v as WorkEngine, page?.id)
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'ENGINE', detail: errText(err), tone: 'warn' })
+      )
+  const pickSource = (v: string): void =>
+    void window.api
+      .setChatSource(v as ChatSource, page?.id)
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'SOURCE', detail: errText(err), tone: 'warn' })
+      )
   const chosen = page?.model ?? ''
   const effort = page?.effort ?? ''
   const ultra = !!page?.ultracode
@@ -43,6 +74,38 @@ export function ModelSwitch(): React.JSX.Element {
 
   return (
     <div className="model-switch">
+      {engine && (
+        <label className="model-select">
+          <span className="label">Engine</span>
+          <select
+            value={engine}
+            onChange={(e) => pickEngine(e.target.value)}
+            title="Which coding agent runs this page (each keeps its own conversation)"
+          >
+            {(Object.keys(ENGINE_LABELS) as WorkEngine[]).map((k) => (
+              <option key={k} value={k}>
+                {ENGINE_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {source && (
+        <label className="model-select">
+          <span className="label">Source</span>
+          <select
+            value={source}
+            onChange={(e) => pickSource(e.target.value)}
+            title="Who answers this chat page"
+          >
+            {(Object.keys(SOURCE_LABELS) as ChatSource[]).map((k) => (
+              <option key={k} value={k}>
+                {SOURCE_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="model-select">
         <span className="label">Model</span>
         {models.length ? (
@@ -96,7 +159,7 @@ export function ModelSwitch(): React.JSX.Element {
                 {EFFORT_LABELS[lvl]}
               </button>
             ))}
-            {page?.mode === 'work' && (
+            {page?.mode === 'work' && page.backend === 'claude' && (
               <button
                 data-ultra=""
                 aria-pressed={ultra}

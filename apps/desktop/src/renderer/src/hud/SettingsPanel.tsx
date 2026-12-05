@@ -1889,8 +1889,47 @@ function ChatStudyPage({ settings, set }: TabProps): React.JSX.Element {
       <h2 className="settings-h2">Chat mode</h2>
       <div className="settings-grid">
         <Field
-          label="對話模式的模型 Chat model"
-          hint="留空＝和上面的 Claude Code 模型相同；對話建議用快的模型"
+          label="回覆來源 Source"
+          hint="新的對話頁預設由誰回答；每一頁也可以在 Model 旁邊單獨切換。自動＝有 Gemini key 就用 Gemini，否則 Claude"
+          wide
+        >
+          <Segmented
+            label="Chat source"
+            value={settings.chat.source}
+            options={[
+              { value: 'auto', label: '自動' },
+              { value: 'gemini', label: 'Gemini' },
+              { value: 'claude', label: 'Claude' },
+              { value: 'local', label: '本地模型' }
+            ]}
+            onChange={(source) => set('chat', { source })}
+          />
+        </Field>
+        <Field label="Gemini 對話模型" hint="留空＝和「小模型」設定相同">
+          <input
+            value={settings.chat.geminiModel}
+            placeholder={settings.llm.model || 'gemini-3.5-flash'}
+            spellCheck={false}
+            onChange={(e) => set('chat', { geminiModel: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="本地模型 Local model" hint="llm-ctl 登記的 id（qwen4、qwen38…）">
+          <input
+            value={settings.local.model}
+            spellCheck={false}
+            onChange={(e) => set('local', { model: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="本地端點 Local endpoint" hint="OpenAI 相容的 /v1 位址">
+          <input
+            value={settings.local.endpoint}
+            spellCheck={false}
+            onChange={(e) => set('local', { endpoint: e.target.value.trim() })}
+          />
+        </Field>
+        <Field
+          label="Claude 對話模型 Chat model"
+          hint="來源是 Claude 時使用；留空＝和上面的 Claude Code 模型相同"
         >
           <ModelSelect
             value={settings.chat.model}

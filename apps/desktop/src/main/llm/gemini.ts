@@ -34,6 +34,8 @@ export interface GeminiRequest {
   json?: boolean
   /** Function declarations for tool use */
   tools?: { name: string; description: string; parameters?: Record<string, unknown> }[]
+  /** Add Google Search grounding (built-in tool) */
+  googleSearch?: boolean
   timeoutMs?: number
   signal?: AbortSignal
 }
@@ -61,7 +63,9 @@ const thinkingChoice = new Map<string, number>()
 export class GeminiError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    /** Rate limits: how long the API asks to wait (ms), when it says */
+    readonly retryMs?: number
   ) {
     super(message)
   }
@@ -83,7 +87,14 @@ function body(req: GeminiRequest, thinking: Record<string, unknown> | undefined)
   return JSON.stringify({
     ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
     contents: req.contents,
-    ...(req.tools?.length ? { tools: [{ functionDeclarations: req.tools }] } : {}),
+    ...(req.tools?.length || req.googleSearch
+      ? {
+          tools: [
+            ...(req.tools?.length ? [{ functionDeclarations: req.tools }] : []),
+            ...(req.googleSearch ? [{ googleSearch: {} }] : [])
+          ]
+        }
+      : {}),
     generationConfig
   })
 }
@@ -104,13 +115,21 @@ async function post(
 
 async function errorOf(res: Response): Promise<GeminiError> {
   let msg = `HTTP ${res.status}`
+  let retryMs: number | undefined
   try {
-    const j = (await res.json()) as { error?: { message?: string } }
+    const j = (await res.json()) as {
+      error?: { message?: string; details?: { '@type'?: string; retryDelay?: string }[] }
+    }
     if (j.error?.message) msg = j.error.message
+    const delay = j.error?.details?.find((d) => d['@type']?.endsWith('RetryInfo'))?.retryDelay
+    const secs = delay ? parseFloat(delay) : NaN
+    if (Number.isFinite(secs)) retryMs = Math.ceil(secs * 1000)
   } catch {
     /* not JSON */
   }
-  return new GeminiError(msg, res.status)
+  if (res.status === 429 && msg.length > 120)
+    msg = 'Gemini rate limit reached (free tier); try again shortly'
+  return new GeminiError(msg, res.status, retryMs)
 }
 
 /** One generateContent call. */
@@ -208,4 +227,67 @@ export function isBusy(err: unknown): boolean {
   // 404: the model was retired or isn't offered to this key.
   if (e?.status === 404 || e?.status === 429 || e?.status === 500 || e?.status === 503) return true
   return /high demand|overloaded|unavailable|try again later/i.test(e?.message ?? '')
+}
+
+/** The JSON Schema keys Gemini's function declarations accept (an OpenAPI subset). */
+const SCHEMA_KEYS = new Set([
+  'type',
+  'format',
+  'description',
+  'nullable',
+  'enum',
+  'properties',
+  'required',
+  'items',
+  'anyOf',
+  'minItems',
+  'maxItems',
+  'minimum',
+  'maximum',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'title'
+])
+
+/**
+ * Turn a JSON Schema (zod's output) into what Gemini takes: no `type` arrays (→ `anyOf`, or
+ * `nullable` for "x or null"), `const` → `enum`, `oneOf` → `anyOf`, unknown keys dropped.
+ */
+export function forGemini(schema: unknown): Record<string, unknown> {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return {}
+  const src = schema as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(src)) {
+    if (k === 'const') out.enum = [v]
+    else if (k === 'oneOf') out.anyOf = (v as unknown[]).map(forGemini)
+    else if (k === 'anyOf') out.anyOf = (v as unknown[]).map(forGemini)
+    else if (k === 'properties' && v && typeof v === 'object')
+      out.properties = Object.fromEntries(
+        Object.entries(v as Record<string, unknown>).map(([p, sub]) => [p, forGemini(sub)])
+      )
+    else if (k === 'items') out.items = forGemini(v)
+    else if (k === 'exclusiveMinimum' && typeof v === 'number') out.minimum = v
+    else if (k === 'exclusiveMaximum' && typeof v === 'number') out.maximum = v
+    else if (SCHEMA_KEYS.has(k)) out[k] = v
+  }
+  if (Array.isArray(out.type)) {
+    const types = (out.type as string[]).filter((t) => t !== 'null')
+    if (types.length < (out.type as string[]).length) out.nullable = true
+    if (types.length === 1) out.type = types[0]
+    else {
+      delete out.type
+      out.anyOf = types.map((t) => ({ type: t }))
+    }
+  }
+  if (out.enum && !out.type)
+    out.type = typeof (out.enum as unknown[])[0] === 'number' ? 'number' : 'string'
+  if (
+    Array.isArray(out.anyOf) &&
+    (out.anyOf as Record<string, unknown>[]).some((a) => a.type === 'null')
+  ) {
+    out.anyOf = (out.anyOf as Record<string, unknown>[]).filter((a) => a.type !== 'null')
+    out.nullable = true
+  }
+  return out
 }

@@ -244,6 +244,7 @@ type SettingsQuery = Query & {
 }
 
 export class ClaudeSession {
+  readonly kind = 'claude' as const
   private q: Query | null = null
   private input: InputQueue | null = null
   private listeners = new Set<Listener>()

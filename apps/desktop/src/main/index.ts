@@ -14,6 +14,7 @@ import {
 } from 'electron'
 import { judgeAnswer, judgeMessage, worthJudging } from './regard'
 import { basename, dirname, join, normalize, relative, resolve, isAbsolute } from 'node:path'
+import dns from 'node:dns'
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync, type Stats } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
@@ -21,7 +22,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { PetWindow } from './pet'
 import { openTerminal } from './terminal'
-import { claudeCli } from './claude/cliPath'
+import { agentCommand, claudeCli } from './claude/cliPath'
 import { TimerService } from './timers'
 import { TodoService } from './todos'
 import { MusicService } from './music'
@@ -59,6 +60,8 @@ import type {
   AppSettings,
   Attachment,
   AvatarEvent,
+  ChatSource,
+  WorkEngine,
   CharacterConfig,
   AppSession,
   ClaudeEvent,
@@ -98,7 +101,7 @@ import * as ext from './extensions'
 import * as cfg from './claudeConfig'
 import * as git from './git'
 import { Dictation } from './voice/dictation'
-import { listClaudeSessions, type SessionProfile } from './claude/session'
+import { listClaudeSessions, type ClaudeSession, type SessionProfile } from './claude/session'
 import {
   characterInfo,
   charactersRoot,
@@ -117,7 +120,13 @@ import { GptSovitsTts } from './tts/gptSovits'
 import { ServiceManager } from './services'
 import { UsageLog } from './usageLog'
 import { setHelperUsageSink } from './claude/helperUsage'
-import { configureLlm, geminiModels, keyStatus, setKey, testGemini } from './llm'
+import { configureLlm, geminiKey, geminiModels, keyStatus, setKey, testGemini } from './llm'
+import { holdLocal, releaseAllLocal, releaseLocal } from './llm/localLlm'
+import { ApiChatSession } from './backend/apiChat'
+import { AcpSession } from './backend/acp'
+import type { Backend } from './backend/types'
+import { transcriptToEvents } from './claude/history'
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk'
 import { ChloeMemory } from './memory'
 import { formatDuration } from '../shared/format'
 import { LimitsTracker } from './claude/limits'
@@ -126,6 +135,7 @@ import {
   CHAT_LIGHT_TOOLS,
   ENGLISH_LEARNING_NOTE,
   ENGLISH_LEARNING_OFF_NOTE,
+  asksForTools,
   chatSystemPrompt,
   handoffNote
 } from './chat'
@@ -390,6 +400,10 @@ app.commandLine.appendSwitch('disable-accelerated-video-encode')
 // without this, a few restarts would make Chromium fall back to software rendering for good.
 app.commandLine.appendSwitch('disable-gpu-process-crash-limit')
 
+// Some networks resolve Google APIs to IPv6 only while having no IPv6 route (here: just
+// tailscale0), so Node's fetch hangs until it times out. IPv4 first avoids it.
+dns.setDefaultResultOrder('ipv4first')
+
 // The packaged app is called CyberLife Assistant, which would move its data to a new folder:
 // keep settings, sessions and memory where they have always been (tests pass --user-data-dir).
 if (!app.commandLine.hasSwitch('user-data-dir'))
@@ -547,7 +561,9 @@ app.whenReady().then(() => {
   setHelperUsageSink((u) => usage.recordHelper(u))
   // Plan usage meters: one tracker fed by every page's session.
   const limits = new LimitsTracker(
-    () => pages.all().map((p) => p.session),
+    // Only Claude Code pages have plan limits to read.
+    () =>
+      pages.all().flatMap((p) => (p.session.kind === 'claude' ? [p.session as ClaudeSession] : [])),
     (l) => {
       send('claude:event', { t: 'limits', ...l })
       usage.recordLimits(l.fiveHour, l.week)
@@ -662,6 +678,87 @@ app.whenReady().then(() => {
       }, wait)
     )
   }
+  /** Who answers chat pages by default: auto = Gemini once a key is set, otherwise Claude */
+  const chatSource = (): ChatSource => {
+    const c = settings().chat.source
+    return c === 'auto' ? (geminiKey() ? 'gemini' : 'claude') : c
+  }
+  /** A chat page's earlier Claude conversation, carried over the first time it uses an API */
+  const claudeTurns = async (
+    s: AppSession
+  ): Promise<{ role: 'user' | 'assistant'; text: string; at?: number }[]> => {
+    if (!s.claudeSessionId) return []
+    const msgs = await getSessionMessages(s.claudeSessionId, { dir: s.cwd })
+    const out: { role: 'user' | 'assistant'; text: string; at?: number }[] = []
+    for (const ev of transcriptToEvents(msgs)) {
+      if (
+        ev.t === 'user' &&
+        ev.text.trim() &&
+        !ev.text.startsWith('(Your tools are available now.)')
+      )
+        out.push({ role: 'user', text: ev.text, at: ev.at })
+      else if (ev.t === 'text' && ev.text.trim() && !asksForTools(ev.text)) {
+        const last = out[out.length - 1]
+        if (last?.role === 'assistant') last.text += `\n${ev.text}`
+        else out.push({ role: 'assistant', text: ev.text, at: ev.at })
+      }
+    }
+    return out
+  }
+  /**
+   * A page's session when it isn't Claude Code: chat pages whose source is Gemini or the local
+   * model run on a chat API; work / study pages whose engine is another agent run over ACP.
+   */
+  const makeBackend = (sess: () => AppSession, pageId: string): Backend | null => {
+    const s = sess()
+    if (s.mode !== 'chat') {
+      const engine = s.engine ?? (s.claudeSessionId ? 'claude' : settings().agents.engine)
+      if (engine === 'claude') return null
+      const study = s.mode === 'study'
+      return new AcpSession({
+        agent: engine,
+        // A bare name is looked up in the usual folders too (a desktop launch has a short PATH).
+        command: agentCommand(engine, settings().agents[engine]),
+        args: ['acp'],
+        appendSystemPrompt: () =>
+          study ? studySystemPrompt(sess(), sess().pages) : settings().claude.appendSystemPrompt,
+        model: () => sess().model ?? '',
+        effort: () => sess().effort ?? '',
+        permissionMode: () => (study ? 'default' : settings().claude.defaultPermissionMode),
+        addDirs: () => {
+          const cur = sess()
+          return study && (cur.doc || cur.folder) ? [studyRoot(cur)] : []
+        },
+        // omp on a local model (desk/…): load it through llm-ctl while the page is open.
+        onModel: (id) => {
+          const endpoint = settings().local.endpoint
+          if (engine === 'omp' && id?.startsWith('desk/'))
+            void holdLocal(pageId, endpoint, id.slice(5)).catch((err) =>
+              console.error('[omp] local model:', (err as Error).message)
+            )
+          else releaseLocal(pageId, endpoint)
+        }
+      })
+    }
+    const source = s.source ?? chatSource()
+    if (source === 'claude') return null
+    return new ApiChatSession({
+      source,
+      appId: s.id,
+      pageId,
+      settings,
+      model: () => sess().model ?? '',
+      system: () =>
+        chatSystemPrompt(
+          rt.character,
+          settings(),
+          [rt.memory.promptBlock(), rt.bond.promptBlock()].filter(Boolean).join('\n\n'),
+          'api'
+        ),
+      importClaude: () => claudeTurns(sess())
+    })
+  }
+
   const pages: Pages = new Pages(
     settings,
     registry,
@@ -687,7 +784,8 @@ app.whenReady().then(() => {
       rt.narrator.handle(ev, ref)
       const s = pages.sessionOf(page)
       if (ev.t === 'result') {
-        usage.recordTurn(ev, s.cwd, page.session.sessionId)
+        // API chats book their tokens as app usage (no plan, no cost); turns are Claude's.
+        if (page.session.kind === 'claude') usage.recordTurn(ev, s.cwd, page.session.sessionId)
         void checkBudget()
         if (!ev.interrupted) rt.bond.turnDone(!ev.isError)
       }
@@ -735,8 +833,10 @@ app.whenReady().then(() => {
           x.stop()
           studyIndexers.delete(id)
         }
-    }
+    },
+    makeBackend
   )
+  pages.chatSource = chatSource
   /** The active page's folder (git, extensions, attachments) */
   const cwd = (): string => {
     const page = pages.active()
@@ -1061,6 +1161,12 @@ app.whenReady().then(() => {
       }
       return page.session.send(text, attachments)
     }
+  )
+  ipcMain.handle('chat:set-source', (_e, source: ChatSource | '', pageId?: string) =>
+    pages.setSource(pageId, source)
+  )
+  ipcMain.handle('page:set-engine', (_e, engine: WorkEngine | '', pageId?: string) =>
+    pages.setEngine(pageId, engine)
   )
   ipcMain.handle('claude:set-model', (_e, model: string, pageId?: string) =>
     pages.setModel(pageId, model)
@@ -1552,6 +1658,8 @@ app.whenReady().then(() => {
     const page = pages.pick(pageId)
     const s = pages.sessionOf(page)
     if (s.mode !== 'work') throw new Error('Only work pages open in a terminal')
+    if (page.session.kind !== 'claude')
+      throw new Error('Only Claude Code pages continue in a terminal')
     if (page.session.working) throw new Error('Claude is working; wait for this turn to finish')
     const id = page.session.sessionId ?? s.claudeSessionId
     const term = openTerminal(s.cwd, [claudeCli(), ...(id ? ['--resume', id] : [])])
@@ -1623,6 +1731,7 @@ app.whenReady().then(() => {
     timers.dispose()
     dictation.dispose()
     rt.dispose()
+    releaseAllLocal(settings().local.endpoint)
     void pages.stopAll()
   })
 

@@ -66,8 +66,12 @@ export function chatSystemPrompt(
   ch: Character,
   s: AppSettings,
   memory: string,
-  /** Light session: no tools; ask for them with NEEDS_TOOLS */
-  light = false
+  /**
+   * true: Claude light session (web tools only; asks for more with NEEDS_TOOLS); 'api': a chat
+   * API (Gemini / local) with her own tools and web_fetch, no files or commands; false: full
+   * Claude Code
+   */
+  light: boolean | 'api' = false
 ): string {
   const speech = LANG_NAMES[s.voice.speechLang]
   const sub = wantsSubtitle(s) ? LANG_NAMES[s.voice.subtitleLang as Lang] : null
@@ -94,17 +98,23 @@ export function chatSystemPrompt(
     '- A user message may start with "[Learning: …]": the app telling you English Learning Mode is on (you are their English practice partner) or has just been switched off, and how to correct the user. Not the user speaking: follow it, never read it out.',
     '- A user message may start with "[Character: …]": the app handing this conversation to a character (possibly another one than at the start). From then on you are that character, with its persona; follow it over the identity given above.',
     '- A user message may also start with "[Memory: …]": things you remember that fit what they just said (older notes, separated by |). Not the user speaking: use one naturally if it fits, never recite them, and ignore them when they do not.',
-    ...(light
+    ...(light === 'api'
       ? [
-          '- You can search the web (WebSearch) and read pages (WebFetch). For factual or everyday questions (facts, figures, news, prices, the weather, places, products, opening hours, how to do something) look it up first instead of answering from memory, then answer in your own spoken words.',
-          `- You have no other tools right now. When the user asks for anything that needs files (making, saving, reading or editing one), writing or running code, or commands: do not explain and do not apologize; your whole reply must be exactly ${NEEDS_TOOLS} (no emotion tag, no subtitle, nothing else). The app then gives you all your tools and repeats the message. Everything else, just answer.`
+          '- You can read web pages with web_fetch (and may have web search). For factual or everyday questions (facts, figures, news, prices, the weather, places, products, opening hours) look it up when you can instead of answering from memory, then answer in your own spoken words.',
+          '- In this chat you cannot make, read or edit files, or run code or commands. When the user asks for that, say so in one friendly sentence and suggest opening a work page for it (Ctrl+T); you can still explain or show code under "Written:".',
+          "- You also keep the user's to-do list and reminders (todo_*, timer_*) and can open panels or change a few settings of the app (app_*). Use them when asked."
         ]
-      : [
-          '- You have every Claude Code tool. When the user asks for something long (code, documents, lists, research), do the work with your tools, save results as files in the current folder, and just say briefly what you made.',
-          "- The current folder is this chat's own folder: files you make go here (the user can open or save them from the chat), and it is deleted with the chat. Do not touch files outside it unless the user explicitly asks.",
-          '- For factual or everyday questions, look things up on the web before answering.',
-          '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
-        ]),
+      : light
+        ? [
+            '- You can search the web (WebSearch) and read pages (WebFetch). For factual or everyday questions (facts, figures, news, prices, the weather, places, products, opening hours, how to do something) look it up first instead of answering from memory, then answer in your own spoken words.',
+            `- You have no other tools right now. When the user asks for anything that needs files (making, saving, reading or editing one), writing or running code, or commands: do not explain and do not apologize; your whole reply must be exactly ${NEEDS_TOOLS} (no emotion tag, no subtitle, nothing else). The app then gives you all your tools and repeats the message. Everything else, just answer.`
+          ]
+        : [
+            '- You have every Claude Code tool. When the user asks for something long (code, documents, lists, research), do the work with your tools, save results as files in the current folder, and just say briefly what you made.',
+            "- The current folder is this chat's own folder: files you make go here (the user can open or save them from the chat), and it is deleted with the chat. Do not touch files outside it unless the user explicitly asks.",
+            '- For factual or everyday questions, look things up on the web before answering.',
+            '- Before a slow tool step you may say one short line (it is spoken too), then continue.'
+          ]),
     ...speakerRules(ch),
     '',
     '## The app you live in',

@@ -116,129 +116,134 @@ export function avatarMcpServer(opts: {
   /** Her long-term memory (chat, where she is the one talking) */
   remember: boolean
 }): ReturnType<typeof createSdkMcpServer> {
-  return createSdkMcpServer({
-    name: AVATAR_MCP,
-    version: '1.0.0',
-    tools: [
-      ...(opts.remember ? [rememberTool()] : []),
-      seeScreenTool(),
-      ...listTools(),
-      ...controlTools(),
-      tool(
-        'music_library',
-        "List the user's music library as a folder tree (categories, then artists / albums, with track counts; the titles of small folders) and what is playing now.",
-        {},
-        async () => {
-          try {
-            const { music } = need()
-            const lib = music.library()
-            const lines = lib.folders.map((f) => {
-              const pad = '  '.repeat(f.depth)
-              const own = lib.tracks.filter((t) => t.id.slice(0, t.id.lastIndexOf('/')) === f.path)
-              const titles =
-                own.length && own.length <= 12 ? `: ${own.map((t) => t.title).join(' | ')}` : ''
-              return `${pad}${f.name} (${f.count}) — folder: ${f.path}${titles}`
-            })
-            const loose = lib.tracks.filter((t) => !t.category)
-            if (loose.length) lines.push(`(library root): ${loose.map((t) => t.title).join(' | ')}`)
-            return text(
-              `${describe(music.state())}\nLibrary ${lib.folder}: ${lib.tracks.length} tracks.\n${lines.join('\n') || 'The library is empty.'}\nBig folders list no titles: use music_search, or music_play with folder.`
-            )
-          } catch (err) {
-            return fail(err)
-          }
-        },
-        { alwaysLoad: true }
-      ),
-      tool(
-        'music_search',
-        'Fuzzy-search the music library by title, artist / album folder or category. Names are usually English: turn what the user asked for into likely English words first (鋼琴 → piano, 輕鬆 → chill, 有活力 → upbeat, 蕭邦 → Chopin, 夜曲 → Nocturne, 前奏曲 → Prelude, 馬勒 → Mahler, 拉赫曼尼諾夫 → Rachmaninov, 第二號 → No. 2). Typos and partial words are fine.',
-        {
-          query: z.string().describe('Words from the title or category'),
-          limit: z.number().int().min(1).max(20).optional()
-        },
-        async ({ query, limit }) => {
-          try {
-            const hits = need().music.search(query, limit ?? 5)
-            if (!hits.length)
-              return text(`Nothing matches "${query}". Try music_library to see what there is.`)
-            return text(
-              hits
-                .map(
-                  (h) =>
-                    `${h.title} — ${[h.category, h.folder.split('/').map(folderName).join(' / ')].filter(Boolean).join(' / ') || 'library root'} — id: ${h.id} (match ${h.score.toFixed(2)})`
-                )
-                .join('\n')
-            )
-          } catch (err) {
-            return fail(err)
-          }
-        },
-        { alwaysLoad: true }
-      ),
-      tool(
-        'music_play',
-        'Play music: a track by id (from music_search; then the rest of its album follows), a whole folder (an artist or album, in album order: "play Chopin\'s Nocturnes" → folder from music_library), the best match for a query, or a whole category. With no arguments it resumes, or plays the whole library. mode: order (in sequence) or shuffle.',
-        {
-          track: z.string().optional().describe('Track id from music_search'),
-          folder: z
-            .string()
-            .optional()
-            .describe('Folder path from music_library (an artist or an album)'),
-          query: z.string().optional().describe('Title, artist, album or category words (English)'),
-          category: z.string().optional(),
-          mode: z.enum(['order', 'shuffle']).optional()
-        },
-        async (args) => {
-          try {
-            return text(describe(need().music.play(args)))
-          } catch (err) {
-            return fail(err)
-          }
-        },
-        { alwaysLoad: true }
-      ),
-      tool(
-        'music_control',
-        'Control the music player: pause, resume, replay (the current track from the start), next, previous, stop; or change the mode to order / shuffle.',
-        {
-          action: z.enum(['pause', 'resume', 'replay', 'next', 'previous', 'stop', 'status']),
-          mode: z.enum(['order', 'shuffle']).optional()
-        },
-        async ({ action, mode }) => {
-          try {
-            const { music } = need()
-            let s = mode ? music.setMode(mode) : music.state()
-            if (action !== 'status') s = music.control(action)
-            return text(describe(s))
-          } catch (err) {
-            return fail(err)
-          }
-        },
-        { alwaysLoad: true }
-      ),
-      tool(
-        'set_scene',
-        `Change the background behind you (the stage) when the user asks; it changes with a short transition. Scenes: ${sceneList()}.`,
-        { scene: z.string() },
-        async ({ scene }) => {
-          try {
-            const d = need()
-            if (!isSceneId(scene)) throw new Error(`Unknown scene: ${scene}`)
-            const before = d.scene()
-            await d.setScene(scene)
-            const name = sceneName(scene, d.splats())
-            return text(
-              before === scene ? `The scene is already ${name}.` : `The scene is now ${name}.`
-            )
-          } catch (err) {
-            return fail(err)
-          }
-        },
-        { alwaysLoad: true }
-      )
-    ]
-  })
+  return createSdkMcpServer({ name: AVATAR_MCP, version: '1.0.0', tools: avatarToolDefs(opts) })
+}
+
+/**
+ * Her tools as plain definitions (name, description, zod shape, handler), shared by the Claude
+ * MCP server above and the API chat sessions (Gemini / local), which call the handlers directly.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SDK types its tool list the same way
+export function avatarToolDefs(opts: { remember: boolean }): SdkMcpToolDefinition<any>[] {
+  return [
+    ...(opts.remember ? [rememberTool()] : []),
+    seeScreenTool(),
+    ...listTools(),
+    ...controlTools(),
+    tool(
+      'music_library',
+      "List the user's music library as a folder tree (categories, then artists / albums, with track counts; the titles of small folders) and what is playing now.",
+      {},
+      async () => {
+        try {
+          const { music } = need()
+          const lib = music.library()
+          const lines = lib.folders.map((f) => {
+            const pad = '  '.repeat(f.depth)
+            const own = lib.tracks.filter((t) => t.id.slice(0, t.id.lastIndexOf('/')) === f.path)
+            const titles =
+              own.length && own.length <= 12 ? `: ${own.map((t) => t.title).join(' | ')}` : ''
+            return `${pad}${f.name} (${f.count}) — folder: ${f.path}${titles}`
+          })
+          const loose = lib.tracks.filter((t) => !t.category)
+          if (loose.length) lines.push(`(library root): ${loose.map((t) => t.title).join(' | ')}`)
+          return text(
+            `${describe(music.state())}\nLibrary ${lib.folder}: ${lib.tracks.length} tracks.\n${lines.join('\n') || 'The library is empty.'}\nBig folders list no titles: use music_search, or music_play with folder.`
+          )
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'music_search',
+      'Fuzzy-search the music library by title, artist / album folder or category. Names are usually English: turn what the user asked for into likely English words first (鋼琴 → piano, 輕鬆 → chill, 有活力 → upbeat, 蕭邦 → Chopin, 夜曲 → Nocturne, 前奏曲 → Prelude, 馬勒 → Mahler, 拉赫曼尼諾夫 → Rachmaninov, 第二號 → No. 2). Typos and partial words are fine.',
+      {
+        query: z.string().describe('Words from the title or category'),
+        limit: z.number().int().min(1).max(20).optional()
+      },
+      async ({ query, limit }) => {
+        try {
+          const hits = need().music.search(query, limit ?? 5)
+          if (!hits.length)
+            return text(`Nothing matches "${query}". Try music_library to see what there is.`)
+          return text(
+            hits
+              .map(
+                (h) =>
+                  `${h.title} — ${[h.category, h.folder.split('/').map(folderName).join(' / ')].filter(Boolean).join(' / ') || 'library root'} — id: ${h.id} (match ${h.score.toFixed(2)})`
+              )
+              .join('\n')
+          )
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'music_play',
+      'Play music: a track by id (from music_search; then the rest of its album follows), a whole folder (an artist or album, in album order: "play Chopin\'s Nocturnes" → folder from music_library), the best match for a query, or a whole category. With no arguments it resumes, or plays the whole library. mode: order (in sequence) or shuffle.',
+      {
+        track: z.string().optional().describe('Track id from music_search'),
+        folder: z
+          .string()
+          .optional()
+          .describe('Folder path from music_library (an artist or an album)'),
+        query: z.string().optional().describe('Title, artist, album or category words (English)'),
+        category: z.string().optional(),
+        mode: z.enum(['order', 'shuffle']).optional()
+      },
+      async (args) => {
+        try {
+          return text(describe(need().music.play(args)))
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'music_control',
+      'Control the music player: pause, resume, replay (the current track from the start), next, previous, stop; or change the mode to order / shuffle.',
+      {
+        action: z.enum(['pause', 'resume', 'replay', 'next', 'previous', 'stop', 'status']),
+        mode: z.enum(['order', 'shuffle']).optional()
+      },
+      async ({ action, mode }) => {
+        try {
+          const { music } = need()
+          let s = mode ? music.setMode(mode) : music.state()
+          if (action !== 'status') s = music.control(action)
+          return text(describe(s))
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    ),
+    tool(
+      'set_scene',
+      `Change the background behind you (the stage) when the user asks; it changes with a short transition. Scenes: ${sceneList()}.`,
+      { scene: z.string() },
+      async ({ scene }) => {
+        try {
+          const d = need()
+          if (!isSceneId(scene)) throw new Error(`Unknown scene: ${scene}`)
+          const before = d.scene()
+          await d.setScene(scene)
+          const name = sceneName(scene, d.splats())
+          return text(
+            before === scene ? `The scene is already ${name}.` : `The scene is now ${name}.`
+          )
+        } catch (err) {
+          return fail(err)
+        }
+      },
+      { alwaysLoad: true }
+    )
+  ]
 }
 
 /** Her own long-term memory: she decides what is worth keeping (the app shows an unlock). */
