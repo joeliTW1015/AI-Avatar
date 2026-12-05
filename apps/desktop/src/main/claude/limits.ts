@@ -1,5 +1,5 @@
 import type { ClaudeEvent, Limits, LimitWindow } from '../../shared/types'
-import type { ClaudeSession } from './session'
+import type { Backend } from '../backend/types'
 
 const POLL_MS = 60_000
 /** Until the first reading arrives (sessions are still starting), try this often */
@@ -26,7 +26,8 @@ export class LimitsTracker {
   private answered = false
 
   constructor(
-    private sessions: () => ClaudeSession[],
+    /** Sessions that can read plan limits, in order of preference (the first running one is asked) */
+    private sessions: () => Pick<Backend, 'running' | 'fetchLimits'>[],
     private onChange: (l: Limits) => void
   ) {
     this.timer = setInterval(() => void this.poll(), POLL_MS)

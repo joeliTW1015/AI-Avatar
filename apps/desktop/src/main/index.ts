@@ -101,7 +101,7 @@ import * as ext from './extensions'
 import * as cfg from './claudeConfig'
 import * as git from './git'
 import { Dictation } from './voice/dictation'
-import { listClaudeSessions, type ClaudeSession, type SessionProfile } from './claude/session'
+import { listClaudeSessions, type SessionProfile } from './claude/session'
 import {
   characterInfo,
   charactersRoot,
@@ -561,9 +561,12 @@ app.whenReady().then(() => {
   setHelperUsageSink((u) => usage.recordHelper(u))
   // Plan usage meters: one tracker fed by every page's session.
   const limits = new LimitsTracker(
-    // Only Claude Code pages have plan limits to read.
+    // Claude Code pages read the Claude plan; without one, Antigravity pages read agy's quota.
     () =>
-      pages.all().flatMap((p) => (p.session.kind === 'claude' ? [p.session as ClaudeSession] : [])),
+      [
+        ...pages.all().filter((p) => p.session.kind === 'claude'),
+        ...pages.all().filter((p) => p.session.kind === 'acp')
+      ].map((p) => p.session),
     (l) => {
       send('claude:event', { t: 'limits', ...l })
       usage.recordLimits(l.fiveHour, l.week)

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type {
   Attachment,
@@ -6,6 +6,7 @@ import type {
   ClaudeEvent,
   CommandInfo,
   EffortLevel,
+  Limits,
   ModelOption,
   PermissionDecision,
   PermissionMode,
@@ -739,7 +740,37 @@ export class AcpSession implements Backend {
   wantUltracode(): void {
     // Ultracode is Claude's.
   }
-  async fetchLimits(): Promise<null> {
-    return null
+  private limitsCache: { at: number; value: Limits | null } | null = null
+
+  /**
+   * Antigravity's own quota (`agy usage`: the Gemini models' 5-hour and weekly limits, as
+   * "remaining %"), shown on the same meters as Claude's plan. Other agents have none.
+   */
+  async fetchLimits(): Promise<Limits | null> {
+    if (this.o.agent !== 'agy') return null
+    if (this.limitsCache && Date.now() - this.limitsCache.at < 20_000) return this.limitsCache.value
+    const env = { ...process.env }
+    delete env.GEMINI_API_KEY
+    const out = await new Promise<string>((resolve) =>
+      execFile(this.o.command, ['usage'], { env, timeout: 20_000 }, (err, stdout) =>
+        resolve(err ? '' : stdout)
+      )
+    )
+    const windows: Limits = { fiveHour: null, week: null }
+    for (const line of out.split('\n')) {
+      const [group, label, pct, reset] = line.split('\t')
+      if (!/gemini/i.test(group ?? '') || !pct) continue
+      const remaining = parseFloat(pct)
+      if (!Number.isFinite(remaining)) continue
+      const w = {
+        utilization: Math.min(1, Math.max(0, 1 - remaining / 100)),
+        resetsAt: reset && !reset.startsWith('1970') ? reset.trim() : null
+      }
+      if (/five hour/i.test(label)) windows.fiveHour = w
+      else if (/week/i.test(label)) windows.week = w
+    }
+    const value = windows.fiveHour || windows.week ? windows : null
+    this.limitsCache = { at: Date.now(), value }
+    return value
   }
 }

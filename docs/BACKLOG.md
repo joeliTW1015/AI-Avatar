@@ -150,10 +150,9 @@
 
 ## Claude Code 工作流
 
-- **其他 AI 來源或 token（M）**：
-  - Claude Code 本體改用 API key、Amazon Bedrock 或 Google Vertex（Agent SDK 支援，靠環境變數），在設定頁選擇帳號來源。
-  - 旁白、Chat 輕量對話、翻譯、摘要這些小模型呼叫可以改走 OpenAI 相容 API 或本機 LLM（例如 Ollama），節省 Claude 用量。
-  - 金鑰用 Electron `safeStorage` 加密存放，不寫進 settings.json 明文。
+- **Claude Code 本體改用其他帳號來源（S）**：API key、Amazon Bedrock 或 Google Vertex（Agent SDK 支援，靠環境變數），在設定頁選擇。（小模型呼叫改 Gemini、Chat 頁改 Gemini／本地、工作頁改 Antigravity／OMP／OpenCode 已在 2026-12 完成。）
+- **非 Claude 頁面的 rewind（M）**：ACP 後端沒有檔案檢查點；可由 app 在每則訊息前做 git 快照，rewind 時還原。
+- **Chat 頁換來源時沿用對話（S）**：Gemini ↔ 本地共用 `userData/chats/<id>.jsonl`；Claude → API 第一次會匯入，但 API → Claude 不會帶過去。
 
 - **記憶頁跟著選取的角色切換（S）**：設定頁的記憶區塊目前固定顯示「正在使用的角色」。
 
