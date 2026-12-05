@@ -6,6 +6,8 @@ export type HelperKind = 'narrator' | 'memory' | 'dictation' | 'git' | 'study' |
 export interface HelperUsage {
   kind: HelperKind
   model: string
+  /** Absent = claude (older records) */
+  provider?: 'claude' | 'gemini'
   costUsd: number
   input: number
   output: number
@@ -19,6 +21,11 @@ const lastTotal = new WeakMap<object, number>()
 /** Where helper usage goes (the usage log); set once at startup. */
 export function setHelperUsageSink(fn: (u: HelperUsage) => void): void {
   sink = fn
+}
+
+/** Record one helper call measured elsewhere (Gemini). */
+export function recordHelperUsage(u: HelperUsage): void {
+  sink?.(u)
 }
 
 /** Record one finished helper turn from its result frame. */

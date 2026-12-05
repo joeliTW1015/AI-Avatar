@@ -2145,6 +2145,18 @@ svg[id^='mermaid-'] .label {
   text-transform: uppercase;
   color: var(--graphite);
 }
+.llm-note {
+  margin: 0;
+}
+.field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.field-row input {
+  flex: 1;
+  min-width: 0;
+}
 .settings-row {
   display: flex;
   justify-content: space-between;
@@ -2156,6 +2168,9 @@ svg[id^='mermaid-'] .label {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px 20px;
+}
+.settings-grid > .field-wide {
+  grid-column: 1 / -1;
 }
 .settings-actions {
   display: flex;

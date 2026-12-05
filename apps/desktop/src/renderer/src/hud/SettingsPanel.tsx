@@ -3,6 +3,8 @@ import type {
   AppSettings,
   CharacterBundle,
   Lang,
+  LlmKeyStatus,
+  LlmTestResult,
   MusicLibrary,
   PermissionMode,
   SettingsPatch,
@@ -894,6 +896,148 @@ function ServicesPage({ settings, set }: TabProps): React.JSX.Element {
           }
           label="開啟 app 時自動啟動 STT（否則第一次語音輸入時才啟動）"
         />
+      </div>
+      <LlmSection settings={settings} set={set} />
+    </>
+  )
+}
+
+/**
+ * Gemini API key and model for the app's own small calls (narration, memory, translation,
+ * Objective…). The key goes to main and is stored encrypted; the renderer only sees a hint.
+ */
+function LlmSection({ settings, set }: TabProps): React.JSX.Element {
+  const l = settings.llm
+  const [status, setStatus] = useState<LlmKeyStatus | null>(null)
+  const [draft, setDraft] = useState('')
+  const [models, setModels] = useState<{ id: string; name: string }[]>([])
+  const [modelErr, setModelErr] = useState('')
+  const [test, setTest] = useState<LlmTestResult | 'running' | null>(null)
+  const [rev, setRev] = useState(0)
+
+  useEffect(() => {
+    let live = true
+    void window.api.llmKeyStatus().then((s) => {
+      if (!live) return
+      setStatus(s)
+      if (!s.set) return
+      window.api.llmModels().then(
+        (m) => live && (setModels(m), setModelErr('')),
+        (err) => live && setModelErr(errText(err))
+      )
+    })
+    return () => {
+      live = false
+    }
+  }, [rev])
+
+  const saveKey = async (key: string): Promise<void> => {
+    setStatus(await window.api.llmSetKey(key))
+    setDraft('')
+    setTest(null)
+    setRev((r) => r + 1)
+  }
+  const runTest = async (): Promise<void> => {
+    setTest('running')
+    setTest(await window.api.llmTest())
+  }
+  const active = l.provider === 'gemini' || (l.provider === 'auto' && !!status?.set)
+  const known = models.some((m) => m.id === l.model)
+
+  return (
+    <>
+      <h2 className="settings-h2">小模型 · Small model</h2>
+      <p className="field-hint llm-note">
+        旁白、Objective、章節卡、記憶整理、日記、翻譯、commit 訊息等 app 自己的呼叫。目前使用：
+        <b>{active ? 'Gemini API' : 'Claude'}</b>
+      </p>
+      <div className="settings-grid">
+        <Field
+          label="來源 · Provider"
+          hint="自動：設定了 Gemini key 就用 Gemini，否則用 Claude"
+          wide
+        >
+          <Segmented
+            label="Provider"
+            value={l.provider}
+            options={[
+              { value: 'auto', label: '自動' },
+              { value: 'gemini', label: 'Gemini' },
+              { value: 'claude', label: 'Claude' }
+            ]}
+            onChange={(provider) => set('llm', { provider })}
+          />
+        </Field>
+        <Field
+          label="Gemini API key"
+          hint={
+            status?.set
+              ? `已設定 ${status.hint}（${status.source === 'env' ? '環境變數 GEMINI_API_KEY' : status.encrypted ? '以系統金鑰圈加密' : '純文字檔，僅本人可讀'}）`
+              : '到 Google AI Studio（aistudio.google.com）免費申請'
+          }
+          wide
+        >
+          <div className="field-row">
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={status?.set ? '輸入新的 key 以取代' : 'AIza…'}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!draft.trim()}
+              onClick={() => void saveKey(draft)}
+            >
+              儲存
+            </button>
+            {status?.source === 'stored' && (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                data-danger="1"
+                onClick={() => void saveKey('')}
+              >
+                移除
+              </button>
+            )}
+          </div>
+        </Field>
+        <Field label="Gemini 模型" hint={modelErr || '空白＝這把 key 可用的最新 Flash'}>
+          <select value={l.model} onChange={(e) => set('llm', { model: e.target.value })}>
+            <option value="">自動（最新 Flash）</option>
+            {l.model && !known && <option value={l.model}>{l.model}（自訂）</option>}
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="測試"
+          hint={
+            test === 'running'
+              ? '呼叫中…'
+              : test
+                ? test.ok
+                  ? `OK · ${test.model} · ${test.ms} ms`
+                  : `失敗：${test.error}`
+                : '用目前的 key 與模型送一次極短的請求'
+          }
+        >
+          <button
+            type="button"
+            className="btn"
+            disabled={!status?.set || test === 'running'}
+            onClick={() => void runTest()}
+          >
+            測試連線
+          </button>
+        </Field>
       </div>
     </>
   )

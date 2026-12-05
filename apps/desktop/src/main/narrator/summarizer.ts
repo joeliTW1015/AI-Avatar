@@ -4,6 +4,7 @@ import type { AppSettings, AvatarMotion, Emotion, Lang } from '../../shared/type
 import { othersBlock, type Character } from '../character'
 import { cliOptions } from '../claude/cliPath'
 import { helperEffort } from '../claude/helper'
+import { GeminiChat, geminiActive } from '../llm'
 
 /** One sentence the avatar says, with its own emotion. */
 export interface Segment {
@@ -37,6 +38,7 @@ const MOTIONS: AvatarMotion[] = ['none', 'nod', 'bow', 'greeting', 'peaceSign']
  */
 const MAX_TURNS_PER_SESSION = 8
 const TIMEOUT_MS = 12_000
+const GEMINI_TIMEOUT_MS = 15_000
 
 const LANG_NAMES: Record<Lang, string> = {
   en: 'English',
@@ -89,26 +91,36 @@ export class Summarizer {
   /** Each turn produces an assistant frame and then a result frame; answer from the first only. */
   private answered = false
   private chain: Promise<unknown> = Promise.resolve()
+  /** The Gemini path (Settings → Services): API calls in JSON mode, no process to keep warm. */
+  private gemini: GeminiChat
 
   constructor(
     private ch: Character,
     private settings: () => AppSettings,
     /** What the character remembers about the user, for the system prompt */
     private memory: () => string = () => ''
-  ) {}
+  ) {
+    this.gemini = new GeminiChat(
+      () => buildSystemPrompt(this.ch, this.settings(), this.memory()),
+      'narrator',
+      MAX_TURNS_PER_SESSION,
+      { json: true, timeoutMs: GEMINI_TIMEOUT_MS }
+    )
+  }
 
   summarize(event: string): Promise<Line | null> {
-    const run = this.chain.then(() => this.ask(event))
+    const run = this.chain.then(() => (geminiActive() ? this.askGemini(event) : this.ask(event)))
     this.chain = run.catch(() => null)
     return run
   }
 
   /** Start the helper process ahead of the first turn so the first summary isn't slow. */
   prewarm(): void {
-    this.ensure()
+    if (!geminiActive()) this.ensure()
   }
 
   close(): void {
+    this.gemini.reset()
     this.q?.close()
     this.q = null
     this.push = null
@@ -172,6 +184,24 @@ export class Summarizer {
     const w = this.waiting
     this.waiting = null
     w?.(text)
+  }
+
+  private async askGemini(event: string): Promise<Line | null> {
+    if (this.q) this.close()
+    const t0 = Date.now()
+    const first = await this.gemini.ask(event)
+    const line = first ? parseLine(first, this.settings()) : null
+    if (line || !first) {
+      if (!line) console.warn(`[narrator] no Gemini reply after ${Date.now() - t0}ms`)
+      return line
+    }
+    // Valid JSON in the wrong shape: one correction, as with Claude.
+    const again = await this.gemini.ask(
+      'Wrong format. Follow the rules and output one line of JSON only.'
+    )
+    const fixed = again ? parseLine(again, this.settings()) : null
+    if (!fixed) console.warn('[narrator] no usable Gemini line:', first)
+    return fixed
   }
 
   private async ask(event: string): Promise<Line | null> {

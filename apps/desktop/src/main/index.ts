@@ -117,6 +117,7 @@ import { GptSovitsTts } from './tts/gptSovits'
 import { ServiceManager } from './services'
 import { UsageLog } from './usageLog'
 import { setHelperUsageSink } from './claude/helperUsage'
+import { configureLlm, geminiModels, keyStatus, setKey, testGemini } from './llm'
 import { ChloeMemory } from './memory'
 import { formatDuration } from '../shared/format'
 import { LimitsTracker } from './claude/limits'
@@ -495,6 +496,7 @@ app.whenReady().then(() => {
 
   const store = new SettingsStore()
   const settings = (): AppSettings => store.current
+  configureLlm(settings)
   // Chromium's own controls (fields, dropdowns, scrollbars) and prefers-color-scheme follow the
   // app's theme; 'system' reads the desktop's colour scheme (xdg portal).
   nativeTheme.themeSource = settings().ui.theme
@@ -1500,6 +1502,16 @@ app.whenReady().then(() => {
     return rt.memory.get()
   })
   ipcMain.handle('services:status', () => services.list())
+  ipcMain.handle('llm:key-status', () => keyStatus())
+  ipcMain.handle('llm:set-key', (_e, key: string) => setKey(String(key ?? '')))
+  ipcMain.handle('llm:models', async () => {
+    try {
+      return await geminiModels()
+    } catch (err) {
+      throw new Error((err as Error).message)
+    }
+  })
+  ipcMain.handle('llm:test', () => testGemini())
   ipcMain.handle(
     'services:control',
     async (_e, name: ServiceName, action: 'start' | 'stop' | 'restart') => {

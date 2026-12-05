@@ -162,6 +162,10 @@ const api: AppApi = {
   getLimits: () => ipcRenderer.invoke('claude:limits'),
 
   servicesStatus: () => ipcRenderer.invoke('services:status'),
+  llmKeyStatus: () => ipcRenderer.invoke('llm:key-status'),
+  llmSetKey: (key) => ipcRenderer.invoke('llm:set-key', key),
+  llmModels: () => ipcRenderer.invoke('llm:models'),
+  llmTest: () => ipcRenderer.invoke('llm:test'),
   serviceControl: (name, action) => ipcRenderer.invoke('services:control', name, action),
   serviceLogs: (name) => ipcRenderer.invoke('services:logs', name),
   setVoiceServices: (on) => ipcRenderer.invoke('services:voice', on),

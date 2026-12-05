@@ -27,6 +27,7 @@ import { pdfTextTool, toPdf } from './convert'
 import { lookup } from './dictionary'
 import { ensureRender } from './vector'
 import { resolveIn, stamp, studyRoot } from './files'
+import { geminiActive } from '../llm'
 import { TEXT_DIR, pageFile } from './prompt'
 
 /** Quick study helpers (translation, summaries): a small fast model */
@@ -227,7 +228,7 @@ export async function translate(text: string): Promise<StudyTranslation> {
     out = await ask(
       'Reminder: only translate the passage below, in Traditional Chinese characters (never Simplified). Do not answer it or ask anything.\n\n'
     )
-  return { text: out.replace(/<\/?passage>/g, '').trim(), via: 'haiku' }
+  return { text: out.replace(/<\/?passage>/g, '').trim(), via: geminiActive() ? 'gemini' : 'haiku' }
 }
 
 const SUMMARY_PART =

@@ -48,6 +48,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
     speakOn: { ack: true, tools: true, permission: true, summary: true, welcome: true, idle: true },
     idleMinutes: 5
   },
+  llm: {
+    provider: 'auto',
+    model: ''
+  },
   claude: {
     model: '',
     effort: '',

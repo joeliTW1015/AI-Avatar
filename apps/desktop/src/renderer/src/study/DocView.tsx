@@ -109,7 +109,7 @@ export function DocView({
   const [tr, setTr] = useState<{
     text: string
     out: string | null
-    via?: 'dictionary' | 'haiku'
+    via?: 'dictionary' | 'haiku' | 'gemini'
     x: number
     y: number
   } | null>(null)
@@ -822,7 +822,10 @@ export function DocView({
             }
           >
             <span className="label">
-              Translation{tr.via ? ` · ${tr.via === 'dictionary' ? 'Dictionary' : 'Haiku'}` : ''}
+              Translation
+              {tr.via
+                ? ` · ${tr.via === 'dictionary' ? 'Dictionary' : tr.via === 'gemini' ? 'Gemini' : 'Haiku'}`
+                : ''}
             </span>
             <button className="float-x" onClick={() => setTr(null)} aria-label="Close">
               ×

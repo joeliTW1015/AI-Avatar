@@ -1,6 +1,7 @@
 import { query, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { meterResult, type HelperKind } from './helperUsage'
 import { cliOptions } from './cliPath'
+import { GeminiChat, geminiComplete, geminiActive } from '../llm'
 
 const TIMEOUT_MS = 20_000
 
@@ -17,13 +18,18 @@ function textOf(m: { message: { content: unknown } }): string {
     : ''
 }
 
-/** One small-model call with no tools: spawns the CLI, answers, exits. */
+/**
+ * One small-model call with no tools. With Gemini (Settings → Services) it is one API call and
+ * `model` (a Claude id) is ignored; with Claude it spawns the CLI, answers, exits.
+ */
 export async function askOnce(
   system: string,
   prompt: string,
   model: string,
   kind: HelperKind
 ): Promise<string> {
+  if (geminiActive())
+    return geminiComplete(system, [{ role: 'user', parts: [{ text: prompt }] }], kind)
   const q = query({
     prompt,
     options: {
@@ -62,19 +68,24 @@ export class WarmHelper {
   /** Each turn produces an assistant frame and then a result frame; answer from the first only. */
   private answered = false
   private chain: Promise<unknown> = Promise.resolve()
+  /** The Gemini path: no process to keep warm, just a short conversation. */
+  private gemini: GeminiChat
 
   constructor(
     private system: () => string,
     private model: () => string,
     private kind: HelperKind,
     private maxTurns = 20
-  ) {}
+  ) {
+    this.gemini = new GeminiChat(system, kind, maxTurns, { timeoutMs: TIMEOUT_MS })
+  }
 
   prewarm(): void {
-    this.ensure()
+    if (!geminiActive()) this.ensure()
   }
 
   close(): void {
+    this.gemini.reset()
     this.q?.close()
     this.q = null
     this.push = null
@@ -83,6 +94,10 @@ export class WarmHelper {
   }
 
   ask(prompt: string): Promise<string | null> {
+    if (geminiActive()) {
+      if (this.q) this.close()
+      return this.gemini.ask(prompt)
+    }
     const run = this.chain.then(() => this.askNow(prompt))
     this.chain = run.catch(() => null)
     return run

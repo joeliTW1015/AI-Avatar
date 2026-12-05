@@ -212,6 +212,13 @@ export interface AppSettings {
     /** Idle minutes before the first unprompted remark (then doubling) */
     idleMinutes: number
   }
+  /** The app's own small-model calls (narrator, memory, translation, Objective…) */
+  llm: {
+    /** auto = Gemini once an API key is set, otherwise Claude */
+    provider: 'auto' | 'gemini' | 'claude'
+    /** Gemini model id; empty = the newest Flash the key can use */
+    model: string
+  }
   claude: {
     /** Empty = Claude Code's default */
     model: string
@@ -698,7 +705,7 @@ export interface StudyDoc {
 /** A translated selection: from the dictionary (short English terms) or from Haiku */
 export interface StudyTranslation {
   text: string
-  via: 'dictionary' | 'haiku'
+  via: 'dictionary' | 'haiku' | 'gemini'
 }
 
 export interface StudyEntry {
@@ -842,6 +849,24 @@ export interface UsageDay {
   cacheTokens: number
   /** Of costUsd: the app's own small-model calls (narrator, memory, dictation, git) */
   helperCostUsd: number
+}
+
+/** Whether a Gemini API key is available (never the key itself) */
+export interface LlmKeyStatus {
+  set: boolean
+  source: 'stored' | 'env' | ''
+  /** Last four characters, for recognition */
+  hint: string
+  /** Stored with the OS keyring (false = plain file, 0600) */
+  encrypted: boolean
+}
+
+export interface LlmTestResult {
+  ok: boolean
+  model: string
+  reply?: string
+  error?: string
+  ms: number
 }
 
 /** The app's own small-model calls, per purpose */
@@ -1296,6 +1321,12 @@ export interface AppApi {
   getLimits(): Promise<Limits>
 
   servicesStatus(): Promise<ServiceState[]>
+  /** Gemini API key for the app's own calls */
+  llmKeyStatus(): Promise<LlmKeyStatus>
+  llmSetKey(key: string): Promise<LlmKeyStatus>
+  /** Gemini models the key can call (empty without a key) */
+  llmModels(): Promise<{ id: string; name: string }[]>
+  llmTest(): Promise<LlmTestResult>
   serviceControl(name: ServiceName, action: 'start' | 'stop' | 'restart'): Promise<void>
   serviceLogs(name: ServiceName): Promise<string>
   /** TTS and STT together: off stops both and keeps them from starting; resolves when settled */

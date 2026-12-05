@@ -1,0 +1,198 @@
+/**
+ * Gemini API (Google AI Studio key) over plain REST — no SDK, so nothing new to bundle.
+ * Used for the app's own small-model calls (narrator, memory, translation…) and chat pages.
+ */
+
+const BASE = 'https://generativelanguage.googleapis.com/v1beta'
+
+export interface GeminiPart {
+  text?: string
+  thought?: boolean
+  functionCall?: { name: string; args?: Record<string, unknown>; id?: string }
+  functionResponse?: { name: string; response: Record<string, unknown>; id?: string }
+  inlineData?: { mimeType: string; data: string }
+  thoughtSignature?: string
+}
+
+export interface GeminiContent {
+  role: 'user' | 'model'
+  parts: GeminiPart[]
+}
+
+export interface GeminiUsage {
+  input: number
+  output: number
+  cache: number
+}
+
+export interface GeminiRequest {
+  key: string
+  model: string
+  system?: string
+  contents: GeminiContent[]
+  /** Ask for JSON output (responseMimeType application/json) */
+  json?: boolean
+  /** Function declarations for tool use */
+  tools?: { name: string; description: string; parameters?: Record<string, unknown> }[]
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+export interface GeminiReply {
+  text: string
+  parts: GeminiPart[]
+  usage: GeminiUsage
+  finishReason: string
+}
+
+/**
+ * Small calls want no thinking (it makes them several times slower), but the knob differs by
+ * model generation: older Flash takes thinkingBudget 0, newer ones a thinkingLevel, some neither.
+ * Try in this order and remember per model what the API accepted.
+ */
+const THINKING_OPTIONS: (Record<string, unknown> | undefined)[] = [
+  { thinkingBudget: 0 },
+  { thinkingLevel: 'minimal' },
+  { thinkingLevel: 'low' },
+  undefined
+]
+const thinkingChoice = new Map<string, number>()
+
+export class GeminiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message)
+  }
+}
+
+function usageOf(u: Record<string, number> | undefined): GeminiUsage {
+  const cache = u?.cachedContentTokenCount ?? 0
+  return {
+    input: Math.max(0, (u?.promptTokenCount ?? 0) - cache),
+    output: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+    cache
+  }
+}
+
+function body(req: GeminiRequest, thinking: Record<string, unknown> | undefined): string {
+  const generationConfig: Record<string, unknown> = {}
+  if (req.json) generationConfig.responseMimeType = 'application/json'
+  if (thinking) generationConfig.thinkingConfig = thinking
+  return JSON.stringify({
+    ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
+    contents: req.contents,
+    ...(req.tools?.length ? { tools: [{ functionDeclarations: req.tools }] } : {}),
+    generationConfig
+  })
+}
+
+async function post(
+  req: GeminiRequest,
+  thinking: Record<string, unknown> | undefined
+): Promise<Response> {
+  const signals = [AbortSignal.timeout(req.timeoutMs ?? 30_000)]
+  if (req.signal) signals.push(req.signal)
+  return fetch(`${BASE}/models/${encodeURIComponent(req.model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': req.key },
+    body: body(req, thinking),
+    signal: AbortSignal.any(signals)
+  })
+}
+
+async function errorOf(res: Response): Promise<GeminiError> {
+  let msg = `HTTP ${res.status}`
+  try {
+    const j = (await res.json()) as { error?: { message?: string } }
+    if (j.error?.message) msg = j.error.message
+  } catch {
+    /* not JSON */
+  }
+  return new GeminiError(msg, res.status)
+}
+
+/** One generateContent call. */
+export async function generate(req: GeminiRequest): Promise<GeminiReply> {
+  let i = thinkingChoice.get(req.model) ?? 0
+  for (;;) {
+    const res = await post(req, THINKING_OPTIONS[i])
+    if (res.ok) {
+      thinkingChoice.set(req.model, i)
+      const j = (await res.json()) as {
+        candidates?: { content?: { parts?: GeminiPart[] }; finishReason?: string }[]
+        usageMetadata?: Record<string, number>
+        promptFeedback?: { blockReason?: string }
+      }
+      const cand = j.candidates?.[0]
+      const parts = cand?.content?.parts ?? []
+      if (!cand && j.promptFeedback?.blockReason)
+        throw new GeminiError(`blocked: ${j.promptFeedback.blockReason}`, 400)
+      return {
+        text: parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join(''),
+        parts,
+        usage: usageOf(j.usageMetadata),
+        finishReason: cand?.finishReason ?? ''
+      }
+    }
+    const err = await errorOf(res)
+    // A thinking setting this model doesn't take: try the next one.
+    if (res.status === 400 && /think/i.test(err.message) && i < THINKING_OPTIONS.length - 1) {
+      i++
+      continue
+    }
+    throw err
+  }
+}
+
+export interface GeminiModelInfo {
+  id: string
+  name: string
+}
+
+/** Models this key can call with generateContent. */
+export async function listModels(key: string): Promise<GeminiModelInfo[]> {
+  const out: GeminiModelInfo[] = []
+  let page = ''
+  for (let n = 0; n < 10; n++) {
+    const res = await fetch(`${BASE}/models?pageSize=200${page ? `&pageToken=${page}` : ''}`, {
+      headers: { 'x-goog-api-key': key },
+      signal: AbortSignal.timeout(15_000)
+    })
+    if (!res.ok) throw await errorOf(res)
+    const j = (await res.json()) as {
+      models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[]
+      nextPageToken?: string
+    }
+    for (const m of j.models ?? []) {
+      if (!m.supportedGenerationMethods?.includes('generateContent')) continue
+      const id = m.name.replace(/^models\//, '')
+      if (!id.startsWith('gemini')) continue
+      out.push({ id, name: m.displayName || id })
+    }
+    if (!j.nextPageToken) break
+    page = j.nextPageToken
+  }
+  return out
+}
+
+/**
+ * The newest plain Flash model (no lite/image/audio/live/tts variants, previews only when
+ * nothing stable exists) — the default when the user hasn't picked one.
+ */
+export function pickFlash(models: GeminiModelInfo[]): string {
+  const plain = models
+    .map((m) => m.id)
+    .filter(
+      (id) => /flash/.test(id) && !/lite|image|audio|live|tts|thinking|exp|embedding/.test(id)
+    )
+  const version = (id: string): number => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0)
+  const rank = (id: string): number =>
+    version(id) * 10 - (/preview/.test(id) ? 1 : 0) - (/\d{3,}$|-\d{2}-\d{2}/.test(id) ? 0.5 : 0)
+  plain.sort((a, b) => rank(b) - rank(a))
+  return plain[0] ?? ''
+}
