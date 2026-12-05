@@ -20,7 +20,7 @@ interface TabProps {
   onError: (e: string | null) => void
 }
 
-/* ---------------- Memory (CLAUDE.md + auto memory) ---------------- */
+/* ---------------- Memory (AGENTS.md / CLAUDE.md + auto memory) ---------------- */
 
 export function MemoryTab({ onDirty, onError }: TabProps): React.JSX.Element {
   const [files, setFiles] = useState<MemoryFile[] | null>(null)

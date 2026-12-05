@@ -1,11 +1,22 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { McpAddRequest, PluginInfo, SkillInfo } from '../shared/types'
 import { bundledClaude } from './claude/cliPath'
 
 const CLAUDE_DIR = join(homedir(), '.claude')
+/** Cross-tool skills (Antigravity, Codex) live here; ~/.claude/skills links into it */
+const AGENTS_SKILLS = join(homedir(), '.agents', 'skills')
 
 /** The Claude Code CLI used for `claude mcp …`: user install first, then the SDK's bundled binary. */
 function claudeBin(): string {
@@ -66,10 +77,27 @@ function frontmatter(file: string): { name?: string; description?: string } {
   }
 }
 
+/** Follows symlinks: shared skills are linked into ~/.claude/skills, which Dirent.isDirectory() misses */
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function realpath(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
 function scanSkills(dir: string, source: SkillInfo['source'], plugin?: string): SkillInfo[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, 'SKILL.md')))
+    .filter((d) => isDir(join(dir, d.name)) && existsSync(join(dir, d.name, 'SKILL.md')))
     .map((d) => {
       const fm = frontmatter(join(dir, d.name, 'SKILL.md'))
       const name = fm.name ?? d.name
@@ -124,17 +152,30 @@ export function setPluginEnabled(id: string, enabled: boolean): void {
 }
 
 export function listSkills(cwd: string, disabled: string[]): SkillInfo[] {
-  const skills = [
+  const all = [
     ...scanSkills(join(CLAUDE_DIR, 'skills'), 'user'),
+    ...scanSkills(AGENTS_SKILLS, 'user'),
     ...scanSkills(join(cwd, '.claude', 'skills'), 'project'),
+    ...scanSkills(join(cwd, '.agents', 'skills'), 'project'),
     ...listPlugins()
       .filter((p) => p.enabled)
       .flatMap((p) => scanSkills(join(p.path, 'skills'), 'plugin', p.name))
   ]
+  // The same folder is often reachable from both the .claude and the .agents side
+  const seen = new Set<string>()
+  const skills = all.filter((s) => {
+    const real = realpath(s.path)
+    if (seen.has(real)) return false
+    seen.add(real)
+    return true
+  })
   return skills.map((s) => ({ ...s, enabled: !disabled.includes(s.id) }))
 }
 
-/** Scaffold a user skill; returns its folder. */
+/**
+ * Scaffold a user skill in ~/.agents/skills (read by Antigravity) and link it into
+ * ~/.claude/skills (Claude Code doesn't read ~/.agents); returns its folder.
+ */
 export function createSkill(name: string, description: string): string {
   const slug = name
     .trim()
@@ -142,12 +183,15 @@ export function createSkill(name: string, description: string): string {
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-|-$/g, '')
   if (!slug) throw new Error('名稱需要英數字')
-  const dir = join(CLAUDE_DIR, 'skills', slug)
-  if (existsSync(dir)) throw new Error(`已經有 ${slug} 這個 skill`)
+  const dir = join(AGENTS_SKILLS, slug)
+  const link = join(CLAUDE_DIR, 'skills', slug)
+  if (existsSync(dir) || existsSync(link)) throw new Error(`已經有 ${slug} 這個 skill`)
   mkdirSync(dir, { recursive: true })
   writeFileSync(
     join(dir, 'SKILL.md'),
-    `---\nname: ${slug}\ndescription: ${description.replace(/\n/g, ' ')}\n---\n\n# ${name}\n\n寫下 Claude 使用這個 skill 時要遵循的步驟與規則。\n`
+    `---\nname: ${slug}\ndescription: ${description.replace(/\n/g, ' ')}\n---\n\n# ${name}\n\n寫下 agent 使用這個 skill 時要遵循的步驟與規則。\n`
   )
+  mkdirSync(join(CLAUDE_DIR, 'skills'), { recursive: true })
+  symlinkSync(dir, link, 'dir')
   return dir
 }

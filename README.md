@@ -23,7 +23,7 @@ Claude Code 的圖形前端：左邊是 3D VRM 角色，右邊是工作紀錄。
 - **App 名稱與圖示**：`apps/desktop/src/shared/app.ts`、`apps/desktop/electron-builder.yml`、`apps/desktop/build/icons/`、`resources/icon.png`（目前是簡單的自繪三角形圖示）
 - **你自己的設定**：存在 `~/.config/ai-avatar/`、`~/AI_Avatar/`（不在 repo 內）；每個人的記憶、對話、設定都是各自的
 - **Claude 登入**：沿用本機已登入的 `claude`（Claude Code），沒有的話先安裝並登入
-- `CLAUDE.md` 與 `.claude/skills/` 是作者給 Claude Code 用的開發筆記，可以直接刪掉或改成你的
+- `AGENTS.md` 與 `.agents/skills/`（`.claude/skills` 是指向它的連結）是作者給 AI coding agent（Claude Code、Antigravity）用的開發筆記，可以直接刪掉或改成你的
 
 需要：Node.js、已登入的 Claude Code；語音功能另需 Python 與 NVIDIA GPU。
 
@@ -47,7 +47,7 @@ characters/<name>/       character.json、persona.md、model.vrm、animations/�
 services/tts/            GPT-SoVITS 安裝／啟動腳本
 ```
 
-- Claude Code 透過 `@anthropic-ai/claude-agent-sdk` 執行，沿用本機 `claude` 的登入，也會讀 `~/.claude` 與專案的設定（CLAUDE.md、權限規則等）
+- Claude Code 透過 `@anthropic-ai/claude-agent-sdk` 執行，沿用本機 `claude` 的登入，也會讀 `~/.claude` 與專案的設定（AGENTS.md／CLAUDE.md、權限規則等）
 - 預設角色 Chloe：語音說英文、字幕顯示繁體中文（設定頁可改）
 - TTS 沒開時只顯示字幕，角色照樣會動嘴
 

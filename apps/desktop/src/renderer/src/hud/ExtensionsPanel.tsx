@@ -85,7 +85,7 @@ function ExtensionsDialog(): React.JSX.Element {
               ['mcp', 'MCP', '外部工具伺服器'],
               ['skills', 'Skills', '技能'],
               ['plugins', 'Plugins', '外掛套件'],
-              ['memory', 'Memory', 'CLAUDE.md 與記憶'],
+              ['memory', 'Memory', 'AGENTS.md、CLAUDE.md 與記憶'],
               ['hooks', 'Hooks', '事件觸發的指令']
             ] as const
           ).map(([id, label, hint]) => (

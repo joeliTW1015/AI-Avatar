@@ -14,6 +14,8 @@ function autoMemoryDir(cwd: string): string {
 function fixedMemoryFiles(cwd: string): Omit<MemoryFile, 'exists'>[] {
   return [
     { path: join(CLAUDE_DIR, 'CLAUDE.md'), scope: 'user', label: '~/.claude/CLAUDE.md' },
+    // Read by Claude Code and by the ACP agents (Antigravity, OpenCode…) alike
+    { path: join(cwd, 'AGENTS.md'), scope: 'project', label: 'AGENTS.md' },
     { path: join(cwd, 'CLAUDE.md'), scope: 'project', label: 'CLAUDE.md' },
     { path: join(cwd, '.claude', 'CLAUDE.md'), scope: 'project', label: '.claude/CLAUDE.md' },
     { path: join(cwd, 'CLAUDE.local.md'), scope: 'local', label: 'CLAUDE.local.md' }

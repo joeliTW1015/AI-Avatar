@@ -19,3 +19,6 @@ assets/scenes/
 characters/_shared/brand/
 # Game interface sounds (personal use; services/sfx/fetch-dbh-sfx.sh)
 characters/_shared/sfx/
+
+# Claude Code per-user permissions (may hold local paths / tokens)
+.claude/settings.local.json

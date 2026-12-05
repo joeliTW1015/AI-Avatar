@@ -41,7 +41,7 @@
 - **YouTube 播放器（M，先做 PoC）**：
   - 路線：渲染層放官方 embed（`youtube.com/embed/ID?enablejsapi=1`），用 postMessage 控制，不載入 IFrame API 腳本；貼網址或播放清單即可播。
   - **最大風險是 Error 153**：YouTube 的 embed 要求 Referer，正式版用 `file://` 載入不會帶。先做 PoC：用 `session.webRequest.onBeforeSendHeaders` 補 Referer（或改由本機 `http://localhost` 提供頁面），在打包後的 AppImage 實測能不能播。這步決定方案成不成立。
-  - CSP 要加 `frame-src https://www.youtube-nocookie.com https://www.youtube.com`，照 CLAUDE.md 的規則只放行這兩個，不放寬其他項目。
+  - CSP 要加 `frame-src https://www.youtube-nocookie.com https://www.youtube.com`，照 AGENTS.md 的規則只放行這兩個，不放寬其他項目。
   - 音訊拿不到 WebAudio 節點（跨來源 iframe），所以沒有統一的 gain：ducking 改用 `setVolume()` 自己做平滑；也做不了頻譜或隨音樂律動。
   - 要統一「現在播放」的來源，本地音樂和 YouTube 互斥，否則會同時出聲；播放器要放在常駐的主視窗，桌寵模式下 iframe 不能被暫停。
   - 之後再加：Music 面板的 YouTube 分頁、Chloe 的 `youtube_play/search/control` 工具（要同步放進 `avatarTools.ts` 白名單）、語音意圖（`musicIntent.ts`）、稍後再看／收藏、迷你視窗、學習模式的時間戳記書籤。

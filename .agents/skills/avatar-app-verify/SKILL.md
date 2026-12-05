@@ -13,7 +13,7 @@ driver instead: it launches the built app, runs a list of steps, and prints only
 
 ```bash
 cd apps/desktop && npm run typecheck && npm run lint && npx electron-vite build
-node .claude/skills/avatar-app-verify/scripts/drive.mjs '<steps JSON>'
+node .agents/skills/avatar-app-verify/scripts/drive.mjs '<steps JSON>'
 ```
 
 The driver runs `out/` (the build), not the dev server — always rebuild after edits.
@@ -51,7 +51,7 @@ Prefer `eval` over screenshots when a value answers the question (e.g. read `.en
 ## 3. Recipes
 
 ```bash
-D=.claude/skills/avatar-app-verify/scripts/drive.mjs
+D=.agents/skills/avatar-app-verify/scripts/drive.mjs
 # A full turn with narration (prints AVATAR say … | subtitle, audio:N bytes when TTS is up)
 node $D '[{"wait":8000},{"type":"用一句話介紹這個專案"},{"waitFor":".entry-result"},{"wait":4000,"shot":"turn","crop":[0,0,0.6,1]}]'
 # Permission flow

@@ -33,8 +33,8 @@ Edit the `EXPRESSIONS` table at the top of `xps_to_glb.py`, rebuild, then check 
 
 ```bash
 npx --prefix apps/desktop electron-vite build   # only if app code changed
-.claude/skills/chloe-avatar-pipeline/scripts/face_grid.sh v2            # all expressions
-.claude/skills/chloe-avatar-pipeline/scripts/face_grid.sh v2 blink happy
+.agents/skills/chloe-avatar-pipeline/scripts/face_grid.sh v2            # all expressions
+.agents/skills/chloe-avatar-pipeline/scripts/face_grid.sh v2 blink happy
 # -> /tmp/ai-avatar-shots/v2-grid.png  (read this one image)
 ```
 

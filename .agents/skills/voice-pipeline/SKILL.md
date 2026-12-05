@@ -47,9 +47,9 @@ Flags: `--sovits-epochs N --gpt-epochs N --batch N`.
 
 ```bash
 cd services/tts/GPT-SoVITS && source .venv/bin/activate
-python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py chloe
-python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py chloe --setup a=GPT.ckpt,SOVITS.pth --setup b=…
-python ../../../.claude/skills/voice-pipeline/scripts/eval_voice.py chloe --streaming 1   # score streamed audio
+python ../../../.agents/skills/voice-pipeline/scripts/eval_voice.py chloe
+python ../../../.agents/skills/voice-pipeline/scripts/eval_voice.py chloe --setup a=GPT.ckpt,SOVITS.pth --setup b=…
+python ../../../.agents/skills/voice-pipeline/scripts/eval_voice.py chloe --streaming 1   # score streamed audio
 ```
 
 Needs the TTS server. Prints sim / asr / flatness per setup plus the real-clip target.
