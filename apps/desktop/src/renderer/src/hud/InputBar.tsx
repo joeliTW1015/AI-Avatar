@@ -3,7 +3,13 @@ import type { Attachment, CommandInfo } from '../../../shared/types'
 import { activePage, useStore } from '../store/store'
 import { readingPrefix } from '../study/ask'
 import { CommandPalette } from './CommandPalette'
-import { filterCommands, LOCAL_COMMANDS, runLocalCommand } from './commands'
+import {
+  DEFAULT_PINS,
+  filterCommands,
+  localCommandsFor,
+  needsInputAfter,
+  runLocalCommand
+} from './commands'
 import { MicButton } from './MicButton'
 import { TalkButton } from './TalkButton'
 import { errText } from './tabs'
@@ -46,20 +52,22 @@ export function InputBar(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const who = useStore((s) => s.characterName)
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
+  const backend = useStore((s) => activePage(s)?.backend)
   const engine = useStore((s) => activePage(s)?.engine)
   // Slash commands belong to coding agents; chat pages on Gemini / the local model have none.
-  const apiPage = useStore((s) => activePage(s)?.backend === 'api')
+  const apiPage = backend === 'api'
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
-  const pinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
+  const legacyPinned = useStore((s) => s.settings?.ui.pinnedCommands ?? NO_PINS)
+  const pinnedByEngine = useStore((s) => s.settings?.ui.pinnedByEngine)
+  const pinKey = engine ?? 'claude'
+  const pinned =
+    pinnedByEngine?.[pinKey] ?? (pinKey === 'claude' ? legacyPinned : DEFAULT_PINS[pinKey])
   const ref = useRef<HTMLTextAreaElement>(null)
-  const allCommands = useMemo(
-    () => [
-      ...LOCAL_COMMANDS,
-      ...commands.filter((c) => !LOCAL_COMMANDS.some((l) => l.name === c.name))
-    ],
-    [commands]
-  )
+  const allCommands = useMemo(() => {
+    const local = localCommandsFor(view, backend)
+    return [...local, ...commands.filter((c) => !local.some((l) => l.name === c.name))]
+  }, [commands, view, backend])
 
   // Text handed over from elsewhere (a conversation rewind puts the message back here).
   useEffect(
@@ -118,16 +126,15 @@ export function InputBar(): React.JSX.Element {
       )
   }
 
-  // Commands whose arguments are all optional run immediately; required ones wait for input.
-  const needsArgs = (c: CommandInfo): boolean => {
-    const hint = c.argumentHint.trim()
-    return !!hint && !hint.startsWith('[') && !/optional/i.test(hint)
-  }
-
   const pick = (c: CommandInfo): void => {
-    if (needsArgs(c)) {
-      setText(`/${c.name} `)
-      ref.current?.focus()
+    if (needsInputAfter(c)) {
+      const rest = text.trim()
+      if (rest && !rest.startsWith('/')) {
+        submit(`/${c.name} ${rest}`, attachments)
+      } else {
+        setText(`/${c.name} `)
+        ref.current?.focus()
+      }
     } else {
       submit(`/${c.name}`, attachments)
     }
@@ -135,7 +142,12 @@ export function InputBar(): React.JSX.Element {
 
   const togglePin = (name: string): void => {
     const next = pinned.includes(name) ? pinned.filter((n) => n !== name) : [...pinned, name]
-    void window.api.updateSettings({ ui: { pinnedCommands: next } })
+    void window.api.updateSettings({
+      ui: {
+        pinnedByEngine: { ...pinnedByEngine, [pinKey]: next },
+        ...(pinKey === 'claude' ? { pinnedCommands: next } : {})
+      }
+    })
   }
 
   const addFiles = async (files: File[]): Promise<void> => {
@@ -181,9 +193,13 @@ export function InputBar(): React.JSX.Element {
   }
 
   const canSend = !!text.trim() || attachments.length > 0
-  const pinnedCommands = (apiPage ? NO_PINS : pinned).map(
-    (name) => commands.find((c) => c.name === name) ?? { name, description: '', argumentHint: '' }
-  )
+  // Only show pinned quick commands that the active engine actually supports.
+  const pinnedCommands =
+    apiPage || !commands.length
+      ? []
+      : pinned
+          .map((name) => allCommands.find((c) => c.name === name))
+          .filter((c): c is CommandInfo => !!c)
 
   return (
     <div
@@ -210,7 +226,7 @@ export function InputBar(): React.JSX.Element {
               className="quick-command"
               title={c.description || `/${c.name}`}
               disabled={busy}
-              onClick={() => submit(`/${c.name}`, attachments)}
+              onClick={() => pick(c)}
             >
               /{c.name}
             </button>

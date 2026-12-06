@@ -280,8 +280,10 @@ export interface AppSettings {
     effort: EffortLevel | ''
   }
   ui: {
-    /** Slash command names (without "/") shown as one-click chips */
+    /** Slash command names (without "/") shown as one-click chips (Claude default) */
     pinnedCommands: string[]
+    /** Per-engine pinned slash commands (overrides defaults for each coding agent) */
+    pinnedByEngine?: Partial<Record<WorkEngine, string[]>>
     /** Eyes and head follow the mouse while idle */
     /** Show the 3D model (off: scene, voice, subtitles and HUD stay, in the pet window too) */
     showModel: boolean

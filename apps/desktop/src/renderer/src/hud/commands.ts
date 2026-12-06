@@ -1,5 +1,23 @@
-import type { CommandInfo } from '../../../shared/types'
+import type { CommandInfo, SessionMode, WorkEngine } from '../../../shared/types'
 import { activePage, logOf, useStore } from '../store/store'
+
+/** Default quick-command buttons per coding agent (filtered to commands the agent actually offers). */
+export const DEFAULT_PINS: Record<WorkEngine, string[]> = {
+  claude: ['compact', 'clear', 'review'],
+  agy: ['compact', 'plan', 'goal'],
+  opencode: ['compact', 'init', 'review'],
+  omp: ['compact']
+}
+
+/** Commands that wrap a user prompt (clicking the button inserts "/cmd " instead of sending empty). */
+const PROMPT_COMMANDS = new Set(['plan', 'goal', 'schedule', 'browser', 'teamwork', 'boost'])
+
+/** True when a command expects text after "/name " before sending. */
+export function needsInputAfter(c: CommandInfo): boolean {
+  if (PROMPT_COMMANDS.has(c.name)) return true
+  const hint = c.argumentHint.trim()
+  return !!hint && !hint.startsWith('[') && !/optional/i.test(hint)
+}
 
 /** Commands matching the text after "/", pinned first, then prefix matches. */
 export function filterCommands(
@@ -17,7 +35,7 @@ export function filterCommands(
     .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name))
 }
 
-/** Commands the app handles itself instead of sending them to Claude Code. */
+/** Commands the app handles itself instead of sending them to the coding agent. */
 export const LOCAL_COMMANDS: CommandInfo[] = [
   {
     name: 'rewind',
@@ -30,6 +48,16 @@ export const LOCAL_COMMANDS: CommandInfo[] = [
     argumentHint: ''
   }
 ]
+
+/** App-local commands available on this page (rewind is Claude Code work pages only). */
+export function localCommandsFor(
+  mode: SessionMode,
+  backend: 'claude' | 'api' | 'acp' | undefined
+): CommandInfo[] {
+  return LOCAL_COMMANDS.filter(
+    (c) => c.name !== 'rewind' || (mode === 'work' && backend === 'claude')
+  )
+}
 
 /** Run an app-local command; false when the text isn't one. */
 export function runLocalCommand(text: string): boolean {
