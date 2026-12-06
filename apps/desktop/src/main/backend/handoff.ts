@@ -10,7 +10,7 @@
  * earlier turns above its own.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { AppSession, ClaudeEvent, WorkEngine } from '../../shared/types'
@@ -99,6 +99,12 @@ export class Transcripts {
 
   file(appId: string): string {
     return join(this.dir, `${appId}.jsonl`)
+  }
+
+  /** Drop this page's hand-off transcript so a cleared conversation starts fresh. */
+  clear(appId: string): void {
+    this.seeding.delete(appId)
+    rmSync(this.file(appId), { force: true })
   }
 
   read(appId: string): HandoffTurn[] {

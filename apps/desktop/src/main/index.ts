@@ -1259,6 +1259,14 @@ app.whenReady().then(() => {
     await pages.setEngine(pageId, engine)
     limits.refresh(true)
   })
+  ipcMain.handle('page:clear', async (_e, pageId?: string) => {
+    await pages.clear(pageId, (s, id) => {
+      cancelResume(id)
+      limitResets.delete(id)
+      transcripts.clear(s.id)
+    })
+    limits.refresh(true)
+  })
   ipcMain.handle('claude:set-model', async (_e, model: string, pageId?: string) => {
     await pages.setModel(pageId, model)
     limits.refresh(true)

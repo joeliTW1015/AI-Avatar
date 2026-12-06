@@ -54,6 +54,7 @@ export function InputBar(): React.JSX.Element {
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
   const backend = useStore((s) => activePage(s)?.backend)
   const engine = useStore((s) => activePage(s)?.engine)
+  const started = useStore((s) => activePage(s)?.started ?? false)
   // Slash commands belong to coding agents; chat pages on Gemini / the local model have none.
   const apiPage = backend === 'api'
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
@@ -195,7 +196,7 @@ export function InputBar(): React.JSX.Element {
   const canSend = !!text.trim() || attachments.length > 0
   // Only show pinned quick commands that the active engine actually supports.
   const pinnedCommands =
-    apiPage || !commands.length
+    apiPage || (!commands.length && !started)
       ? []
       : pinned
           .map((name) => allCommands.find((c) => c.name === name))

@@ -165,6 +165,7 @@ const api: AppApi = {
   servicesStatus: () => ipcRenderer.invoke('services:status'),
   setChatSource: (source, pageId) => ipcRenderer.invoke('chat:set-source', source, pageId),
   setEngine: (engine, pageId) => ipcRenderer.invoke('page:set-engine', engine, pageId),
+  clearPage: (pageId) => ipcRenderer.invoke('page:clear', pageId),
   llmKeyStatus: () => ipcRenderer.invoke('llm:key-status'),
   llmSetKey: (key) => ipcRenderer.invoke('llm:set-key', key),
   llmModels: () => ipcRenderer.invoke('llm:models'),

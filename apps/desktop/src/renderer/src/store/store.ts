@@ -415,8 +415,14 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
       } finally {
         replaying = false
       }
-      // Keep the last context reading until a fresh one arrives (the replay may not carry one).
-      return { ...next, objective: null, context: next.context ?? log.context, remote: log.remote }
+      // Keep the last context reading only when replaying the same session; a cleared/new session resets it.
+      const sameSession = !!ev.sessionId && ev.sessionId === log.sessionId
+      return {
+        ...next,
+        objective: null,
+        context: next.context ?? (sameSession ? log.context : null),
+        remote: log.remote
+      }
     }
     case 'init':
       return {

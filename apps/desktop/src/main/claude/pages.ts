@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { app } from 'electron'
 import type {
@@ -577,6 +577,39 @@ export class Pages {
     page.started = false
     page.history = undefined
     page.context = undefined
+    this.onChange()
+    await this.ensure(page)
+  }
+
+  /**
+   * Clear a page's conversation in-place: keep the page, folder and model settings, drop stored
+   * conversation IDs / local transcripts, reset the log, and start a fresh backend session.
+   */
+  async clear(id?: string, beforeRestart?: (s: AppSession, pageId: string) => void): Promise<void> {
+    const page = this.pick(id)
+    const s = this.sessionOf(page)
+    if (page.session.working)
+      throw new Error('This page is still working; wait for the turn to end')
+    beforeRestart?.(s, page.id)
+    rmSync(join(app.getPath('userData'), 'chats', `${s.id}.jsonl`), { force: true })
+    this.registry.update(s.id, {
+      claudeSessionId: null,
+      acpSessions: undefined,
+      full: undefined,
+      ...(s.mode === 'work' ? { chapter: '' } : {}),
+      lastUsedAt: Date.now()
+    })
+    await page.session.dispose()
+    this.build(page)
+    page.started = false
+    page.history = { t: 'history', sessionId: '', cwd: s.cwd, events: [] }
+    page.context = undefined
+    page.escalate = false
+    page.lastText = undefined
+    page.ambience = undefined
+    page.learning = undefined
+    page.speaker = undefined
+    this.onEvent(page, page.history)
     this.onChange()
     await this.ensure(page)
   }

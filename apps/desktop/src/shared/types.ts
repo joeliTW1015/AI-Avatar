@@ -1427,6 +1427,8 @@ export interface AppApi {
   /** Gemini API key for the app's own calls */
   /** Work / study page engine (Claude / Antigravity / OMP / OpenCode); '' = back to the default */
   setEngine(engine: WorkEngine | '', pageId?: string): Promise<void>
+  /** Clear a page's conversation history in-place and start a fresh session on the same folder */
+  clearPage(pageId?: string): Promise<void>
   /** Chat page source (Claude / Gemini / local); '' = back to the default */
   setChatSource(source: ChatSource | '', pageId?: string): Promise<void>
   llmKeyStatus(): Promise<LlmKeyStatus>
