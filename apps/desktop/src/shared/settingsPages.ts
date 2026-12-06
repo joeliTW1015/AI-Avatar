@@ -99,8 +99,8 @@ export const GROUPS: GroupDef[] = [
       {
         id: 'services',
         label: 'Services',
-        hint: 'TTS / STT 服務的啟動',
-        keys: '服務 自動啟動 start stop vram 啟動'
+        hint: 'TTS / STT 服務與小模型（Gemini / 備援）',
+        keys: '服務 自動啟動 start stop vram 啟動 llm gemini opencode fallback 備援 小模型'
       }
     ]
   },
@@ -174,20 +174,20 @@ export const GROUPS: GroupDef[] = [
   },
   {
     id: 'claude',
-    label: 'Claude',
-    zh: 'Claude',
+    label: 'AI & Agents',
+    zh: '模型與代理',
     pages: [
       {
         id: 'claude',
-        label: 'Claude Code',
-        hint: '模型、權限模式、資料夾、system prompt',
-        keys: 'work model 模型 權限 permission 資料夾 cwd system prompt'
+        label: 'Coding agents',
+        hint: '預設引擎（Antigravity / OpenCode / OMP / Claude）、權限模式、資料夾',
+        keys: 'work agents engine 引擎 antigravity agy opencode omp claude model 模型 權限 permission 資料夾 cwd system prompt retired 停用'
       },
       {
         id: 'chatstudy',
         label: 'Chat & Study',
-        hint: '對話與研讀頁的模型與 effort',
-        keys: 'chat study 對話 研讀 effort haiku'
+        hint: '對話來源（Gemini / 本地模型 / Claude）、模型與 effort',
+        keys: 'chat study 對話 研讀 source gemini local 本地模型 effort haiku'
       },
       {
         id: 'narrator',
@@ -210,8 +210,8 @@ export const GROUPS: GroupDef[] = [
       {
         id: 'budget',
         label: 'Budget',
-        hint: '費用與用量提醒',
-        keys: '預算 費用 usd 用量 limit 5 小時 週 昂貴'
+        hint: '用量與費用提醒（Antigravity / Claude）',
+        keys: '預算 費用 usd 用量 limit 5 小時 週 昂貴 配額 antigravity'
       }
     ]
   }

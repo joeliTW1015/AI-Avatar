@@ -9,9 +9,10 @@ import type {
   PermissionMode,
   SettingsPatch,
   SpokenLine,
-  VoiceCandidate
+  VoiceCandidate,
+  WorkEngine
 } from '../../../shared/types'
-import { useStore } from '../store/store'
+import { activePage, useStore } from '../store/store'
 import { availableAlarmSounds, play, playBoot, previewAlarm } from './sfx'
 import {
   DEFAULT_BINDINGS,
@@ -132,8 +133,8 @@ const PET_SIZES = [
 ] as const
 
 /**
- * A real dropdown of the models the CLI offers (live list, so new models appear on their own),
- * with the current value kept even if it isn't listed. `empty` is the label for "no choice".
+ * A dropdown of Claude Code models (uses the live list only when the active page is on Claude,
+ * otherwise the family aliases), keeping any saved custom value.
  */
 function ModelSelect(props: {
   value: string
@@ -141,10 +142,14 @@ function ModelSelect(props: {
   empty?: string
   onChange: (v: string) => void
 }): React.JSX.Element {
-  const live = useStore((s) => s.models).filter((m) => m.value !== 'default')
-  const options = live.length
-    ? live.map((m) => ({ value: m.value, label: m.displayName }))
-    : MODELS.map((m) => ({ value: m, label: m }))
+  const isClaude = useStore((s) => activePage(s)?.backend === 'claude')
+  const live = useStore((s) => s.models)
+  const options =
+    isClaude && live.length
+      ? live
+          .filter((m) => m.value !== 'default')
+          .map((m) => ({ value: m.value, label: m.displayName }))
+      : MODELS.map((m) => ({ value: m, label: m }))
   const known = options.some((o) => o.value === props.value)
   return (
     <select value={props.value} onChange={(e) => props.onChange(e.target.value)}>
@@ -941,29 +946,43 @@ function LlmSection({ settings, set }: TabProps): React.JSX.Element {
     setTest('running')
     setTest(await window.api.llmTest())
   }
-  const active = l.provider === 'gemini' || (l.provider === 'auto' && !!status?.set)
+  const retired = settings.claude.retired
+  const active = l.provider === 'gemini' || retired || (l.provider === 'auto' && !!status?.set)
   const known = models.some((m) => m.id === l.model)
+  const usingLabel = active
+    ? status?.set
+      ? l.fallback
+        ? 'Gemini API（失敗時備援 OpenCode / 本地模型）'
+        : 'Gemini API'
+      : l.fallback
+        ? 'OpenCode 免費模型 / 本地模型（尚未設 Gemini key）'
+        : 'Gemini API（尚未設定 key）'
+    : 'Claude'
 
   return (
     <>
       <h2 className="settings-h2">小模型 · Small model</h2>
       <p className="field-hint llm-note">
         旁白、Objective、章節卡、記憶整理、日記、翻譯、commit 訊息等 app 自己的呼叫。目前使用：
-        <b>{active ? 'Gemini API' : 'Claude'}</b>
+        <b>{usingLabel}</b>
       </p>
       <div className="settings-grid">
         <Field
           label="來源 · Provider"
-          hint="自動：設定了 Gemini key 就用 Gemini，否則用 Claude"
+          hint={
+            retired
+              ? 'Claude 已停用；優先使用 Gemini，無法呼叫時改用下方備援'
+              : '自動：設定了 Gemini key 就用 Gemini，否則用 Claude'
+          }
           wide
         >
           <Segmented
             label="Provider"
-            value={l.provider}
+            value={retired && l.provider === 'claude' ? 'auto' : l.provider}
             options={[
               { value: 'auto', label: '自動' },
               { value: 'gemini', label: 'Gemini' },
-              { value: 'claude', label: 'Claude' }
+              ...(retired ? [] : [{ value: 'claude' as const, label: 'Claude' }])
             ]}
             onChange={(provider) => set('llm', { provider })}
           />
@@ -1006,9 +1025,15 @@ function LlmSection({ settings, set }: TabProps): React.JSX.Element {
             )}
           </div>
         </Field>
-        <Field label="Gemini 模型" hint={modelErr || '忙碌或下架時會自動改用其他 Flash 模型'}>
+        <Field
+          label="Gemini 模型"
+          hint={
+            modelErr ||
+            '預設用 Flash-Lite（與對話頁的 Flash 分開計算免費額度）；忙碌或下架時自動換其他模型'
+          }
+        >
           <select value={l.model} onChange={(e) => set('llm', { model: e.target.value })}>
-            <option value="">自動（最新 Flash）</option>
+            <option value="">自動（最新 Flash-Lite）</option>
             {l.model && !known && <option value={l.model}>{l.model}（自訂）</option>}
             {models.map((m) => (
               <option key={m.id} value={m.id}>
@@ -1038,6 +1063,27 @@ function LlmSection({ settings, set }: TabProps): React.JSX.Element {
             測試連線
           </button>
         </Field>
+        <Field
+          label="自動備援 · Fallback"
+          hint="Gemini 額度用完或過載時，先改用 OpenCode 免費模型，再不行才用已載入的本地模型（不會主動啟動本地模型）"
+          wide
+        >
+          <Toggle
+            checked={l.fallback}
+            onChange={(fallback) => set('llm', { fallback })}
+            label={l.fallback ? '啟用備援' : '停用備援'}
+          />
+        </Field>
+        {l.fallback && (
+          <Field label="OpenCode 備援模型" hint="留空＝自動挑一個可用的免費模型（-free）" wide>
+            <input
+              value={l.opencodeModel}
+              placeholder="opencode/deepseek-v4.1-flash-free"
+              spellCheck={false}
+              onChange={(e) => set('llm', { opencodeModel: e.target.value.trim() })}
+            />
+          </Field>
+        )}
       </div>
     </>
   )
@@ -1824,161 +1870,246 @@ function ApplyBar(): React.JSX.Element {
 
 function ClaudePage({ settings, set }: TabProps): React.JSX.Element {
   const c = settings.claude
+  const a = settings.agents
+  const effectiveEngine: WorkEngine = c.retired && a.engine === 'claude' ? 'agy' : a.engine
   return (
     <>
-      <ApplyBar />
+      <h2 className="settings-h2">工作與研讀代理 · Coding agents</h2>
       <div className="settings-grid">
-        <Field label="模型" hint="留空使用 Claude Code 預設">
-          <ModelSelect
-            value={c.model}
-            empty="Claude Code 預設"
-            onChange={(model) => set('claude', { model })}
+        <Field
+          label="預設引擎 · Default engine"
+          hint="新的 Work 與 Study 頁預設使用的代理；每一頁也可以在 Model 旁邊單獨切換並帶入原本的對話"
+          wide
+        >
+          <Segmented
+            label="Default engine"
+            value={effectiveEngine}
+            options={[
+              { value: 'agy', label: 'Antigravity' },
+              { value: 'opencode', label: 'OpenCode' },
+              { value: 'omp', label: 'OMP（本地）' },
+              ...(c.retired ? [] : [{ value: 'claude' as const, label: 'Claude Code' }])
+            ]}
+            onChange={(engine) => set('agents', { engine })}
           />
         </Field>
-        <Field label="預設權限模式">
+        <Field label="預設權限模式 · Permission mode" hint="新開 Work 頁的初始權限模式">
           <select
             value={c.defaultPermissionMode}
             onChange={(e) =>
               set('claude', { defaultPermissionMode: e.target.value as PermissionMode })
             }
           >
-            <option value="default">逐步確認</option>
-            <option value="acceptEdits">自動接受編輯</option>
-            <option value="plan">只做規劃</option>
+            <option value="default">逐步確認（Ask）</option>
+            <option value="acceptEdits">自動接受編輯（Accept Edits）</option>
+            <option value="plan">只做規劃（Plan）</option>
             <option value="auto">自動判斷（Auto）</option>
           </select>
         </Field>
-      </div>
-      <Field label="預設專案資料夾" hint="留空時用 AVATAR_CWD 或家目錄">
-        <div className="input-with-button">
+        <Field label="預設專案資料夾 · Default folder" hint="留空時用 AVATAR_CWD 或家目錄" wide>
+          <div className="input-with-button">
+            <input
+              value={c.defaultCwd}
+              onChange={(e) => set('claude', { defaultCwd: e.target.value })}
+            />
+            <button
+              className="btn"
+              onClick={async () => {
+                const dir = await window.api.pickDirectory()
+                if (dir) set('claude', { defaultCwd: dir })
+              }}
+            >
+              選擇…
+            </button>
+          </div>
+        </Field>
+        <Field label="Antigravity 指令" hint="留空＝自動找 agy">
           <input
-            value={c.defaultCwd}
-            onChange={(e) => set('claude', { defaultCwd: e.target.value })}
+            value={a.agy}
+            placeholder="agy"
+            spellCheck={false}
+            onChange={(e) => set('agents', { agy: e.target.value.trim() })}
           />
-          <button
-            className="btn"
-            onClick={async () => {
-              const dir = await window.api.pickDirectory()
-              if (dir) set('claude', { defaultCwd: dir })
-            }}
+        </Field>
+        <Field label="OpenCode 指令" hint="留空＝自動找 opencode">
+          <input
+            value={a.opencode}
+            placeholder="opencode"
+            spellCheck={false}
+            onChange={(e) => set('agents', { opencode: e.target.value.trim() })}
+          />
+        </Field>
+        <Field label="OMP 指令" hint="留空＝自動找 omp">
+          <input
+            value={a.omp}
+            placeholder="omp"
+            spellCheck={false}
+            onChange={(e) => set('agents', { omp: e.target.value.trim() })}
+          />
+        </Field>
+      </div>
+
+      <h2 className="settings-h2">Claude Code</h2>
+      <div className="settings-grid">
+        <Field
+          label="不再使用 Claude · Claude retired"
+          hint="訂閱結束後打開：原本在 Claude 上的工作頁與 Study 頁改用上方預設引擎並帶入原本的對話，Chat 與小模型不再選 Claude，各選單也不再顯示 Claude。隨時可關掉切回。"
+          wide
+        >
+          <Toggle
+            checked={c.retired}
+            onChange={(retired) => set('claude', { retired })}
+            label={c.retired ? '已停用 Claude' : '仍在使用 Claude'}
+          />
+        </Field>
+      </div>
+      {!c.retired && (
+        <>
+          <ApplyBar />
+          <div className="settings-grid">
+            <Field label="Claude 預設模型" hint="只套用於 Claude Code 頁面；留空使用預設">
+              <ModelSelect
+                value={c.model}
+                empty="Claude Code 預設"
+                onChange={(model) => set('claude', { model })}
+              />
+            </Field>
+          </div>
+          <Field
+            label="Claude 附加 system prompt"
+            hint="只套用於 Claude Code 頁面，接在內建 system prompt 之後，例如語言、回覆風格、專案慣例"
+            wide
           >
-            選擇…
-          </button>
-        </div>
-      </Field>
-      <Field
-        label="附加 system prompt"
-        hint="接在 Claude Code 內建 system prompt 之後，例如語言、回覆風格、專案慣例"
-        wide
-      >
-        <textarea
-          className="mono"
-          rows={10}
-          value={c.appendSystemPrompt}
-          onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
-        />
-      </Field>
+            <textarea
+              className="mono"
+              rows={10}
+              value={c.appendSystemPrompt}
+              onChange={(e) => set('claude', { appendSystemPrompt: e.target.value })}
+            />
+          </Field>
+        </>
+      )}
     </>
   )
 }
 
 function ChatStudyPage({ settings, set }: TabProps): React.JSX.Element {
+  const retired = settings.claude.retired
   return (
     <>
       <ApplyBar />
       <h2 className="settings-h2">Chat mode</h2>
       <div className="settings-grid">
         <Field
-          label="回覆來源 Source"
-          hint="新的對話頁預設由誰回答；每一頁也可以在 Model 旁邊單獨切換。自動＝有 Gemini key 就用 Gemini，否則 Claude"
+          label="回覆來源 · Source"
+          hint={`新的對話頁預設由誰回答；每一頁也可以在 Model 旁邊單獨切換。自動＝有 Gemini key 就用 Gemini，否則${retired ? '本地模型' : ' Claude'}`}
           wide
         >
           <Segmented
             label="Chat source"
-            value={settings.chat.source}
+            value={retired && settings.chat.source === 'claude' ? 'auto' : settings.chat.source}
             options={[
               { value: 'auto', label: '自動' },
               { value: 'gemini', label: 'Gemini' },
-              { value: 'claude', label: 'Claude' },
+              ...(retired ? [] : [{ value: 'claude' as const, label: 'Claude' }]),
               { value: 'local', label: '本地模型' }
             ]}
             onChange={(source) => set('chat', { source })}
           />
         </Field>
-        <Field label="Gemini 對話模型" hint="留空＝和「小模型」設定相同">
+        <Field
+          label="Gemini 對話模型"
+          hint="留空＝最新的 Flash（與小模型的 Flash-Lite 分開計算免費額度）"
+        >
           <input
             value={settings.chat.geminiModel}
-            placeholder={settings.llm.model || 'gemini-3.5-flash'}
+            placeholder="gemini-3.5-flash"
             spellCheck={false}
             onChange={(e) => set('chat', { geminiModel: e.target.value.trim() })}
           />
         </Field>
-        <Field label="本地模型 Local model" hint="llm-ctl 登記的 id（qwen4、qwen38…）">
+        <Field label="本地模型 · Local model" hint="llm-ctl 登記的 id（qwen4、qwen38…）">
           <input
             value={settings.local.model}
             spellCheck={false}
             onChange={(e) => set('local', { model: e.target.value.trim() })}
           />
         </Field>
-        <Field label="本地端點 Local endpoint" hint="OpenAI 相容的 /v1 位址">
+        <Field label="本地端點 · Local endpoint" hint="OpenAI 相容的 /v1 位址">
           <input
             value={settings.local.endpoint}
             spellCheck={false}
             onChange={(e) => set('local', { endpoint: e.target.value.trim() })}
           />
         </Field>
-        <Field
-          label="Claude 對話模型 Chat model"
-          hint="來源是 Claude 時使用；留空＝和上面的 Claude Code 模型相同"
-        >
-          <ModelSelect
-            value={settings.chat.model}
-            empty="同 Claude Code"
-            onChange={(model) => set('chat', { model })}
-          />
-        </Field>
-        <Field label="對話模式的 effort Chat effort">
-          <Segmented
-            label="Chat effort"
-            value={settings.chat.effort || 'same'}
-            options={[
-              { value: 'same', label: 'Same' },
-              { value: 'low', label: 'Low' },
-              { value: 'medium', label: 'Med' },
-              { value: 'high', label: 'High' }
-            ]}
-            onChange={(v) =>
-              set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
-            }
-          />
-        </Field>
+        {!retired && (
+          <>
+            <Field
+              label="Claude 對話模型 · Chat model"
+              hint="只在來源為 Claude 時使用；留空＝同 Claude Code 模型"
+            >
+              <ModelSelect
+                value={settings.chat.model}
+                empty="同 Claude Code"
+                onChange={(model) => set('chat', { model })}
+              />
+            </Field>
+            <Field
+              label="Claude 對話 effort · Chat effort"
+              hint="只套用於 Claude 對話頁；Gemini 頁請在對話頁下方切換"
+            >
+              <Segmented
+                label="Chat effort"
+                value={settings.chat.effort || 'same'}
+                options={[
+                  { value: 'same', label: 'Same' },
+                  { value: 'low', label: 'Low' },
+                  { value: 'medium', label: 'Med' },
+                  { value: 'high', label: 'High' }
+                ]}
+                onChange={(v) =>
+                  set('chat', { effort: v === 'same' ? '' : (v as AppSettings['chat']['effort']) })
+                }
+              />
+            </Field>
+          </>
+        )}
       </div>
 
       <h2 className="settings-h2">Study mode</h2>
-      <div className="settings-grid">
-        <Field label="研讀模式的模型 Study model" hint="留空＝和上面的 Claude Code 模型相同">
-          <ModelSelect
-            value={settings.study.model}
-            empty="同 Claude Code"
-            onChange={(model) => set('study', { model })}
-          />
-        </Field>
-        <Field label="研讀模式的 effort Study effort">
-          <Segmented
-            label="Study effort"
-            value={settings.study.effort || 'same'}
-            options={[
-              { value: 'same', label: 'Same' },
-              { value: 'low', label: 'Low' },
-              { value: 'medium', label: 'Med' },
-              { value: 'high', label: 'High' }
-            ]}
-            onChange={(v) =>
-              set('study', { effort: v === 'same' ? '' : (v as AppSettings['study']['effort']) })
-            }
-          />
-        </Field>
-      </div>
+      <p className="field-hint">
+        研讀頁預設使用「Coding agents」選定的引擎（也可在每一頁的 Engine
+        選單單獨切換）；翻譯與摘要使用「Speech → Services → 小模型」。
+      </p>
+      {!retired && (
+        <div className="settings-grid">
+          <Field
+            label="Claude 研讀模型 · Study model"
+            hint="只在引擎為 Claude Code 時使用；留空＝同 Claude Code 模型"
+          >
+            <ModelSelect
+              value={settings.study.model}
+              empty="同 Claude Code"
+              onChange={(model) => set('study', { model })}
+            />
+          </Field>
+          <Field label="Claude 研讀 effort · Study effort" hint="只在引擎為 Claude Code 時使用">
+            <Segmented
+              label="Study effort"
+              value={settings.study.effort || 'same'}
+              options={[
+                { value: 'same', label: 'Same' },
+                { value: 'low', label: 'Low' },
+                { value: 'medium', label: 'Med' },
+                { value: 'high', label: 'High' }
+              ]}
+              onChange={(v) =>
+                set('study', { effort: v === 'same' ? '' : (v as AppSettings['study']['effort']) })
+              }
+            />
+          </Field>
+        </div>
+      )}
     </>
   )
 }
@@ -2008,8 +2139,9 @@ function BudgetPage({ settings, set }: TabProps): React.JSX.Element {
   return (
     <>
       <p className="field-hint">
-        費用是 Claude Code 回報的 API 等價金額（訂閱方案實際扣的是用量）。接近 80% 時 Chloe
-        會提醒並建議換便宜的模型，超過時跳紅色提示；每個門檻每期只提醒一次。0 代表不限。
+        5 小時與每週用量提醒適用於 Antigravity 與 Claude
+        Code（配額量表）；美元上限與昂貴回合僅適用於 Claude Code（回報的 API 等價金額）。接近 80%
+        時會提醒，超過時跳紅色提示；每個門檻每期只提醒一次。0 代表不限。
       </p>
       <div className="settings-grid">
         <Field label="每日上限（USD）">
@@ -2073,6 +2205,7 @@ function BudgetPage({ settings, set }: TabProps): React.JSX.Element {
 function NarratorPage({ settings, set }: TabProps): React.JSX.Element {
   const n = settings.narrator
   const unit = settings.voice.speechLang === 'en' ? '個英文單字' : '字'
+  const showClaudeModel = !settings.claude.retired && settings.llm.provider !== 'gemini'
   return (
     <>
       <Toggle
@@ -2080,10 +2213,19 @@ function NarratorPage({ settings, set }: TabProps): React.JSX.Element {
         onChange={(enabled) => set('narrator', { enabled })}
         label="角色旁白"
       />
+      <p className="field-hint">
+        旁白、Objective 與記憶整理統一使用「Speech → Services → 小模型」設定的來源（Gemini
+        Flash-Lite 或備援）。
+      </p>
       <div className="settings-grid">
-        <Field label="旁白模型" hint="每輪結束時寫摘要的模型">
-          <ModelSelect value={n.model} onChange={(model) => set('narrator', { model })} />
-        </Field>
+        {showClaudeModel && (
+          <Field
+            label="Claude 旁白模型"
+            hint="只在小模型來源為 Claude 時使用；使用 Gemini 時由 Services → 小模型決定"
+          >
+            <ModelSelect value={n.model} onChange={(model) => set('narrator', { model })} />
+          </Field>
+        )}
         <Field label={`語音長度上限（${unit}）`}>
           <input
             type="number"

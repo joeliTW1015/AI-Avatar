@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import type { UiAction } from '../shared/appControl'
 import type {
   AppApi,
+  AppNotice,
   AppSettings,
   AvatarEvent,
   TodoEntry,
@@ -205,6 +206,7 @@ const api: AppApi = {
   greetingReady: () => ipcRenderer.invoke('app:greeting-ready'),
   runBriefing: () => ipcRenderer.invoke('briefing:run'),
   onBudget: (cb) => subscribe<{ over: boolean; what: string }>('app:budget', cb),
+  onNotice: (cb) => subscribe<AppNotice>('app:notice', cb),
   memorySaveFacts: (facts) => ipcRenderer.invoke('memory:save-facts', facts),
   memoryForgetEpisode: (id) => ipcRenderer.invoke('memory:forget-episode', id),
   memorySaveOpinions: (o) => ipcRenderer.invoke('memory:save-opinions', o),

@@ -9,7 +9,7 @@ import { Decode } from './Decode'
 const MODES: { mode: SessionMode; hint: string }[] = [
   {
     mode: 'work',
-    hint: 'Claude Code works in a project folder; Chloe comments on what it did.'
+    hint: 'A coding agent (Antigravity, OpenCode, OMP or Claude Code) works in a project folder; Chloe comments on what it did.'
   },
   {
     mode: 'chat',

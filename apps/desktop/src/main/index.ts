@@ -46,7 +46,8 @@ import { fileResponse } from './fileResponse'
 import { speakerOf, stripAppPrefix } from '../shared/appPrefix'
 import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
-import { Pages, type Page } from './claude/pages'
+import { Pages, engineFor, sourceFor, type Page } from './claude/pages'
+import { Transcripts, toolLine, type HandoffTurn } from './backend/handoff'
 import { SessionRegistry, ownedFolder } from './sessions/registry'
 import { copyOut, inside, listFiles } from './sessions/files'
 import { STUDY_TOOLS, studySystemPrompt } from './study/prompt'
@@ -58,6 +59,7 @@ import { renderSvg } from './study/vector'
 import { STUDY_EXTENSIONS } from '../shared/studyFiles'
 import type {
   AppSettings,
+  AppNotice,
   Attachment,
   AvatarEvent,
   ChatSource,
@@ -120,7 +122,15 @@ import { GptSovitsTts } from './tts/gptSovits'
 import { ServiceManager } from './services'
 import { UsageLog } from './usageLog'
 import { setHelperUsageSink } from './claude/helperUsage'
-import { configureLlm, geminiKey, geminiModels, keyStatus, setKey, testGemini } from './llm'
+import {
+  configureLlm,
+  geminiKey,
+  geminiModels,
+  keyStatus,
+  setKey,
+  stopLlmHelpers,
+  testGemini
+} from './llm'
 import { holdLocal, releaseAllLocal, releaseLocal } from './llm/localLlm'
 import { ApiChatSession } from './backend/apiChat'
 import { AcpSession } from './backend/acp'
@@ -223,6 +233,7 @@ function send(
     | BondState
     | Briefing
     | { over: boolean; what: string }
+    | AppNotice
     | boolean,
   /** The page a Claude event came from */
   page?: string
@@ -510,7 +521,17 @@ app.whenReady().then(() => {
 
   const store = new SettingsStore()
   const settings = (): AppSettings => store.current
-  configureLlm(settings)
+  // Small calls moved to a fallback (Gemini out of quota / overloaded) or back: tell the user once.
+  configureLlm(settings, (provider, why) =>
+    send('app:notice', {
+      label: 'SMALL MODEL',
+      tone: provider === 'gemini' ? 'info' : 'warn',
+      detail:
+        provider === 'gemini'
+          ? 'Gemini is answering again (narration, translation, memory).'
+          : `Gemini unavailable (${why.slice(0, 80)}); narration and translation use ${provider === 'opencode' ? "OpenCode's free models" : 'the local model'} for now.`
+    } satisfies AppNotice)
+  )
   // Chromium's own controls (fields, dropdowns, scrollbars) and prefers-color-scheme follow the
   // app's theme; 'system' reads the desktop's colour scheme (xdg portal).
   nativeTheme.themeSource = settings().ui.theme
@@ -681,11 +702,67 @@ app.whenReady().then(() => {
       }, wait)
     )
   }
-  /** Who answers chat pages by default: auto = Gemini once a key is set, otherwise Claude */
+  /**
+   * Who answers chat pages by default: auto = Gemini once a key is set, otherwise Claude — or,
+   * once Claude is retired, the local model.
+   */
   const chatSource = (): ChatSource => {
     const c = settings().chat.source
-    return c === 'auto' ? (geminiKey() ? 'gemini' : 'claude') : c
+    const retired = settings().claude.retired
+    if (c === 'auto' || (c === 'claude' && retired))
+      return geminiKey() ? 'gemini' : retired ? 'local' : 'claude'
+    return c
   }
+  /** A Claude page's conversation from its transcript on disk, for handing it to another agent */
+  const legacyClaude = async (s: AppSession): Promise<Omit<HandoffTurn, 'engine'>[]> => {
+    if (!s.claudeSessionId) return []
+    const msgs = await getSessionMessages(s.claudeSessionId, { dir: s.cwd })
+    const out: Omit<HandoffTurn, 'engine'>[] = []
+    let at = 0
+    for (const ev of transcriptToEvents(msgs)) {
+      if ((ev.t === 'user' || ev.t === 'text') && ev.at) at = ev.at
+      if (ev.t === 'user' && ev.text.trim()) out.push({ role: 'user', text: ev.text, at })
+      else if (ev.t === 'text' && ev.text.trim()) out.push({ role: 'assistant', text: ev.text, at })
+      else if (ev.t === 'tool-use' && !ev.parentId)
+        out.push({ role: 'tool', text: toolLine(ev.name, ev.input), at })
+    }
+    return out
+  }
+  /**
+   * A page's backend ran out of quota (or is overloaded): offer the fallback the user picks by
+   * hand — the local model for a Gemini chat, OpenCode for an Antigravity page. Once per page
+   * every 10 minutes.
+   */
+  const quotaNoticeAt = new Map<string, number>()
+  const quotaNotice = (page: Page, s: AppSession, message: string): void => {
+    if (
+      !/quota|rate limit|exhausted|overloaded|high demand|limit reached|\b429\b|\b503\b/i.test(
+        message
+      )
+    )
+      return
+    if ((quotaNoticeAt.get(page.id) ?? 0) > Date.now()) return
+    let notice: AppNotice | null = null
+    if (s.mode === 'chat' && pages.sourceOf(s) === 'gemini')
+      notice = {
+        label: 'GEMINI UNAVAILABLE',
+        tone: 'warn',
+        detail: `${s.name}: Gemini can't answer right now (quota or overload). The local model can take over this chat.`,
+        action: { label: 'Use local model', kind: 'chat-source', value: 'local', page: page.id }
+      }
+    else if (s.mode !== 'chat' && pages.engineOf(s) === 'agy')
+      notice = {
+        label: 'ANTIGRAVITY QUOTA',
+        tone: 'warn',
+        detail: `${s.name}: Antigravity can't continue (quota). OpenCode's free models can take over; the conversation goes along.`,
+        action: { label: 'Use OpenCode', kind: 'engine', value: 'opencode', page: page.id }
+      }
+    if (!notice) return
+    quotaNoticeAt.set(page.id, Date.now() + 10 * 60_000)
+    send('app:notice', notice)
+  }
+  /** Every work / study page's own short log, so another agent can take a conversation over */
+  const transcripts = new Transcripts(join(app.getPath('userData'), 'transcripts'), legacyClaude)
   /** A chat page's earlier Claude conversation, carried over the first time it uses an API */
   const claudeTurns = async (
     s: AppSession
@@ -715,7 +792,7 @@ app.whenReady().then(() => {
   const makeBackend = (sess: () => AppSession, pageId: string): Backend | null => {
     const s = sess()
     if (s.mode !== 'chat') {
-      const engine = s.engine ?? (s.claudeSessionId ? 'claude' : settings().agents.engine)
+      const engine = engineFor(s, settings())
       if (engine === 'claude') return null
       const study = s.mode === 'study'
       return new AcpSession({
@@ -740,10 +817,11 @@ app.whenReady().then(() => {
               console.error('[omp] local model:', (err as Error).message)
             )
           else releaseLocal(pageId, endpoint)
-        }
+        },
+        handoff: (fresh) => transcripts.handoff(sess(), engine, fresh)
       })
     }
-    const source = s.source ?? chatSource()
+    const source = sourceFor(s, settings(), chatSource)
     if (source === 'claude') return null
     return new ApiChatSession({
       source,
@@ -751,6 +829,7 @@ app.whenReady().then(() => {
       pageId,
       settings,
       model: () => sess().model ?? '',
+      effort: () => sess().effort ?? '',
       system: () =>
         chatSystemPrompt(
           rt.character,
@@ -786,6 +865,8 @@ app.whenReady().then(() => {
       const ref = pageRef(page)
       rt.narrator.handle(ev, ref)
       const s = pages.sessionOf(page)
+      if (s.mode !== 'chat') transcripts.record(s, pages.engineOf(s), ev)
+      if (ev.t === 'error') quotaNotice(page, s, ev.message)
       if (ev.t === 'result') {
         // API chats book their tokens as app usage (no plan, no cost); turns are Claude's.
         if (page.session.kind === 'claude') usage.recordTurn(ev, s.cwd, page.session.sessionId)
@@ -1212,6 +1293,8 @@ app.whenReady().then(() => {
   }
   void prepareWake()
   store.onChange((next, prev) => {
+    // "No more Claude": Claude pages move to the default agent now (or back).
+    if (next.claude.retired !== prev.claude.retired) void pages.reroute()
     if (next.dictation.wake && !prev.dictation.wake) void prepareWake()
   })
   let talkWanted = false
@@ -1735,6 +1818,7 @@ app.whenReady().then(() => {
     dictation.dispose()
     rt.dispose()
     releaseAllLocal(settings().local.endpoint)
+    stopLlmHelpers()
     void pages.stopAll()
   })
 

@@ -33,7 +33,8 @@ export function ModelSwitch(): React.JSX.Element {
   const live = useStore((s) => s.model)
   const source = page?.mode === 'chat' ? page.source : undefined
   const appModel = useStore((s) => {
-    if (source === 'gemini') return s.settings?.chat.geminiModel || s.settings?.llm.model || ''
+    // Empty: the chat page reports which Flash it defaults to (ModelOption.current).
+    if (source === 'gemini') return s.settings?.chat.geminiModel || ''
     if (source === 'local') return s.settings?.local.model ?? ''
     // Other agents pick their own default model.
     if (page?.backend === 'acp') return ''
@@ -64,12 +65,22 @@ export function ModelSwitch(): React.JSX.Element {
         useStore.getState().pushToast({ label: 'ULTRACODE', detail: errText(err), tone: 'warn' })
       )
   const learning = useStore((s) => s.settings?.chat.englishLearning ?? false)
+  // After the subscription ends Claude is no longer offered (Settings → Claude Code).
+  const retired = useStore((s) => s.settings?.claude.retired ?? false)
 
   // An empty choice means the app default, which the CLI lists as value "default".
   const effective = chosen || appModel
-  const current = models.find((m) => m.value === (effective || 'default')) ?? models[0]
+  // Other agents report which model they run; that is what "Default" means there.
+  const running = models.find((m) => m.current)
+  const current = models.find((m) => m.value === (effective || 'default')) ?? running ?? models[0]
   const efforts = current?.efforts ?? []
-  const defaultName = models.find((m) => m.value === (appModel || 'default'))?.displayName
+  const listed = models.filter((m) => m.value !== 'default')
+  const selected = chosen && listed.some((m) => m.value === chosen) ? chosen : 'default'
+  const defaultName = (
+    models.find((m) => m.value === (appModel || 'default')) ??
+    (selected === 'default' ? running : undefined)
+  )?.displayName
+  const groups = [...new Set(listed.map((m) => m.group ?? ''))]
   const pick = (v: string): void => void window.api.setModel(v === 'default' ? '' : v, page?.id)
 
   return (
@@ -82,11 +93,13 @@ export function ModelSwitch(): React.JSX.Element {
             onChange={(e) => pickEngine(e.target.value)}
             title="Which coding agent runs this page (each keeps its own conversation)"
           >
-            {(Object.keys(ENGINE_LABELS) as WorkEngine[]).map((k) => (
-              <option key={k} value={k}>
-                {ENGINE_LABELS[k]}
-              </option>
-            ))}
+            {(Object.keys(ENGINE_LABELS) as WorkEngine[])
+              .filter((k) => k !== 'claude' || !retired || engine === 'claude')
+              .map((k) => (
+                <option key={k} value={k}>
+                  {ENGINE_LABELS[k]}
+                </option>
+              ))}
           </select>
         </label>
       )}
@@ -98,11 +111,13 @@ export function ModelSwitch(): React.JSX.Element {
             onChange={(e) => pickSource(e.target.value)}
             title="Who answers this chat page"
           >
-            {(Object.keys(SOURCE_LABELS) as ChatSource[]).map((k) => (
-              <option key={k} value={k}>
-                {SOURCE_LABELS[k]}
-              </option>
-            ))}
+            {(Object.keys(SOURCE_LABELS) as ChatSource[])
+              .filter((k) => k !== 'claude' || !retired || source === 'claude')
+              .map((k) => (
+                <option key={k} value={k}>
+                  {SOURCE_LABELS[k]}
+                </option>
+              ))}
           </select>
         </label>
       )}
@@ -110,18 +125,27 @@ export function ModelSwitch(): React.JSX.Element {
         <span className="label">Model</span>
         {models.length ? (
           <select
-            value={chosen || 'default'}
+            value={selected}
             onChange={(e) => pick(e.target.value)}
             title={current?.description}
           >
             <option value="default">Default{defaultName ? ` (${defaultName})` : ''}</option>
-            {models
-              .filter((m) => m.value !== 'default')
-              .map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.displayName}
-                </option>
-              ))}
+            {groups.map((g) => {
+              const opts = listed
+                .filter((m) => (m.group ?? '') === g)
+                .map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.displayName}
+                  </option>
+                ))
+              return g ? (
+                <optgroup key={g} label={g}>
+                  {opts}
+                </optgroup>
+              ) : (
+                opts
+              )
+            })}
           </select>
         ) : (
           <span className="model-live">{live ?? '—'}</span>

@@ -61,6 +61,10 @@ export interface ModelOption {
   displayName: string
   description: string
   efforts: EffortLevel[]
+  /** Shown as its own <optgroup> in the model picker (e.g. Antigravity's Orchestrator models) */
+  group?: string
+  /** The model the agent runs right now (what "Default" means on pages without their own pick) */
+  current?: boolean
 }
 
 export interface CommandInfo {
@@ -216,8 +220,12 @@ export interface AppSettings {
   llm: {
     /** auto = Gemini once an API key is set, otherwise Claude */
     provider: 'auto' | 'gemini' | 'claude'
-    /** Gemini model id; empty = the newest Flash the key can use */
+    /** Gemini model id for the app's small calls; empty = the newest Flash-Lite the key can use */
     model: string
+    /** When Gemini fails (quota, overload): try OpenCode's free models, then a loaded local model */
+    fallback: boolean
+    /** OpenCode model for that fallback (`opencode/<id>-free`); empty = pick a working free one */
+    opencodeModel: string
   }
   claude: {
     /** Empty = Claude Code's default */
@@ -228,6 +236,11 @@ export interface AppSettings {
     defaultPermissionMode: PermissionMode
     /** Empty = $AVATAR_CWD or home */
     defaultCwd: string
+    /**
+     * The subscription has ended: nothing runs on Claude any more — Claude pages move to the
+     * default engine (carrying their conversation), chat and small calls never pick Claude.
+     */
+    retired: boolean
   }
   /** Coding agents for work / study pages */
   agents: {
@@ -423,6 +436,16 @@ export type ChatSource = 'claude' | 'gemini' | 'local'
  * (`agy acp`, Google login), oh-my-pi (`omp acp`, local models), OpenCode (`opencode acp`)
  */
 export type WorkEngine = 'claude' | 'agy' | 'omp' | 'opencode'
+
+/** A toast main asks the windows to show, optionally with a button that switches a page */
+export interface AppNotice {
+  label: string
+  detail: string
+  tone: 'info' | 'warn' | 'alert'
+  action?:
+    | { label: string; kind: 'chat-source'; value: ChatSource; page: string }
+    | { label: string; kind: 'engine'; value: WorkEngine; page: string }
+}
 
 /** Normalized events streamed from the Claude session in main to the renderer. */
 export type ClaudeEvent =
@@ -739,7 +762,7 @@ export interface StudyDoc {
 /** A translated selection: from the dictionary (short English terms) or from Haiku */
 export interface StudyTranslation {
   text: string
-  via: 'dictionary' | 'haiku' | 'gemini'
+  via: 'dictionary' | 'haiku' | 'gemini' | 'opencode' | 'local'
 }
 
 export interface StudyEntry {
@@ -1417,6 +1440,8 @@ export interface AppApi {
   runBriefing(): Promise<void>
   /** A spending / plan-usage threshold was crossed */
   onBudget(cb: (b: { over: boolean; what: string }) => void): () => void
+  /** A notice from main (a backend ran out of quota, small calls moved to a fallback…) */
+  onNotice(cb: (n: AppNotice) => void): () => void
   memorySaveFacts(facts: string[]): Promise<MemoryState>
   memoryForgetEpisode(id: string): Promise<MemoryState>
   memorySaveOpinions(opinions: string[]): Promise<MemoryState>

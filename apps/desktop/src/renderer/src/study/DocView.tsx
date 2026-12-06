@@ -6,6 +6,7 @@ import type {
   StudyDoc,
   StudyHighlight,
   StudySide,
+  StudyTranslation,
   TabInfo
 } from '../../../shared/types'
 import { ask } from './ask'
@@ -109,7 +110,7 @@ export function DocView({
   const [tr, setTr] = useState<{
     text: string
     out: string | null
-    via?: 'dictionary' | 'haiku' | 'gemini'
+    via?: StudyTranslation['via']
     x: number
     y: number
   } | null>(null)
@@ -824,7 +825,7 @@ export function DocView({
             <span className="label">
               Translation
               {tr.via
-                ? ` · ${tr.via === 'dictionary' ? 'Dictionary' : tr.via === 'gemini' ? 'Gemini' : 'Haiku'}`
+                ? ` · ${{ dictionary: 'Dictionary', gemini: 'Gemini', opencode: 'OpenCode', local: 'Local model', haiku: 'Haiku' }[tr.via]}`
                 : ''}
             </span>
             <button className="float-x" onClick={() => setTr(null)} aria-label="Close">

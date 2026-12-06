@@ -70,7 +70,7 @@ const ToolCard = memo(function ToolCard({ item }: { item: ToolItem }): React.JSX
         <span className="tool-toggle">{open ? 'Hide' : 'Show'}</span>
       </button>
       {item.images?.map((src, i) => (
-        <img key={i} className="tool-image" src={src} alt="What Claude looked at" />
+        <img key={i} className="tool-image" src={src} alt="Screenshot" />
       ))}
       {open && (
         <div className="tool-body">

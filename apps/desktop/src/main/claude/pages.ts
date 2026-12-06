@@ -55,6 +55,27 @@ interface LegacyTabs {
   activeId: string
 }
 
+/**
+ * Who runs a work / study session: its own choice; else Claude when it already has a Claude
+ * conversation (so it isn't lost); else the setting. Once Claude is retired, Claude pages move
+ * to the default agent (handoff.ts carries their conversation over).
+ */
+export function engineFor(s: AppSession, settings: AppSettings): WorkEngine {
+  const e = s.engine ?? (s.claudeSessionId ? 'claude' : settings.agents.engine)
+  if (e !== 'claude' || !settings.claude.retired) return e
+  return settings.agents.engine === 'claude' ? 'agy' : settings.agents.engine
+}
+
+/** Who answers a chat session: its own choice, else the default (`fallback`: never Claude once retired) */
+export function sourceFor(
+  s: AppSession,
+  settings: AppSettings,
+  fallback: () => ChatSource
+): ChatSource {
+  const src = s.source ?? fallback()
+  return src === 'claude' && settings.claude.retired ? fallback() : src
+}
+
 /** Short name of a folder, for labels */
 export const projectName = (cwd: string): string => basename(cwd) || cwd
 
@@ -439,14 +460,37 @@ export class Pages {
   async setModel(id: string | undefined, model: string): Promise<void> {
     const page = this.pick(id)
     this.registry.update(page.appId, { model })
-    if (page.session.running) await page.session.setModel(model || this.defaultModel(page))
+    // The app defaults (settings.claude / chat / study) name Claude models; other agents keep theirs.
+    const claude = page.session.kind === 'claude'
+    if (page.session.running)
+      await page.session.setModel(model || (claude ? this.defaultModel(page) : ''))
+    if (!claude) this.clampEffort(page)
     this.onChange()
+  }
+
+  /** The page's effort when the new model doesn't offer it: the nearest lower level it has. */
+  private clampEffort(page: Page): void {
+    const s = this.sessionOf(page)
+    const effort = s.effort
+    const models = page.session.getCapabilities()?.models ?? []
+    const m =
+      (s.model ? models.find((x) => x.value === s.model) : undefined) ??
+      models.find((x) => x.current)
+    if (!effort || !m?.efforts.length || m.efforts.includes(effort)) return
+    const order: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
+    const lower = order
+      .slice(0, order.indexOf(effort))
+      .reverse()
+      .find((e) => m.efforts.includes(e))
+    this.registry.update(page.appId, { effort: lower ?? m.efforts[0] })
   }
 
   async setEffort(id: string | undefined, effort: EffortLevel | ''): Promise<void> {
     const page = this.pick(id)
     this.registry.update(page.appId, { effort })
-    if (page.session.running) await page.session.setEffort(effort || this.defaultEffort(page))
+    const claude = page.session.kind === 'claude'
+    if (page.session.running)
+      await page.session.setEffort(effort || (claude ? this.defaultEffort(page) : ''))
     this.onChange()
   }
 
@@ -469,15 +513,35 @@ export class Pages {
 
   /** Who answers a chat session: its own choice, else the setting (auto = Gemini with a key) */
   sourceOf(s: AppSession): ChatSource {
-    return s.source ?? this.chatSource()
+    return sourceFor(s, this.settings(), this.chatSource)
+  }
+
+  /** Who runs a work / study session (see engineFor) */
+  engineOf(s: AppSession): WorkEngine {
+    return engineFor(s, this.settings())
   }
 
   /**
-   * Who runs a work / study session: its own choice; else Claude when it already has a Claude
-   * conversation (so it isn't lost); else the setting
+   * After "no more Claude" was switched: pages whose backend no longer matches (a Claude page
+   * that should now run on Antigravity, or back) get a new one; busy pages are left alone.
    */
-  engineOf(s: AppSession): WorkEngine {
-    return s.engine ?? (s.claudeSessionId ? 'claude' : this.settings().agents.engine)
+  async reroute(): Promise<void> {
+    const startActive: Page[] = []
+    for (const page of this.pages.values()) {
+      const s = this.sessionOf(page)
+      const want = s.mode === 'chat' ? this.sourceOf(s) === 'claude' : this.engineOf(s) === 'claude'
+      if (want === (page.session.kind === 'claude') || page.session.working) continue
+      const wasStarted = page.started
+      await page.session.dispose()
+      this.build(page)
+      page.started = false
+      page.history = undefined
+      page.context = undefined
+      if (wasStarted && page.id === this.activeId) startActive.push(page)
+    }
+    this.onChange()
+    for (const page of startActive) await this.ensure(page).catch(() => undefined)
+    if (startActive.length) this.onChange()
   }
 
   /** Switch a work / study page to another agent; each agent keeps its own conversation. */

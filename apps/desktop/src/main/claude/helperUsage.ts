@@ -7,7 +7,7 @@ export interface HelperUsage {
   kind: HelperKind
   model: string
   /** Absent = claude (older records) */
-  provider?: 'claude' | 'gemini'
+  provider?: 'claude' | 'gemini' | 'opencode' | 'local'
   costUsd: number
   input: number
   output: number

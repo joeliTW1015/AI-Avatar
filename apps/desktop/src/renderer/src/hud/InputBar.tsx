@@ -29,6 +29,13 @@ function readBlobAsAttachment(file: File): Promise<Attachment> {
   })
 }
 
+const ENGINE_NAMES = {
+  agy: 'Antigravity',
+  opencode: 'OpenCode',
+  omp: 'OMP',
+  claude: 'Claude'
+} as const
+
 export function InputBar(): React.JSX.Element {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
@@ -38,7 +45,8 @@ export function InputBar(): React.JSX.Element {
   const busy = useStore((s) => s.busy)
   const who = useStore((s) => s.characterName)
   const view = useStore((s) => activePage(s)?.mode ?? 'work')
-  // Slash commands are Claude Code's; chat pages on Gemini / the local model have none.
+  const engine = useStore((s) => activePage(s)?.engine)
+  // Slash commands belong to coding agents; chat pages on Gemini / the local model have none.
   const apiPage = useStore((s) => activePage(s)?.backend === 'api')
   const autoSend = useStore((s) => s.settings?.dictation.autoSend ?? false)
   const commands = useStore((s) => s.commands)
@@ -288,7 +296,7 @@ export function InputBar(): React.JSX.Element {
                   : 'Ask about the document · / for commands'
                 : busy
                   ? 'Working — you can type the next instruction'
-                  : 'What should Claude do? Type / for commands'
+                  : `What should ${engine ? ENGINE_NAMES[engine] : 'the agent'} do? Type / for commands`
           }
           onChange={(e) => {
             setText(e.target.value)

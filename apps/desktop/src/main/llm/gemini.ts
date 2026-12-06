@@ -36,6 +36,8 @@ export interface GeminiRequest {
   tools?: { name: string; description: string; parameters?: Record<string, unknown> }[]
   /** Add Google Search grounding (built-in tool) */
   googleSearch?: boolean
+  /** A thinkingConfig to use (chat effort); default: as little thinking as the model allows */
+  thinking?: Record<string, unknown>
   timeoutMs?: number
   signal?: AbortSignal
 }
@@ -65,7 +67,9 @@ export class GeminiError extends Error {
     message: string,
     readonly status: number,
     /** Rate limits: how long the API asks to wait (ms), when it says */
-    readonly retryMs?: number
+    readonly retryMs?: number,
+    /** The free tier's daily request limit for this model is used up (resets at midnight Pacific) */
+    readonly daily = false
   ) {
     super(message)
   }
@@ -116,29 +120,45 @@ async function post(
 async function errorOf(res: Response): Promise<GeminiError> {
   let msg = `HTTP ${res.status}`
   let retryMs: number | undefined
+  let daily = false
   try {
     const j = (await res.json()) as {
-      error?: { message?: string; details?: { '@type'?: string; retryDelay?: string }[] }
+      error?: {
+        message?: string
+        details?: {
+          '@type'?: string
+          retryDelay?: string
+          violations?: { quotaId?: string; quotaMetric?: string }[]
+        }[]
+      }
     }
     if (j.error?.message) msg = j.error.message
     const delay = j.error?.details?.find((d) => d['@type']?.endsWith('RetryInfo'))?.retryDelay
     const secs = delay ? parseFloat(delay) : NaN
     if (Number.isFinite(secs)) retryMs = Math.ceil(secs * 1000)
+    // QuotaFailure names the limit hit: …PerDay… (until midnight Pacific) or …PerMinute….
+    daily = !!j.error?.details?.some((d) =>
+      d.violations?.some((v) => /perday/i.test(`${v.quotaId ?? ''}`))
+    )
   } catch {
     /* not JSON */
   }
   if (res.status === 429 && msg.length > 120)
-    msg = 'Gemini rate limit reached (free tier); try again shortly'
-  return new GeminiError(msg, res.status, retryMs)
+    msg = daily
+      ? 'Gemini daily limit reached (free tier) for this model'
+      : 'Gemini rate limit reached (free tier); try again shortly'
+  return new GeminiError(msg, res.status, retryMs, daily)
 }
 
 /** One generateContent call. */
 export async function generate(req: GeminiRequest): Promise<GeminiReply> {
+  // A requested thinking setting first; if the model refuses it, the usual low-thinking list.
+  let own = !!req.thinking
   let i = thinkingChoice.get(req.model) ?? 0
   for (;;) {
-    const res = await post(req, THINKING_OPTIONS[i])
+    const res = await post(req, own ? req.thinking : THINKING_OPTIONS[i])
     if (res.ok) {
-      thinkingChoice.set(req.model, i)
+      if (!own) thinkingChoice.set(req.model, i)
       const j = (await res.json()) as {
         candidates?: { content?: { parts?: GeminiPart[] }; finishReason?: string }[]
         usageMetadata?: Record<string, number>
@@ -161,13 +181,15 @@ export async function generate(req: GeminiRequest): Promise<GeminiReply> {
     const err = await errorOf(res)
     // A thinking setting this model doesn't take: try the next one.
     // (Some models only say "invalid argument" about it.)
-    if (
-      res.status === 400 &&
-      /think|invalid argument/i.test(err.message) &&
-      i < THINKING_OPTIONS.length - 1
-    ) {
-      i++
-      continue
+    if (res.status === 400 && /think|invalid argument/i.test(err.message)) {
+      if (own) {
+        own = false
+        continue
+      }
+      if (i < THINKING_OPTIONS.length - 1) {
+        i++
+        continue
+      }
     }
     throw err
   }
@@ -176,6 +198,8 @@ export async function generate(req: GeminiRequest): Promise<GeminiReply> {
 export interface GeminiModelInfo {
   id: string
   name: string
+  /** It can think (takes a thinking level / budget) */
+  thinking?: boolean
 }
 
 /** Models this key can call with generateContent. */
@@ -189,14 +213,19 @@ export async function listModels(key: string): Promise<GeminiModelInfo[]> {
     })
     if (!res.ok) throw await errorOf(res)
     const j = (await res.json()) as {
-      models?: { name: string; displayName?: string; supportedGenerationMethods?: string[] }[]
+      models?: {
+        name: string
+        displayName?: string
+        supportedGenerationMethods?: string[]
+        thinking?: boolean
+      }[]
       nextPageToken?: string
     }
     for (const m of j.models ?? []) {
       if (!m.supportedGenerationMethods?.includes('generateContent')) continue
       const id = m.name.replace(/^models\//, '')
       if (!id.startsWith('gemini')) continue
-      out.push({ id, name: m.displayName || id })
+      out.push({ id, name: m.displayName || id, thinking: !!m.thinking })
     }
     if (!j.nextPageToken) break
     page = j.nextPageToken
@@ -218,6 +247,17 @@ export function flashCandidates(models: GeminiModelInfo[]): string[] {
   const rank = (id: string): number =>
     version(id) * 10 - (/preview/.test(id) ? 1 : 0) - (/\d{3,}$|-\d{2}-\d{2}/.test(id) ? 0.5 : 0)
   return plain.sort((a, b) => rank(b) - rank(a))
+}
+
+/** Flash-Lite models, newest first (the small calls' first choice: quick, and their own quota). */
+export function liteCandidates(models: GeminiModelInfo[]): string[] {
+  const lite = models
+    .map((m) => m.id)
+    .filter((id) => /flash-lite/.test(id) && !/image|audio|live|tts|exp|embedding/.test(id))
+  const version = (id: string): number => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0)
+  const rank = (id: string): number =>
+    version(id) * 10 - (/preview/.test(id) ? 1 : 0) - (/latest/.test(id) ? 5 : 0)
+  return lite.sort((a, b) => rank(b) - rank(a))
 }
 
 /** True for errors worth retrying on another model: overloaded, rate-limited, gone, timed out. */

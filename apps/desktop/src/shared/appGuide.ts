@@ -18,9 +18,9 @@ const settingsMap = GROUPS.map(
 
 export const GUIDE: Record<string, string> = {
   overview:
-    'CyberLife Assistant is a GUI for Claude Code with you (a 3D character) beside it. Pages: Work (Claude Code in a folder), Chat (talking with you), Study (reading a PDF or Markdown with a tutor). The user speaks, types or dictates; you narrate what Claude Code does in short spoken lines with subtitles.',
+    'CyberLife Assistant is a desktop GUI for coding agents (Antigravity, OpenCode, OMP, Claude Code) and chat models (Gemini, local model, Claude) with you (a 3D character) beside it. Pages: Work (a coding agent in a folder), Chat (talking with you), Study (reading a folder or document with a tutor). The user speaks, types or dictates; you narrate what the agent does in short spoken lines with subtitles.',
   pages:
-    'Each page is one conversation with its own folder/model. Ctrl+T new page, Ctrl+W close, Ctrl+Tab or Ctrl+1…9 switch, Ctrl+O the Sessions list (rename, delete, reopen). Work pages run Claude Code with permission modes Ask / Accept Edits / Plan / Auto. Chat pages are light and fast; a message that needs tools upgrades the page to full Claude Code. Study pages open a document with a reader (translate, explain, read aloud, highlights, notes, quiz, export).',
+    'Each page is one conversation with its own folder, engine/source and model. Ctrl+T new page, Ctrl+W close, Ctrl+Tab or Ctrl+1…9 switch, Ctrl+O the Sessions list (rename, delete, reopen). Work pages run a coding agent (default Antigravity, switchable per page with conversation hand-off) with permission modes Ask / Accept Edits / Plan / Auto. Chat pages run on Gemini, a local model, or Claude. Study pages open a document or folder with a reader (translate, explain, read aloud, highlights, notes, quiz, export).',
   voice:
     'Dictation: the mic button or Ctrl+M records, stops after a pause, and puts the text in the input (Settings → Speech → Dictation). Talk mode (Ctrl+Shift+M or the Talk button) listens continuously, sends when the user pauses, lets them interrupt you, and understands allow/deny for permission requests (risky ones still need a click). Short spoken commands run instantly without a model: open/close panels, next/previous page, volume up/down/mute, music controls, stop work, "remind me in N minutes to …", "add … to my to-do list".',
   todo: 'The to-do list sits top-left on the stage: add, tick, drag to reorder, double-click to rename; finished items stay struck through until cleared. Clearing the list is a "mission successful" moment. You manage it with todo_list / todo_add / todo_done / todo_rename.',
@@ -37,9 +37,9 @@ export const GUIDE: Record<string, string> = {
   memory:
     'You keep your own memory of the user (Settings → Character → Memory & bond): facts, events, your own opinions, and a short summary of recent days. Use remember to keep something important. The relationship meter and your software instability change with how the user treats you.',
   permissions:
-    'Claude Code asks before risky actions: the dial (Allow / Allow for session / Deny), plan review (Approve into a mode or keep planning with notes), and questions. In talk mode the user can answer by voice except for risky actions.',
+    'Coding agents ask before risky actions: the dial (Allow / Allow for session / Deny), plan review (Approve into a mode or keep planning with notes), and questions. In talk mode the user can answer by voice except for risky actions.',
   usage:
-    "Usage (Ctrl+U) shows plan limits (5-hour and weekly), cost per day, and the app's own small-model overhead. Settings → Claude → Budget sets warnings."
+    "Usage (Ctrl+U) shows plan limits (5-hour and weekly, for Antigravity or Claude Code), cost per day, and the app's own small-model overhead. Settings → AI & Agents → Budget sets warnings."
 }
 
 export const GUIDE_TOPICS = Object.keys(GUIDE)

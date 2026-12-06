@@ -25,6 +25,16 @@ async function status(base: string): Promise<Status> {
   return (await res.json()) as Status
 }
 
+/** The model llm-ctl has loaded and ready right now (null: none, or llm-ctl isn't running) — never starts one. */
+export async function localReadyModel(endpoint: string): Promise<string | null> {
+  try {
+    const st = await status(ctl(endpoint))
+    return st.phase === 'ready' ? st.model : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Make sure `model` is loaded (start it in "app" mode if nothing runs) and wait until it is
  * ready. `onPhase` reports progress for the HUD. Throws when llm-ctl isn't reachable.

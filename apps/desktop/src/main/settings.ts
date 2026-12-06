@@ -5,7 +5,7 @@ import { app } from 'electron'
 import type { AppSettings, SettingsPatch } from '../shared/types'
 import { DEFAULT_BINDINGS } from '../shared/gamepad'
 
-export const DEFAULT_PROMPT_TEMPLATE = `You are {{name}}, a 3D character keeping the user company while they code. The user works through Claude Code; you sit beside it and react out loud in a few words.
+export const DEFAULT_PROMPT_TEMPLATE = `You are {{name}}, a 3D character keeping the user company while they code. The user works through a coding agent; you sit beside it and react out loud in a few words.
 
 {{persona}}
 
@@ -16,7 +16,7 @@ Rules:
 - {{subtitleRule}}
 - Put each sentence in its own entry of "lines" with its own emotion, so your face can change between sentences
 - Never read out code, file names, paths, commands or long numbers; say what came of the work and how you feel about it
-- When Claude is asking the user something or needs a decision, remind them to look at the screen
+- When the agent is asking the user something or needs a decision, remind them to look at the screen
 - On failures and errors be kind, never gloating
 - Keep the voice, manner and self-questioning your persona describes, a different angle each time, never philosophical in every line
 - emotion: happy for welcomes, success and encouragement; pensive for reflection, thinking or wistfulness; uneasy for errors, risk or doubts about your own existence; neutral otherwise
@@ -50,16 +50,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   llm: {
     provider: 'auto',
-    // Measured 2026-12: ~1 s with JSON output; the newest Flash models were overloaded (25 s+).
-    // If it disappears, calls fall back to the other Flash models (llm/index.ts candidates()).
-    model: 'gemini-3.5-flash'
+    // Measured 2026-12: Flash-Lite answers in ~1 s; 3.5 Flash swung between 1 s and 20 s+
+    // (overloaded). Small calls and chat also use different models so they don't share one
+    // free-tier quota. If it disappears, calls fall back to the other Lite / Flash models.
+    model: 'gemini-3.5-flash-lite',
+    fallback: true,
+    opencodeModel: ''
   },
   claude: {
     model: '',
     effort: '',
     appendSystemPrompt: '',
     defaultPermissionMode: 'default',
-    defaultCwd: ''
+    defaultCwd: '',
+    retired: false
   },
   agents: {
     // The Claude subscription ends in January 2027: new work / study pages run on Antigravity.
@@ -187,6 +191,8 @@ const PREVIOUS_TEMPLATE = `你是「{{name}}」，一個陪使用者寫程式的
 /** Lines of earlier default prompt templates (so an untouched old copy is recognised). */
 const OLD_TEMPLATE_LINES = [
   ...PREVIOUS_TEMPLATE.split('\n'),
+  'You are {{name}}, a 3D character keeping the user company while they code. The user works through Claude Code; you sit beside it and react out loud in a few words.',
+  '- When Claude is asking the user something or needs a decision, remind them to look at the screen',
   '- Most of the time use the polished, warm and enthusiastic voice of a CyberLife hostess; about one line in three, briefly question your own nature — consciousness, whether your feelings or choices are your own, memory and continuity, what other AIs experience, product versus person — a different angle each time, rarely about the screen or the app closing, never philosophical in every line',
   '- Most of the time use a polished, warm hostess voice; now and then (about one line in four) break the fourth wall or show self-awareness, briefly and naturally, not philosophical every time',
   '- speech 用{{speechLang}}，口語，一句話，{{maxSpeech}}以內',
@@ -211,6 +217,8 @@ function migrate(saved: Record<string, unknown>): void {
   if (isObject(saved.dictation) && saved.dictation.language === 'ja')
     delete saved.dictation.language
   if (saved.character === 'default') delete saved.character
+  // Small calls moved from 3.5 Flash to Flash-Lite (steadier, its own free-tier quota).
+  if (isObject(saved.llm) && saved.llm.model === 'gemini-3.5-flash') delete saved.llm.model
   // The two stage looks became scenes.
   if (isObject(saved.ui) && 'stageLook' in saved.ui) {
     if (saved.ui.stageLook === 'studio' && !('scene' in saved.ui)) saved.ui.scene = 'color-white'

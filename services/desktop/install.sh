@@ -37,7 +37,7 @@ cat >"$desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=CyberLife Assistant
-Comment=Claude Code with a CyberLife android host
+Comment=AI coding agents and chat with a CyberLife android host
 Exec="$dest" %U
 Icon=$id
 Terminal=false

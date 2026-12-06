@@ -12,6 +12,7 @@ import type {
   PermissionMode,
   TodoItem
 } from '../../shared/types'
+import { stripHandoff } from './handoff'
 import { claudeOnly, type Backend } from './types'
 
 /** Coding agents driven over ACP (Agent Client Protocol: JSON-RPC 2.0, one message per line) */
@@ -33,6 +34,14 @@ export interface AcpOptions {
   addDirs?: () => string[]
   /** The model in use changed (after start / setModel); null when the session stops */
   onModel?: (modelId: string | null) => void
+  /**
+   * The page's turns from other engines (handoff.ts): `prior` is shown above this agent's own
+   * replay, `after` below it (turns on other engines since this agent's last one), `brief` goes
+   * in front of the next message. `fresh`: a new conversation was started.
+   */
+  handoff?: (
+    fresh: boolean
+  ) => Promise<{ prior: ClaudeEvent[]; after: ClaudeEvent[]; brief: string } | null>
 }
 
 type Listener = (ev: ClaudeEvent) => void
@@ -84,6 +93,30 @@ const EFFORT_VALUES: Record<EffortLevel, string[]> = {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/**
+ * agy lists every model once per thinking level (`gemini-4-carbon-high`, …) next to the plain
+ * ids its Model option uses: which levels each plain model has. Orchestrator models have none.
+ */
+export function modelVariants(ids: string[], bases: string[]): Map<string, EffortLevel[]> {
+  const out = new Map<string, EffortLevel[]>()
+  const order = Object.keys(EFFORT_VALUES) as EffortLevel[]
+  for (const id of ids) {
+    const m = /^(.+)-([a-z]+)$/.exec(id)
+    if (!m || !bases.includes(m[1])) continue
+    const level = order.find((e) => EFFORT_VALUES[e].includes(m[2]))
+    if (!level) continue
+    const list = out.get(m[1]) ?? []
+    if (!list.includes(level)) list.push(level)
+    out.set(m[1], list)
+  }
+  for (const [k, v] of out)
+    out.set(
+      k,
+      order.filter((e) => v.includes(e))
+    )
+  return out
+}
 
 /**
  * ACP tool calls → the tool names and inputs the app already shows (Bash, Edit, Write, Read,
@@ -177,9 +210,16 @@ export class AcpSession implements Backend {
   private replay: ClaudeEvent[] = []
   private textKey: string | null = null
   private text = ''
+  private userText = ''
+  /** Turns from other engines this agent hasn't seen yet, sent with the next message */
+  private brief = ''
   private lastText = ''
   private tools = new Map<string, { name: string; done: boolean }>()
   private config: ConfigOption[] = []
+  /** The agent's own default model id (restored when the user picks "Default") */
+  private defaultModelId = ''
+  /** Thinking levels each model offers, from agy's model variants (gemini-4-neon-xhigh…) */
+  private variants = new Map<string, EffortLevel[]>()
   private modes: string[] = []
   private commands: CommandInfo[] = []
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
@@ -305,9 +345,17 @@ export class AcpSession implements Backend {
     this.text = ''
   }
 
+  /** A replayed user message arrives in chunks; emit it whole, without a hand-off in front. */
+  private flushUser(): void {
+    const text = stripHandoff(this.userText).trim()
+    this.userText = ''
+    if (text) this.emit({ t: 'user', text })
+  }
+
   private onNotification(method: string, params: Record<string, unknown>): void {
     if (method !== 'session/update') return
     const u = (params.update ?? {}) as Record<string, unknown> & { sessionUpdate?: string }
+    if (u.sessionUpdate !== 'user_message_chunk' && this.userText) this.flushUser()
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
         const c = u.content as { type?: string; text?: string } | undefined
@@ -321,7 +369,7 @@ export class AcpSession implements Backend {
         const c = u.content as { type?: string; text?: string } | undefined
         if (c?.type === 'text' && c.text) {
           this.flushText()
-          this.emit({ t: 'user', text: c.text })
+          this.userText += c.text
         }
         return
       }
@@ -473,6 +521,7 @@ export class AcpSession implements Backend {
       sessionId?: string
       configOptions?: ConfigOption[]
       modes?: { availableModes?: { id: string }[] }
+      models?: { availableModels?: { modelId: string }[] }
     }
     let res: SessionResult | null = null
     if (opts.resume && this.canLoad) {
@@ -488,17 +537,36 @@ export class AcpSession implements Backend {
         )
         res = null
       } finally {
+        this.flushUser()
         this.flushText()
         this.loading = false
       }
-      if (res && this.replay.length)
-        this.emit({ t: 'history', sessionId: opts.resume, cwd: this.cwd, events: this.replay })
-      this.replay = []
     }
+    const fresh = !res
+    const replay = res ? this.replay : []
+    this.replay = []
     if (!res) res = await this.request<SessionResult>('session/new', base)
+    // Turns that ran on other engines: shown above this agent's own, the missed ones sent along.
+    const handoff = await this.o.handoff?.(fresh).catch((err) => {
+      console.error(`[acp:${this.o.agent}] hand-off:`, (err as Error).message)
+      return null
+    })
+    this.brief = handoff?.brief ?? ''
+    const events = [...(handoff?.prior ?? []), ...replay, ...(handoff?.after ?? [])]
+    if (events.length)
+      this.emit({ t: 'history', sessionId: res.sessionId ?? '', cwd: this.cwd, events })
     this.sessionId = res.sessionId ?? null
     this.config = res.configOptions ?? []
     this.modes = res.modes?.availableModes?.map((m) => m.id) ?? []
+    const rawDefault = this.option('model')?.currentValue ?? ''
+    const allowedModels = this.modelOptions()
+    this.defaultModelId = allowedModels.some((o) => o.value === rawDefault)
+      ? rawDefault
+      : (allowedModels[0]?.value ?? rawDefault)
+    this.variants = modelVariants(
+      res.models?.availableModels?.map((m) => m.modelId) ?? [],
+      this.option('model')?.options?.map((o) => o.value) ?? []
+    )
     this.emit({
       t: 'init',
       sessionId: this.sessionId ?? '',
@@ -506,9 +574,15 @@ export class AcpSession implements Backend {
       cwd: this.cwd,
       permissionMode: this.o.permissionMode()
     })
-    // Apply this page's own choices.
+    // Apply this page's own choices (or move OpenCode off a paid default onto a free model).
     const model = this.o.model()
     if (model) await this.setModel(model).catch(() => undefined)
+    else if (
+      this.o.agent === 'opencode' &&
+      this.defaultModelId &&
+      this.defaultModelId !== rawDefault
+    )
+      await this.setModel(this.defaultModelId).catch(() => undefined)
     const effort = this.o.effort()
     if (effort) await this.setEffort(effort).catch(() => undefined)
     await this.setPermissionMode(this.o.permissionMode()).catch(() => undefined)
@@ -552,19 +626,35 @@ export class AcpSession implements Backend {
     )
   }
 
+  private modelOptions(): { value: string; name: string; description?: string }[] {
+    const options = this.option('model')?.options ?? []
+    // Without an account OpenCode only serves its free models; the paid ones would just fail.
+    return this.o.agent === 'opencode'
+      ? options.filter((o) => !o.value.startsWith('opencode/') || o.value.endsWith('-free'))
+      : options
+  }
+
   private publishCapabilities(): void {
     const model = this.option('model')
     const thought = this.option('thought_level')
+    // The session's thinking levels belong to the model it runs now.
     const efforts = (Object.keys(EFFORT_VALUES) as EffortLevel[]).filter((e) =>
       thought?.options?.some((o) => EFFORT_VALUES[e].includes(o.value.toLowerCase()))
     )
+    const options = this.modelOptions()
     this.capabilities = {
-      models: (model?.options ?? []).map((o) => ({
-        value: o.value,
-        displayName: o.name,
-        description: o.description ?? '',
-        efforts
-      })),
+      models: options.map((o) => {
+        const current = o.value === model?.currentValue
+        return {
+          value: o.value,
+          displayName: o.name,
+          description: o.description ?? '',
+          // agy lists each model's variants; others only tell the current model's levels.
+          efforts: this.variants.size ? (this.variants.get(o.value) ?? []) : current ? efforts : [],
+          ...(current ? { current: true } : {}),
+          ...(/orchestrator/i.test(o.value) ? { group: 'Orchestrator' } : {})
+        }
+      }),
       commands: this.commands
     }
     this.emit({ t: 'capabilities', ...this.capabilities })
@@ -592,18 +682,27 @@ export class AcpSession implements Backend {
   }
 
   async setModel(model: string): Promise<void> {
-    const opt = this.option('model')
-    const value = model || opt?.options?.[0]?.value
+    const value = model || this.defaultModelId || this.modelOptions()[0]?.value
     if (value) await this.setOption('model', value)
   }
 
   async setEffort(effort: EffortLevel | ''): Promise<void> {
     const opt = this.option('thought_level')
     if (!opt || !effort) return
-    const value = opt.options?.find((o) =>
-      EFFORT_VALUES[effort].includes(o.value.toLowerCase())
-    )?.value
-    if (value) await this.setOption('thought_level', value)
+    // A level the model lacks becomes the nearest lower one it has (XHigh on Carbon → High).
+    const order = Object.keys(EFFORT_VALUES) as EffortLevel[]
+    const have = (e: EffortLevel): string | undefined =>
+      opt.options?.find((o) => EFFORT_VALUES[e].includes(o.value.toLowerCase()))?.value
+    const current = this.option('model')?.currentValue ?? ''
+    const allowed = this.variants.size ? (this.variants.get(current) ?? []) : order
+    if (this.variants.size && !allowed.length) return // Orchestrator: no thinking levels
+    for (let i = order.indexOf(effort); i >= 0; i--) {
+      const value = allowed.includes(order[i]) ? have(order[i]) : undefined
+      if (value) {
+        await this.setOption('thought_level', value)
+        return
+      }
+    }
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<void> {
@@ -636,7 +735,11 @@ export class AcpSession implements Backend {
     this.turnStart = Date.now()
     this.lastText = ''
     this.emit({ t: 'busy', busy: true })
-    const prompt: Record<string, unknown>[] = [{ type: 'text', text }]
+    // The turns it missed on other engines go in front, once (hidden from the log).
+    const prompt: Record<string, unknown>[] = [
+      { type: 'text', text: this.brief ? `${this.brief}\n\n${text}` : text }
+    ]
+    this.brief = ''
     for (const a of attachments) {
       if (a.kind === 'image' && a.data)
         prompt.push({ type: 'image', mimeType: a.mediaType ?? 'image/png', data: a.data })

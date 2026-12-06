@@ -119,6 +119,8 @@ export class SessionRegistry {
       )
     }
     if (ownedFolder(s.mode, s.cwd)) rmSync(s.cwd, { recursive: true, force: true })
+    rmSync(join(app.getPath('userData'), 'transcripts', `${id}.jsonl`), { force: true })
+    rmSync(join(app.getPath('userData'), 'chats', `${id}.jsonl`), { force: true })
     this.items.delete(id)
     this.save()
   }

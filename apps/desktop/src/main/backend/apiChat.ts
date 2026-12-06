@@ -10,12 +10,13 @@ import type {
   AttachmentSummary,
   ClaudeEvent,
   CommandInfo,
+  EffortLevel,
   ModelOption,
   PermissionDecision
 } from '../../shared/types'
 import { avatarToolDefs, AVATAR_MCP } from '../claude/avatarTools'
 import { recordHelperUsage } from '../claude/helperUsage'
-import { geminiModels, geminiRun } from '../llm'
+import { geminiModel, geminiModels, geminiRun } from '../llm'
 import { forGemini, type GeminiContent, type GeminiPart } from '../llm/gemini'
 import { holdLocal, releaseLocal } from '../llm/localLlm'
 import { chatCompletion, listOaiModels, type OaiMessage, type OaiToolCall } from '../llm/openai'
@@ -43,6 +44,8 @@ export interface ApiChatOptions {
   settings: () => AppSettings
   /** This session's own model ('' = the source's default) */
   model: () => string
+  /** This session's effort ('' = Auto: little thinking, quick replies) — Gemini only */
+  effort?: () => EffortLevel | ''
   /** Her chat system prompt (the API variant) */
   system: () => string
   /** The Claude transcript to carry over the first time (user / assistant text), if any */
@@ -309,7 +312,8 @@ export class ApiChatSession implements Backend {
     const s = this.o.settings()
     return (
       this.o.model() ||
-      (this.o.source === 'local' ? s.local.model : s.chat.geminiModel || s.llm.model || '')
+      // Gemini: empty = the newest Flash (geminiRun's chat family); small calls use Flash-Lite.
+      (this.o.source === 'local' ? s.local.model : s.chat.geminiModel || '')
     )
   }
 
@@ -338,12 +342,19 @@ export class ApiChatSession implements Backend {
                   m.id
                 )
             )
+      // What "Default" means here: the model a message goes to when the page has no pick.
+      const fallback =
+        this.o.source === 'local'
+          ? this.o.settings().local.model
+          : this.o.settings().chat.geminiModel || (await geminiModel('chat').catch(() => ''))
       this.capabilities = {
         models: list.map((m) => ({
+          ...(m.id === fallback ? { current: true } : {}),
           value: m.id,
           displayName: m.name,
           description: '',
-          efforts: []
+          // Gemini thinking levels; the local model has none to set.
+          efforts: 'thinking' in m && m.thinking ? (['low', 'medium', 'high'] as EffortLevel[]) : []
         })),
         commands: []
       }
@@ -366,7 +377,18 @@ export class ApiChatSession implements Backend {
   }
 
   async setEffort(): Promise<void> {
-    // No effort levels on chat APIs.
+    // The registry holds the choice; thinking() reads it on the next message.
+  }
+
+  /** The page's effort as Gemini thinking (Auto: as little as the model allows, for quick replies) */
+  private thinking(model: string | undefined): Record<string, unknown> | undefined {
+    const effort = this.o.effort?.() ?? ''
+    if (!effort) return undefined
+    const level = effort === 'low' ? 'low' : effort === 'medium' ? 'medium' : 'high'
+    // Gemini 2.x takes a token budget instead of a level.
+    if (/gemini-2\./.test(model ?? ''))
+      return { thinkingBudget: level === 'low' ? 1024 : level === 'medium' ? 4096 : 16384 }
+    return { thinkingLevel: level }
   }
 
   async setPermissionMode(): Promise<void> {
@@ -568,7 +590,16 @@ export class ApiChatSession implements Backend {
       let res
       try {
         res = await geminiRun(
-          { model, system: this.o.system(), contents, tools, googleSearch: search, signal },
+          {
+            model,
+            family: 'chat',
+            thinking: this.thinking(model),
+            system: this.o.system(),
+            contents,
+            tools,
+            googleSearch: search,
+            signal
+          },
           120_000
         )
       } catch (err) {

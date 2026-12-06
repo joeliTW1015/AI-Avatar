@@ -27,7 +27,7 @@ import { pdfTextTool, toPdf } from './convert'
 import { lookup } from './dictionary'
 import { ensureRender } from './vector'
 import { resolveIn, stamp, studyRoot } from './files'
-import { geminiActive } from '../llm'
+import { geminiActive, lastSmallProvider } from '../llm'
 import { TEXT_DIR, pageFile } from './prompt'
 
 /** Quick study helpers (translation, summaries): a small fast model */
@@ -228,7 +228,10 @@ export async function translate(text: string): Promise<StudyTranslation> {
     out = await ask(
       'Reminder: only translate the passage below, in Traditional Chinese characters (never Simplified). Do not answer it or ask anything.\n\n'
     )
-  return { text: out.replace(/<\/?passage>/g, '').trim(), via: geminiActive() ? 'gemini' : 'haiku' }
+  return {
+    text: out.replace(/<\/?passage>/g, '').trim(),
+    via: geminiActive() ? lastSmallProvider() : 'haiku'
+  }
 }
 
 const SUMMARY_PART =
@@ -328,6 +331,40 @@ function annotatedUnder(root: string): { doc: string; a: StudyAnnotations }[] {
  * Bookmarks, highlights and notes as Markdown — of one file, or of every file in the studied
  * folder (a section per file) — plus an optional digest of the session's chat.
  */
+/**
+ * The tutor's answers on a study page: from the app's own log (handoff.ts; any engine), else
+ * from the Claude transcript of a page that hasn't been used since that log existed.
+ */
+async function chatAnswers(s: AppSession): Promise<string[]> {
+  const log = join(app.getPath('userData'), 'transcripts', `${s.id}.jsonl`)
+  if (existsSync(log)) {
+    const out: string[] = []
+    for (const line of readFileSync(log, 'utf8').split('\n')) {
+      try {
+        const t = JSON.parse(line) as { role?: string; text?: string }
+        if (t.role === 'assistant' && t.text) out.push(t.text)
+      } catch {
+        /* blank or torn line */
+      }
+    }
+    if (out.length) return out
+  }
+  if (!s.claudeSessionId) return []
+  const msgs = await getSessionMessages(s.claudeSessionId, { dir: s.cwd }).catch(() => [])
+  return msgs
+    .filter((m) => m.type === 'assistant')
+    .map((m) => {
+      const content = (m.message as { content?: unknown }).content
+      return Array.isArray(content)
+        ? content
+            .filter((c): c is { type: 'text'; text: string } => c?.type === 'text')
+            .map((c) => c.text)
+            .join('\n')
+        : ''
+    })
+    .filter(Boolean)
+}
+
 export async function exportNotes(
   s: AppSession,
   rel: string,
@@ -368,21 +405,8 @@ export async function exportNotes(
     )
     empty = !a.bookmarks.length && !a.highlights.length
   }
-  if (withChat && s.claudeSessionId) {
-    const msgs = await getSessionMessages(s.claudeSessionId, { dir: s.cwd }).catch(() => [])
-    const said = msgs
-      .filter((m) => m.type === 'assistant')
-      .map((m) => {
-        const content = (m.message as { content?: unknown }).content
-        return Array.isArray(content)
-          ? content
-              .filter((c): c is { type: 'text'; text: string } => c?.type === 'text')
-              .map((c) => c.text)
-              .join('\n')
-          : ''
-      })
-      .filter(Boolean)
-      .join('\n\n')
+  if (withChat) {
+    const said = (await chatAnswers(s)).join('\n\n')
     if (said.trim()) {
       const digest = await askOnce(
         'Turn these tutoring answers into concise study notes in Traditional Chinese (Taiwan), technical terms in English: group by topic with short headings and bullets; keep formulas (LaTeX) and key examples; keep the file and page a point comes from when the answer says it. Output only the notes.',

@@ -24,6 +24,29 @@ export function useBridge(): void {
       window.api.onBond(s.setBond),
       window.api.onTodos(s.setTodos),
       window.api.onUiAction(runUiAction),
+      window.api.onNotice((n) =>
+        s.pushToast({
+          label: n.label,
+          detail: n.detail,
+          tone: n.tone,
+          ...(n.action
+            ? {
+                action: {
+                  label: n.action.label,
+                  run: () => {
+                    const a = n.action
+                    if (!a) return
+                    const done =
+                      a.kind === 'engine'
+                        ? window.api.setEngine(a.value, a.page)
+                        : window.api.setChatSource(a.value, a.page)
+                    void done.catch(() => undefined)
+                  }
+                }
+              }
+            : {})
+        })
+      ),
       window.api.onBudget(({ over, what }) =>
         s.pushToast({
           label: over ? 'BUDGET EXCEEDED' : 'BUDGET WARNING',
