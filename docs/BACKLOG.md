@@ -158,10 +158,8 @@
 
 ## 工程
 
-- **打包（M）**：輸出 AppImage／deb 和桌面捷徑。
 - **新環境安裝精靈（M）**：repo 裡不含遊戲素材，clone 之後要一步步安裝 GPT-SoVITS、轉換模型、擷取聲音，可以做成引導流程。
 - **測試加 CI（M）**：單元測試 `reduceLog`、`parseChatReply`、`speakable`、`clampText`、settings 的 `diff`／`migrate`，加上 GitHub Actions 跑 typecheck 和 lint。
-- **README（S）**：給 GitHub repo 的說明文件。
 
 ## 評估過但暫不採用
 
