@@ -340,6 +340,7 @@ export class ClaudeSession {
         enableFileCheckpointing: true,
         includePartialMessages: true,
         permissionMode: this.permissionMode,
+        allowDangerouslySkipPermissions: true,
         canUseTool: this.canUseTool,
         // The app's own tools: see_screen (asked every call), music and the stage background.
         mcpServers: { [AVATAR_MCP]: avatarMcpServer({ remember: !!this.profile.memoryTool }) },
@@ -715,6 +716,14 @@ export class ClaudeSession {
     // Keep the old mode if the CLI refuses (auto mode depends on the account and model).
     await this.q?.setPermissionMode(mode)
     this.permissionMode = mode
+    if (mode === 'bypassPermissions') {
+      for (const [reqId, p] of [...this.pending]) {
+        if (p.toolName === 'ExitPlanMode' || p.toolName === 'AskUserQuestion') continue
+        this.pending.delete(reqId)
+        this.emit({ t: 'permission-resolved', reqId })
+        p.resolve({ behavior: 'allow', updatedInput: p.input })
+      }
+    }
   }
 
   respondPermission(reqId: string, decision: PermissionDecision, extra?: PermissionExtra): void {

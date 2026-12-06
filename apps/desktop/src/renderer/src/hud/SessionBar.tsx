@@ -18,6 +18,11 @@ const MODES: { mode: PermissionMode; label: string; title: string }[] = [
     mode: 'auto',
     label: 'Auto',
     title: "A classifier approves or denies each request; you're asked only when it's unsure"
+  },
+  {
+    mode: 'bypassPermissions',
+    label: 'Bypass',
+    title: 'Bypass all permissions: approve every tool, edit and command without asking'
   }
 ]
 
@@ -174,6 +179,7 @@ export function SessionBar(): React.JSX.Element {
               <button
                 key={m.mode}
                 aria-pressed={mode === m.mode}
+                data-danger={m.mode === 'bypassPermissions' ? '1' : undefined}
                 title={m.title}
                 onClick={() => changeMode(m.mode)}
               >

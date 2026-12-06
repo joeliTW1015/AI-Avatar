@@ -1904,6 +1904,7 @@ function ClaudePage({ settings, set }: TabProps): React.JSX.Element {
             <option value="acceptEdits">自動接受編輯（Accept Edits）</option>
             <option value="plan">只做規劃（Plan）</option>
             <option value="auto">自動判斷（Auto）</option>
+            <option value="bypassPermissions">略過所有權限（Bypass）</option>
           </select>
         </Field>
         <Field label="預設專案資料夾 · Default folder" hint="留空時用 AVATAR_CWD 或家目錄" wide>

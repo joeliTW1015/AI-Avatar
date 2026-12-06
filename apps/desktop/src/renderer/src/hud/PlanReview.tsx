@@ -118,6 +118,19 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
               Approve · Auto
             </button>
             <button
+              className="btn"
+              data-danger="1"
+              onClick={() => approve('bypassPermissions')}
+              disabled={hasNotes}
+              title={
+                hasNotes
+                  ? 'Clear the notes to approve'
+                  : 'Approve and bypass all permission prompts for edits and commands'
+              }
+            >
+              Approve · Bypass
+            </button>
+            <button
               className="btn btn-primary"
               onClick={() => approve('acceptEdits')}
               disabled={hasNotes}

@@ -272,6 +272,8 @@ export class AcpSession implements Backend {
   private pendingAsk: { toolCallId: string; questions: AskQuestion[] } | null = null
   /** Synthetic AskUserQuestion permission request waiting on AskQuestion (agy) */
   private askReqId: string | null = null
+  /** Auto-approve all ACP permission requests (used for Bypass mode on agents without a native yolo mode) */
+  private bypass = false
   private loading = false
   private replay: ClaudeEvent[] = []
   private textKey: string | null = null
@@ -451,6 +453,20 @@ export class AcpSession implements Backend {
     if (method === 'session/request_permission') {
       const tc = (params.toolCall ?? {}) as ToolCall
       const options = (params.options ?? []) as { optionId: string; kind: string; name?: string }[]
+      if (this.bypass) {
+        const allow =
+          options.find((o) => o.kind === 'allow_once')?.optionId ??
+          options.find((o) => o.kind === 'allow_always')?.optionId ??
+          options[0]?.optionId ??
+          null
+        this.write({
+          id,
+          result: {
+            outcome: allow ? { outcome: 'selected', optionId: allow } : { outcome: 'cancelled' }
+          }
+        })
+        return
+      }
       const { name, input } = mapTool(tc)
       const reqId = randomUUID()
       const optionId = await new Promise<string | null>((resolve) => {
@@ -567,7 +583,12 @@ export class AcpSession implements Backend {
       case 'current_mode_update': {
         const modeId = str(u.currentModeId)
         const mapped = modeId ? acpModeToPermission(modeId) : null
-        if (mapped && !this.loading) this.emit({ t: 'mode', mode: mapped })
+        if (mapped && !this.loading) {
+          // Keep Bypass active when the agent echoes the underlying mode we switched it to.
+          if (this.bypass && mapped !== 'plan' && mapped !== 'bypassPermissions') return
+          if (mapped === 'plan') this.bypass = false
+          this.emit({ t: 'mode', mode: mapped })
+        }
         return
       }
       case 'config_option_update':
@@ -720,6 +741,7 @@ export class AcpSession implements Backend {
       res.models?.availableModels?.map((m) => m.modelId) ?? [],
       this.option('model')?.options?.map((o) => o.value) ?? []
     )
+    this.bypass = this.o.permissionMode() === 'bypassPermissions'
     this.emit({
       t: 'init',
       sessionId: this.sessionId ?? '',
@@ -860,8 +882,30 @@ export class AcpSession implements Backend {
   }
 
   async setPermissionMode(mode: PermissionMode): Promise<void> {
+    this.bypass = mode === 'bypassPermissions'
+    if (this.bypass) {
+      // Auto-approve any permission dials already waiting on this page.
+      for (const [reqId, p] of this.pending) {
+        const allow =
+          p.options.find((o) => o.kind === 'allow_once')?.optionId ??
+          p.options.find((o) => o.kind === 'allow_always')?.optionId ??
+          p.options[0]?.optionId ??
+          null
+        p.resolve(allow)
+        this.emit({ t: 'permission-resolved', reqId })
+      }
+      this.pending.clear()
+    }
     if (!this.sessionId) return
-    const wanted = MODE_IDS[mode] ?? []
+    const wanted =
+      mode === 'bypassPermissions'
+        ? [
+            ...MODE_IDS.bypassPermissions,
+            ...MODE_IDS.auto,
+            ...MODE_IDS.acceptEdits,
+            ...MODE_IDS.default
+          ]
+        : (MODE_IDS[mode] ?? [])
     const modeId = wanted.find((m) => this.modes.includes(m))
     if (modeId) {
       await this.request('session/set_mode', { sessionId: this.sessionId, modeId })
@@ -874,7 +918,8 @@ export class AcpSession implements Backend {
       await this.setOption('mode', value)
       return
     }
-    if (this.modes.length || opt) throw new Error(`${this.o.agent} has no "${mode}" mode`)
+    if (mode !== 'bypassPermissions' && (this.modes.length || opt))
+      throw new Error(`${this.o.agent} has no "${mode}" mode`)
   }
 
   /* ----- a turn ----- */

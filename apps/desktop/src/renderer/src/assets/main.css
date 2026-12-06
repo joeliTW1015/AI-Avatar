@@ -1187,6 +1187,13 @@ body[data-resizing='1'] canvas {
   color: var(--signal);
   font-weight: 600;
 }
+.modes button[data-danger='1']:hover {
+  color: var(--alert);
+}
+.modes button[data-danger='1'][aria-pressed='true'] {
+  background: color-mix(in srgb, var(--alert) 14%, transparent);
+  color: var(--alert);
+}
 
 .log {
   flex: 1;
@@ -3338,6 +3345,7 @@ svg[id^='mermaid-'] .label {
 }
 .plan-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
