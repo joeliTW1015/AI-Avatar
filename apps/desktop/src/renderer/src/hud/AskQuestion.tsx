@@ -98,7 +98,7 @@ function AskDialog({ req }: { req: PermissionReq }): React.JSX.Element {
               Question{questions.length > 1 ? 's' : ''}
               {otherTab ? ` · Project ${otherTab.name}` : ''}
             </div>
-            <h1 className="settings-title">Claude needs your input</h1>
+            <h1 className="settings-title">Input needed</h1>
           </div>
         </header>
         <div className="ask-body">

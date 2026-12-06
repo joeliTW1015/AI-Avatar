@@ -268,19 +268,35 @@ export class Pages {
     page.started = false
   }
 
-  /** Switch Remote Control for a page; it stays on (also after a restart of the app) until switched off. */
+  /** Switch Remote Control for a page (Claude: per-session bridge; Antigravity: machine-wide daemon). */
   async setRemote(page: Page, on: boolean): Promise<void> {
     const s = this.sessionOf(page)
     if (s.mode !== 'work') throw new Error('Remote Control is for work pages')
-    this.registry.update(s.id, { remote: on })
+    const agy = this.engineOf(s) === 'agy'
+    if (!agy) this.registry.update(s.id, { remote: on })
     if (on) {
-      page.session.wantRemote(remoteName(s))
+      if (!agy) page.session.wantRemote(remoteName(s))
       if (!page.started || !page.session.running) {
         page.started = false
         await this.ensure(page)
-      } else await page.session.setRemote(true, remoteName(s))
+      }
+      await page.session.setRemote(true, remoteName(s))
     } else await page.session.setRemote(false)
+    if (agy) this.syncAgyRemote(on)
     this.onChange()
+  }
+
+  /** Antigravity's Remote Control daemon is machine-wide: keep every agy work page's toggle in sync. */
+  syncAgyRemote(on: boolean): void {
+    let changed = false
+    for (const p of this.pages.values()) {
+      const s = this.sessionOf(p)
+      if (s.mode === 'work' && this.engineOf(s) === 'agy' && !!s.remote !== on) {
+        this.registry.update(s.id, { remote: on })
+        changed = true
+      }
+    }
+    if (changed) this.onChange()
   }
 
   /** Start a page's CLI (resuming its conversation) if it hasn't run yet. */

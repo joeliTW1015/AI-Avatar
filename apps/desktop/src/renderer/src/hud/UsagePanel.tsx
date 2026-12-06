@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
-import type { UsageHistory, UsageUnit } from '../../../shared/types'
+import type { UsageHistory, UsageSource, UsageUnit } from '../../../shared/types'
 import { useStore } from '../store/store'
 import { CyberLifeLogo } from './CyberLifeLogo'
 import { Decode } from './Decode'
 
-const RANGES: Record<UsageUnit, readonly number[]> = { day: [7, 14, 30], hour: [24, 48, 72] }
-const DEFAULT_RANGE: Record<UsageUnit, number> = { day: 14, hour: 24 }
-const SUFFIX: Record<UsageUnit, string> = { day: 'D', hour: 'H' }
+type Metric = 'tokens' | 'cost'
+
+const RANGES: Record<UsageUnit, readonly number[]> = {
+  minute: [12, 36],
+  hour: [6, 24, 48, 72],
+  day: [7, 14, 30]
+}
+const DEFAULT_RANGE: Record<UsageUnit, number> = { minute: 12, hour: 24, day: 14 }
+const rangeLabel = (unit: UsageUnit, r: number): string =>
+  unit === 'minute' ? `${Math.round((r * 5) / 60)}H` : `${r}${unit === 'hour' ? 'H' : 'D'}`
 
 const money = (v: number): string => `$${v < 10 ? v.toFixed(2) : v.toFixed(1)}`
 const kTokens = (v: number): string =>
@@ -15,6 +22,8 @@ const shortPath = (p: string): string => {
   const parts = p.split(/[\\/]/).filter(Boolean)
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : p || '—'
 }
+const tokOf = (x: { inputTokens: number; outputTokens: number; cacheTokens: number }): number =>
+  x.inputTokens + x.outputTokens + x.cacheTokens
 
 const HELPER_NAMES = {
   narrator: 'Narrator (reports, remarks)',
@@ -23,6 +32,24 @@ const HELPER_NAMES = {
   git: 'Commit messages',
   study: 'Study (translations, summaries)',
   briefing: 'Daily briefing (news, weather)'
+}
+
+const SOURCE_NAMES: Record<UsageSource, string> = {
+  agy: 'Antigravity',
+  claude: 'Claude Code',
+  gemini: 'Gemini API',
+  opencode: 'OpenCode',
+  local: 'Local model',
+  omp: 'OMP (local)'
+}
+
+const SOURCE_SHORT: Record<UsageSource, string> = {
+  agy: 'AGY',
+  claude: 'CLAUDE',
+  gemini: 'GEMINI',
+  opencode: 'OPENCODE',
+  local: 'LOCAL',
+  omp: 'OMP'
 }
 
 const pct = (part: number, whole: number): string =>
@@ -36,6 +63,7 @@ export function UsagePanel(): React.JSX.Element | null {
 function UsageDrawer(): React.JSX.Element {
   const [unit, setUnit] = useState<UsageUnit>('day')
   const [days, setDays] = useState(DEFAULT_RANGE.day)
+  const [metric, setMetric] = useState<Metric>('tokens')
   const [data, setData] = useState<UsageHistory | null>(null)
   const close = (): void => useStore.getState().setUsageOpen(false)
 
@@ -64,17 +92,43 @@ function UsageDrawer(): React.JSX.Element {
   }, [])
 
   const list = data?.days ?? []
-  const today = list.at(-1)
-  const week = list.slice(unit === 'hour' ? -24 : -7)
-  const sum = (arr: typeof list, k: 'costUsd' | 'turns'): number =>
-    arr.reduce((n, d) => n + d[k], 0)
-  const totalTokens = list.reduce((n, d) => n + d.inputTokens + d.outputTokens + d.cacheTokens, 0)
-  const topCost = Math.max(
-    ...(data?.projects ?? []).map((p) => p.costUsd),
-    ...(data?.helpers ?? []).map((h) => h.costUsd),
-    0.0001
-  )
+  const latest = list.at(-1)
+  const midSlice = list.slice(unit === 'minute' ? -3 : unit === 'hour' ? -24 : -7)
+  const sumCost = (arr: typeof list): number => arr.reduce((n, d) => n + d.costUsd, 0)
+  const sumTurns = (arr: typeof list): number => arr.reduce((n, d) => n + d.turns, 0)
+  const sumTok = (arr: typeof list): number => arr.reduce((n, d) => n + tokOf(d), 0)
+  const totalCost = sumCost(list)
+  const totalTokens = sumTok(list)
+
+  const valOf = (x: {
+    costUsd: number
+    inputTokens: number
+    outputTokens: number
+    cacheTokens: number
+  }): number => (metric === 'cost' ? x.costUsd : tokOf(x))
+  const fmt = (x: {
+    costUsd: number
+    inputTokens: number
+    outputTokens: number
+    cacheTokens: number
+  }): string => (metric === 'cost' ? money(x.costUsd) : kTokens(tokOf(x)))
+
+  const topSource = Math.max(...(data?.sources ?? []).map(valOf), 0.0001)
+  const topModel = Math.max(...(data?.models ?? []).map(valOf), 0.0001)
+  const topProject = Math.max(...(data?.projects ?? []).map(valOf), 0.0001)
+  const topHelper = Math.max(...(data?.helpers ?? []).map(valOf), 0.0001)
   const overhead = list.reduce((n, d) => n + d.helperCostUsd, 0)
+
+  const latestTok = latest ? tokOf(latest) : 0
+  const midTok = sumTok(midSlice)
+  const stat1Label = unit === 'minute' ? 'Last 5 min' : unit === 'hour' ? 'This hour' : 'Today'
+  const stat2Label = unit === 'minute' ? 'Last 15 min' : unit === 'hour' ? '24 hours' : '7 days'
+  const stat3Label =
+    unit === 'minute'
+      ? `Last ${Math.round((days * 5) / 60)} hour${days > 12 ? 's' : ''}`
+      : unit === 'hour'
+        ? `${days} hours`
+        : `${days} days`
 
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
@@ -89,17 +143,22 @@ function UsageDrawer(): React.JSX.Element {
           </div>
           <div className="usage-ranges">
             <div className="modes" role="group" aria-label="Granularity">
-              {(['day', 'hour'] as const).map((u) => (
+              {(
+                [
+                  ['minute', 'Mins'],
+                  ['hour', 'Hours'],
+                  ['day', 'Days']
+                ] as const
+              ).map(([u, label]) => (
                 <button key={u} aria-pressed={unit === u} onClick={() => pickUnit(u)}>
-                  {u === 'day' ? 'Days' : 'Hours'}
+                  {label}
                 </button>
               ))}
             </div>
             <div className="modes" role="group" aria-label="Range">
               {RANGES[unit].map((r) => (
                 <button key={r} aria-pressed={days === r} onClick={() => setDays(r)}>
-                  {r}
-                  {SUFFIX[unit]}
+                  {rangeLabel(unit, r)}
                 </button>
               ))}
             </div>
@@ -108,25 +167,48 @@ function UsageDrawer(): React.JSX.Element {
         <div className="drawer-body usage">
           <div className="usage-totals">
             <Stat
-              label={unit === 'hour' ? 'This hour' : 'Today'}
-              value={money(today?.costUsd ?? 0)}
-              detail={`${today?.turns ?? 0} turns`}
+              label={stat1Label}
+              value={metric === 'cost' ? money(latest?.costUsd ?? 0) : kTokens(latestTok)}
+              detail={
+                metric === 'cost'
+                  ? `${latest?.turns ?? 0} turns · ${kTokens(latestTok)}`
+                  : `${latest?.turns ?? 0} turns${(latest?.costUsd ?? 0) > 0 ? ` · ${money(latest!.costUsd)}` : ''}`
+              }
             />
             <Stat
-              label={unit === 'hour' ? '24 hours' : '7 days'}
-              value={money(sum(week, 'costUsd'))}
-              detail={`${sum(week, 'turns')} turns`}
+              label={stat2Label}
+              value={metric === 'cost' ? money(sumCost(midSlice)) : kTokens(midTok)}
+              detail={
+                metric === 'cost'
+                  ? `${sumTurns(midSlice)} turns · ${kTokens(midTok)}`
+                  : `${sumTurns(midSlice)} turns${sumCost(midSlice) > 0 ? ` · ${money(sumCost(midSlice))}` : ''}`
+              }
             />
             <Stat
-              label={unit === 'hour' ? `${days} hours` : `${days} days`}
-              value={money(sum(list, 'costUsd'))}
-              detail={`${kTokens(totalTokens)} tokens`}
+              label={stat3Label}
+              value={metric === 'cost' ? money(totalCost) : kTokens(totalTokens)}
+              detail={
+                metric === 'cost'
+                  ? `${kTokens(totalTokens)} tokens · ${sumTurns(list)} turns`
+                  : `${sumTurns(list)} turns${totalCost > 0 ? ` · ${money(totalCost)}` : ''}`
+              }
             />
           </div>
 
           <section className="usage-section">
-            <div className="label">Cost per {unit}</div>
-            <CostChart days={list} unit={unit} />
+            <div className="usage-section-head">
+              <div className="label">
+                {metric === 'cost' ? 'Cost' : 'Tokens'} per {unit === 'minute' ? '5 min' : unit}
+              </div>
+              <div className="modes" role="group" aria-label="Metric">
+                {(['tokens', 'cost'] as const).map((m) => (
+                  <button key={m} aria-pressed={metric === m} onClick={() => setMetric(m)}>
+                    {m === 'tokens' ? 'Tokens' : 'Cost'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <UsageChart days={list} unit={unit} metric={metric} />
           </section>
 
           {data && data.limits.length > 0 && (
@@ -143,15 +225,66 @@ function UsageDrawer(): React.JSX.Element {
           )}
 
           <section className="usage-section">
+            <div className="label">By source</div>
+            {data?.sources.length ? (
+              data.sources.map((s) => (
+                <div
+                  className="usage-project"
+                  key={s.source}
+                  title={`${SOURCE_NAMES[s.source]} · in ${kTokens(s.inputTokens)} · out ${kTokens(s.outputTokens)} · cache ${kTokens(s.cacheTokens)}${s.costUsd > 0 ? ` · ${money(s.costUsd)}` : ''} · ${s.turns} turns / ${s.calls} small calls`}
+                >
+                  <span className="usage-project-name">{SOURCE_NAMES[s.source]}</span>
+                  <span className="usage-project-bar">
+                    <span style={{ width: `${Math.min(100, (valOf(s) / topSource) * 100)}%` }} />
+                  </span>
+                  <span className="usage-project-cost">{fmt(s)}</span>
+                  <span className="usage-project-turns">{s.turns + s.calls}</span>
+                </div>
+              ))
+            ) : (
+              <div className="drawer-empty">Nothing recorded in this range.</div>
+            )}
+          </section>
+
+          <section className="usage-section">
+            <div className="label">By model</div>
+            {data?.models.length ? (
+              data.models.map((m) => (
+                <div
+                  className="usage-project"
+                  key={`${m.source}:${m.model}`}
+                  title={`${m.model} (${SOURCE_NAMES[m.source]})\nin ${kTokens(m.inputTokens)} · out ${kTokens(m.outputTokens)} · cache ${kTokens(m.cacheTokens)}${m.costUsd > 0 ? ` · ${money(m.costUsd)}` : ''} · ${m.turns} turns / ${m.calls} calls`}
+                >
+                  <span className="usage-project-name">
+                    {m.model}
+                    <span className="usage-model-src">{SOURCE_SHORT[m.source]}</span>
+                  </span>
+                  <span className="usage-project-bar">
+                    <span style={{ width: `${Math.min(100, (valOf(m) / topModel) * 100)}%` }} />
+                  </span>
+                  <span className="usage-project-cost">{fmt(m)}</span>
+                  <span className="usage-project-turns">{m.turns + m.calls}</span>
+                </div>
+              ))
+            ) : (
+              <div className="drawer-empty">Nothing recorded in this range.</div>
+            )}
+          </section>
+
+          <section className="usage-section">
             <div className="label">By project</div>
             {data?.projects.length ? (
               data.projects.map((p) => (
-                <div className="usage-project" key={p.cwd} title={p.cwd}>
+                <div
+                  className="usage-project"
+                  key={p.cwd}
+                  title={`${p.cwd}\nin ${kTokens(p.inputTokens)} · out ${kTokens(p.outputTokens)} · cache ${kTokens(p.cacheTokens)}${p.costUsd > 0 ? ` · ${money(p.costUsd)}` : ''}`}
+                >
                   <span className="usage-project-name">{shortPath(p.cwd)}</span>
                   <span className="usage-project-bar">
-                    <span style={{ width: `${(p.costUsd / topCost) * 100}%` }} />
+                    <span style={{ width: `${Math.min(100, (valOf(p) / topProject) * 100)}%` }} />
                   </span>
-                  <span className="usage-project-cost">{money(p.costUsd)}</span>
+                  <span className="usage-project-cost">{fmt(p)}</span>
                   <span className="usage-project-turns">{p.turns}</span>
                 </div>
               ))
@@ -159,20 +292,21 @@ function UsageDrawer(): React.JSX.Element {
               <div className="drawer-empty">Nothing recorded in this range.</div>
             )}
           </section>
+
           <section className="usage-section">
-            <div className="label">App overhead (Chloe&apos;s own calls)</div>
+            <div className="label">App overhead (small-model calls)</div>
             {data?.helpers.length ? (
               data.helpers.map((h) => (
                 <div
                   className="usage-project"
                   key={h.kind}
-                  title={`in ${kTokens(h.inputTokens)} · out ${kTokens(h.outputTokens)} · cache ${kTokens(h.cacheTokens)}`}
+                  title={`in ${kTokens(h.inputTokens)} · out ${kTokens(h.outputTokens)} · cache ${kTokens(h.cacheTokens)}${h.costUsd > 0 ? ` · ${money(h.costUsd)}` : ''}`}
                 >
                   <span className="usage-project-name">{HELPER_NAMES[h.kind]}</span>
                   <span className="usage-project-bar">
-                    <span style={{ width: `${(h.costUsd / topCost) * 100}%` }} />
+                    <span style={{ width: `${Math.min(100, (valOf(h) / topHelper) * 100)}%` }} />
                   </span>
-                  <span className="usage-project-cost">{money(h.costUsd)}</span>
+                  <span className="usage-project-cost">{fmt(h)}</span>
                   <span className="usage-project-turns">{h.calls}</span>
                 </div>
               ))
@@ -181,17 +315,17 @@ function UsageDrawer(): React.JSX.Element {
             )}
             {overhead > 0 && (
               <p className="field-hint">
-                {money(overhead)} of {money(sum(list, 'costUsd'))} (
-                {pct(overhead, sum(list, 'costUsd'))}) in this range. Chat mode is listed under
-                projects (its scratch folder).
+                {money(overhead)} of {money(totalCost)} ({pct(overhead, totalCost)}) in this range.
               </p>
             )}
           </section>
+
           <p className="field-hint">
-            Costs are the API-equivalent amounts Claude Code reports
+            Tokens are recorded across Antigravity, Claude Code, Gemini, OpenCode, OMP and local
+            models. USD costs are the API-equivalent amounts Claude Code reports
             {data?.backfilledUntil
-              ? `. Before ${new Date(data.backfilledUntil).toLocaleDateString()}, turns are rebuilt from Claude Code's transcripts and their cost is estimated from the token counts at list prices (the app's own narrator and memory calls aren't included there).`
-              : ', recorded since this version.'}
+              ? `; turns before ${new Date(data.backfilledUntil).toLocaleDateString()} were rebuilt from Claude Code transcripts.`
+              : '.'}
           </p>
         </div>
       </aside>
@@ -212,61 +346,77 @@ function Stat(props: { label: string; value: string; detail: string }): React.JS
 const W = 500
 const H = 130
 
-function CostChart({
+function UsageChart({
   days,
-  unit
+  unit,
+  metric
 }: {
   days: UsageHistory['days']
   unit: UsageUnit
+  metric: Metric
 }): React.JSX.Element {
-  const max = Math.max(...days.map((d) => d.costUsd), 0.01)
+  const val = (d: UsageHistory['days'][number]): number =>
+    metric === 'cost' ? d.costUsd : tokOf(d)
+  const max = Math.max(...days.map(val), metric === 'cost' ? 0.01 : 1)
   const slot = W / Math.max(1, days.length)
   const every =
-    unit === 'hour'
-      ? days.length > 48
+    unit === 'minute'
+      ? days.length > 18
         ? 6
-        : days.length > 24
-          ? 3
-          : 2
-      : days.length > 14
-        ? 5
-        : days.length > 7
-          ? 2
-          : 1
+        : 3
+      : unit === 'hour'
+        ? days.length > 48
+          ? 6
+          : days.length > 24
+            ? 3
+            : days.length > 12
+              ? 2
+              : 1
+        : days.length > 14
+          ? 5
+          : days.length > 7
+            ? 2
+            : 1
   return (
     <svg
       className="usage-chart"
       viewBox={`0 0 ${W} ${H + 18}`}
       role="img"
-      aria-label={`Cost per ${unit}`}
+      aria-label={`${metric === 'cost' ? 'Cost' : 'Tokens'} per ${unit}`}
     >
       <line x1={0} y1={H + 0.5} x2={W} y2={H + 0.5} className="usage-axis" />
       <text x={W} y={10} textAnchor="end" className="usage-tick">
-        {money(max)}
+        {metric === 'cost' ? money(max) : kTokens(max)}
       </text>
       {days.map((d, i) => {
-        const h = (d.costUsd / max) * (H - 16)
+        const v = val(d)
+        const h = (v / max) * (H - 16)
+        const active = v > 0 || d.turns > 0
+        const when =
+          unit === 'minute' ? d.date.slice(11) : unit === 'hour' ? `${d.date}:00` : d.date
         return (
           <g key={d.date}>
             <rect
               x={i * slot + slot * 0.2}
               y={H - h}
               width={slot * 0.6}
-              height={Math.max(h, d.turns ? 1 : 0)}
+              height={Math.max(h, active ? 1 : 0)}
               data-today={i === days.length - 1 ? '1' : '0'}
               className="usage-bar"
             >
               <title>
-                {`${unit === 'hour' ? `${d.date}:00` : d.date}  ${money(d.costUsd)} · ${d.turns} turns\nin ${kTokens(d.inputTokens)} · out ${kTokens(d.outputTokens)} · cache ${kTokens(d.cacheTokens)}`}
+                {`${when}  ${kTokens(tokOf(d))} tokens${d.costUsd > 0 ? ` · ${money(d.costUsd)}` : ''} · ${d.turns} turns\nin ${kTokens(d.inputTokens)} · out ${kTokens(d.outputTokens)} · cache ${kTokens(d.cacheTokens)}`}
               </title>
             </rect>
             {(days.length - 1 - i) % every === 0 && (
               <text x={i * slot + slot / 2} y={H + 14} textAnchor="middle" className="usage-tick">
-                {unit === 'hour'
-                  ? new Date(d.ts).getHours() === 0
-                    ? d.date.slice(5, 10).replace('-', '/')
-                    : `${d.date.slice(11)}h`
-                  : d.date.slice(5).replace('-', '/')}
+                {unit === 'minute'
+                  ? d.date.slice(11)
+                  : unit === 'hour'
+                    ? new Date(d.ts).getHours() === 0
+                      ? d.date.slice(5, 10).replace('-', '/')
+                      : `${d.date.slice(11)}h`
+                    : d.date.slice(5).replace('-', '/')}
               </text>
             )}
           </g>

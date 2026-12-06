@@ -91,6 +91,7 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
 }
 
 interface PendingPermission {
+  toolName: string
   input: Record<string, unknown>
   suggestions?: PermissionUpdate[]
   resolve: (r: PermissionResult) => void
@@ -462,7 +463,11 @@ export class ClaudeSession {
             { utilization: w.utilization / 100, resetsAt: w.resets_at }
           : null
       return u.rate_limits_available
-        ? { fiveHour: win(u.rate_limits?.five_hour), week: win(u.rate_limits?.seven_day) }
+        ? {
+            fiveHour: win(u.rate_limits?.five_hour),
+            week: win(u.rate_limits?.seven_day),
+            source: 'Claude'
+          }
         : { fiveHour: null, week: null }
     } catch {
       // Experimental API; the meters simply stay as they are.
@@ -744,13 +749,18 @@ export class ClaudeSession {
             'The user wants an explanation before approving. Explain briefly why this action is needed and what it will do, then ask again.'
         })
         break
-      default:
-        p.resolve({
-          behavior: 'deny',
-          message: extra?.message?.trim()
-            ? `The user declined and said: ${extra.message.trim()}`
-            : 'The user denied this action.'
-        })
+      default: {
+        const note = extra?.message?.trim()
+        const message =
+          p.toolName === 'ExitPlanMode'
+            ? note
+              ? `Revise the plan with these notes, then present it again with ExitPlanMode:\n${note}`
+              : 'Keep planning; the user wants to revise the plan before approving.'
+            : note
+              ? `The user declined and said: ${note}`
+              : 'The user denied this action.'
+        p.resolve({ behavior: 'deny', message })
+      }
     }
   }
 
@@ -791,7 +801,7 @@ export class ClaudeSession {
     const before = await this.writeBefore(toolName, input)
     return new Promise<PermissionResult>((resolve) => {
       const reqId = randomUUID()
-      this.pending.set(reqId, { input, suggestions: opts.suggestions, resolve })
+      this.pending.set(reqId, { toolName, input, suggestions: opts.suggestions, resolve })
       opts.signal.addEventListener('abort', () => {
         if (this.pending.delete(reqId)) {
           this.emit({ t: 'permission-resolved', reqId })

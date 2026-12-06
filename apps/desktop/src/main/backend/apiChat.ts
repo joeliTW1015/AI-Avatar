@@ -15,7 +15,6 @@ import type {
   PermissionDecision
 } from '../../shared/types'
 import { avatarToolDefs, AVATAR_MCP } from '../claude/avatarTools'
-import { recordHelperUsage } from '../claude/helperUsage'
 import { geminiModel, geminiModels, geminiRun } from '../llm'
 import { forGemini, type GeminiContent, type GeminiPart } from '../llm/gemini'
 import { holdLocal, releaseLocal } from '../llm/localLlm'
@@ -447,13 +446,6 @@ export class ApiChatSession implements Backend {
       this.emit({ t: 'text', blockKey: randomUUID(), text: answer })
     }
     if (error) this.emit({ t: 'error', message: error })
-    recordHelperUsage({
-      kind: 'narrator',
-      model,
-      provider: this.o.source === 'local' ? undefined : 'gemini',
-      costUsd: 0,
-      ...tokens
-    })
     this.busy = false
     this.emit({
       t: 'result',

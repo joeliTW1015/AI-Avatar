@@ -31,22 +31,33 @@ const REMOTE_STATE: Record<string, string> = {
 }
 
 /**
- * Remote Control: the Claude app (or claude.ai/code) drives this same session, so the
- * conversation moves between here and the phone with nothing to hand over.
+ * Remote Control: Claude Code connects this session to the Claude app / claude.ai/code;
+ * Antigravity runs a machine-wide background daemon (`agy remote-control`) for web / mobile.
  */
-function RemoteButton({ page, on }: { page: string; on: boolean }): React.JSX.Element {
+function RemoteButton({
+  page,
+  on,
+  agy
+}: {
+  page: string
+  on: boolean
+  agy?: boolean
+}): React.JSX.Element {
   const remote = useStore((s) => s.remote)
   const state = on ? (REMOTE_STATE[remote?.state ?? 'connecting'] ?? remote?.state) : ''
+  const title = agy
+    ? on
+      ? `Antigravity Remote Control is on (machine-wide daemon)${remote?.detail ? `\nInstance: ${remote.detail}` : ''}\nClick to stop the daemon.`
+      : 'Antigravity Remote Control: start the background daemon on this machine so you can monitor and steer Antigravity conversations from web or mobile. Stays on across reboots until turned off.'
+    : on
+      ? `Remote Control is on: this session is open in the Claude app (Code)${remote?.url ? `\n${remote.url}` : ''}${remote?.detail ? `\n${remote.detail}` : ''}\nClick to turn it off.`
+      : 'Remote Control: continue this same session from the Claude app on your phone (Code), or claude.ai/code. Stays on until you turn it off.'
   return (
     <button
       className="btn-quiet session-remote"
       data-on={on ? (remote?.state === 'failed' ? 'failed' : '1') : undefined}
       aria-pressed={on}
-      title={
-        on
-          ? `Remote Control is on: this session is open in the Claude app (Code)${remote?.url ? `\n${remote.url}` : ''}${remote?.detail ? `\n${remote.detail}` : ''}\nClick to turn it off.`
-          : 'Remote Control: continue this same session from the Claude app on your phone (Code), or claude.ai/code. Stays on until you turn it off.'
-      }
+      title={title}
       onClick={() =>
         void window.api
           .setRemote(!on, page)
@@ -113,11 +124,13 @@ export function SessionBar(): React.JSX.Element {
         >
           {page?.doc ? fileName(page.doc) : (page?.folder ?? page?.cwd ?? '')}
         </button>
-        {kind === 'work' && page?.backend === 'claude' && (
+        {kind === 'work' && (page?.backend === 'claude' || page?.engine === 'agy') && (
           <button
             className="btn-quiet"
             title={
-              'Continue this conversation in a terminal (claude --resume)\nFor terminal-only commands. The app steps back until you send a message here again. (For the phone, use Remote instead.)'
+              page?.engine === 'agy'
+                ? 'Continue this conversation in a terminal (agy --resume)\nThe app steps back until you send a message here again.'
+                : 'Continue this conversation in a terminal (claude --resume)\nFor terminal-only commands. The app steps back until you send a message here again. (For the phone, use Remote instead.)'
             }
             onClick={() =>
               void window.api
@@ -139,8 +152,8 @@ export function SessionBar(): React.JSX.Element {
             Terminal
           </button>
         )}
-        {kind === 'work' && page?.backend === 'claude' && (
-          <RemoteButton page={page.id} on={!!page.remote} />
+        {kind === 'work' && (page?.backend === 'claude' || page?.engine === 'agy') && (
+          <RemoteButton page={page.id} on={!!page.remote} agy={page?.engine === 'agy'} />
         )}
         {kind !== 'work' && page && <FilesMenu page={page.id} />}
         {kind !== 'work' && page && (

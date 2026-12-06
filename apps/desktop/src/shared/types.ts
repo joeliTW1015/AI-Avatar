@@ -83,6 +83,8 @@ export interface LimitWindow {
 export interface Limits {
   fiveHour: LimitWindow | null
   week: LimitWindow | null
+  /** Which provider / quota pool these windows belong to (e.g. 'Antigravity', 'Claude') */
+  source?: string
 }
 
 export interface McpServerInfo {
@@ -519,7 +521,7 @@ export type ClaudeEvent =
   | { t: 'context'; used: number; max: number }
   | { t: 'capabilities'; models: ModelOption[]; commands: CommandInfo[] }
   /** Plan usage windows; null when the account has no plan limits */
-  | { t: 'limits'; fiveHour: LimitWindow | null; week: LimitWindow | null }
+  | { t: 'limits'; fiveHour: LimitWindow | null; week: LimitWindow | null; source?: string }
   /**
    * Remote Control of this page's session (claude.ai/code, the Claude app): `state` is
    * off / connecting / the CLI's bridge state (ready, connected, reconnecting, failed…)
@@ -891,11 +893,14 @@ export interface ServiceState {
   owned: boolean
 }
 
-/** What the usage history is bucketed by */
-export type UsageUnit = 'day' | 'hour'
+/** What the usage history is bucketed by ('minute' = 5-minute buckets, e.g. 12 = past 1 hour) */
+export type UsageUnit = 'day' | 'hour' | 'minute'
+
+/** Which model provider / agent handled a recorded turn or small-model call */
+export type UsageSource = 'claude' | 'agy' | 'opencode' | 'omp' | 'gemini' | 'local'
 
 export interface UsageDay {
-  /** YYYY-MM-DD (or "YYYY-MM-DD HH" per hour), local time */
+  /** YYYY-MM-DD, "YYYY-MM-DD HH", or "YYYY-MM-DD HH:MM" (5-min bucket), local time */
   date: string
   /** Start of the bucket */
   ts: number
@@ -936,11 +941,41 @@ export interface HelperUsageTotal {
   cacheTokens: number
 }
 
+export interface SourceUsageTotal {
+  source: UsageSource
+  turns: number
+  calls: number
+  costUsd: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+}
+
+export interface ModelUsageTotal {
+  source: UsageSource
+  model: string
+  turns: number
+  calls: number
+  costUsd: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+}
+
 export interface UsageHistory {
   days: UsageDay[]
-  projects: { cwd: string; costUsd: number; turns: number }[]
+  projects: {
+    cwd: string
+    costUsd: number
+    turns: number
+    inputTokens: number
+    outputTokens: number
+    cacheTokens: number
+  }[]
   helpers: HelperUsageTotal[]
-  limits: { ts: number; fiveHour: number | null; week: number | null }[]
+  sources: SourceUsageTotal[]
+  models: ModelUsageTotal[]
+  limits: { ts: number; fiveHour: number | null; week: number | null; source?: string }[]
   /** Turns before this time were rebuilt from Claude Code's transcripts (cost estimated) */
   backfilledUntil?: number
 }

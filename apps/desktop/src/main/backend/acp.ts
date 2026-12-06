@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type {
   Attachment,
   AttachmentSummary,
@@ -7,8 +8,10 @@ import type {
   CommandInfo,
   EffortLevel,
   Limits,
+  LimitWindow,
   ModelOption,
   PermissionDecision,
+  PermissionExtra,
   PermissionMode,
   TodoItem
 } from '../../shared/types'
@@ -34,6 +37,8 @@ export interface AcpOptions {
   addDirs?: () => string[]
   /** The model in use changed (after start / setModel); null when the session stops */
   onModel?: (modelId: string | null) => void
+  /** Antigravity Remote Control daemon state discovered on start / changed */
+  onRemote?: (on: boolean) => void
   /**
    * The page's turns from other engines (handoff.ts): `prior` is shown above this agent's own
    * replay, `after` below it (turns on other engines since this agent's last one), `brief` goes
@@ -53,9 +58,11 @@ interface RpcError {
 
 interface ToolCall {
   toolCallId: string
+  name?: string
   title?: string
   kind?: string
   status?: string
+  args?: Record<string, unknown>
   rawInput?: Record<string, unknown>
   rawOutput?: unknown
   content?: {
@@ -205,7 +212,16 @@ export class AcpSession implements Backend {
   private calls = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   private listeners = new Set<Listener>()
   private pending = new Map<string, PendingPermission>()
-  private busy = false
+  /** Number of in-flight session/prompt turns (>1 during mid-turn steering on agy) */
+  private activeTurns = 0
+  /** Messages queued while busy on agents that do not support concurrent session/prompt */
+  private queue: { text: string; attachments: Attachment[]; echo: boolean }[] = []
+  /** Plan artifact written with RequestFeedback=true during the current turn (agy) */
+  private pendingPlan: { path: string; content: string } | null = null
+  /** Synthetic ExitPlanMode permission request waiting on PlanReview (agy) */
+  private planReviewReqId: string | null = null
+  /** Current mode reported by the agent (e.g. 'default', 'accept-edits', 'plan', 'auto') */
+  private currentMode = 'default'
   private loading = false
   private replay: ClaudeEvent[] = []
   private textKey: string | null = null
@@ -224,7 +240,6 @@ export class AcpSession implements Backend {
   private commands: CommandInfo[] = []
   private capabilities: { models: ModelOption[]; commands: CommandInfo[] } | null = null
   private canLoad = false
-  private turnStart = 0
   private stderrTail = ''
 
   constructor(private o: AcpOptions) {}
@@ -251,13 +266,40 @@ export class AcpSession implements Backend {
   }
 
   get working(): boolean {
-    return this.busy
+    return this.activeTurns > 0
   }
 
   readonly outdated = false
 
   hasPending(reqId: string): boolean {
-    return this.pending.has(reqId)
+    return this.pending.has(reqId) || this.planReviewReqId === reqId
+  }
+
+  private clearPlanReview(): void {
+    const reqId = this.planReviewReqId
+    if (!reqId) return
+    this.planReviewReqId = null
+    this.emit({ t: 'permission-resolved', reqId })
+  }
+
+  /** Detect Antigravity plan artifacts written with RequestFeedback=true (or brain/*plan*.md in plan mode). */
+  private trackPlanArtifact(tc: ToolCall): void {
+    if (this.loading || this.o.agent !== 'agy') return
+    const raw: Record<string, unknown> = { ...(tc.rawInput ?? {}), ...(tc.args ?? {}) }
+    const meta = raw.ArtifactMetadata as
+      { RequestFeedback?: boolean; UserFacing?: boolean } | undefined
+    const diff = tc.content?.find((c) => c.type === 'diff')
+    const path =
+      str(raw.Path) ||
+      str(raw.file_path) ||
+      str(raw.path) ||
+      tc.locations?.[0]?.path ||
+      diff?.path ||
+      ''
+    const isPlanFile = /[/\\]brain[/\\][^/\\]+[/\\][^/\\]*plan[^/\\]*\.md$/i.test(path)
+    if (!meta?.RequestFeedback && !(this.currentMode === 'plan' && isPlanFile)) return
+    const content = str(raw.Content) || diff?.newText || ''
+    if (path || content) this.pendingPlan = { path, content }
   }
 
   /* ----- JSON-RPC ----- */
@@ -376,6 +418,7 @@ export class AcpSession implements Backend {
       case 'tool_call': {
         this.flushText()
         const tc = u as unknown as ToolCall
+        this.trackPlanArtifact(tc)
         const { name, input } = mapTool(tc)
         this.tools.set(tc.toolCallId, { name, done: false })
         this.emit({ t: 'tool-use', id: tc.toolCallId, name, input, parentId: null })
@@ -384,6 +427,7 @@ export class AcpSession implements Backend {
       }
       case 'tool_call_update': {
         const tc = u as unknown as ToolCall
+        this.trackPlanArtifact(tc)
         if (tc.status === 'completed' || tc.status === 'failed') this.toolDone(tc)
         return
       }
@@ -419,6 +463,11 @@ export class AcpSession implements Backend {
         const used = Number(u.used)
         const size = Number(u.size)
         if (Number.isFinite(used) && size > 0) this.emit({ t: 'context', used, max: size })
+        return
+      }
+      case 'current_mode_update': {
+        const modeId = str(u.currentModeId)
+        if (modeId) this.currentMode = modeId
         return
       }
       case 'config_option_update':
@@ -480,8 +529,11 @@ export class AcpSession implements Backend {
       this.calls.clear()
       for (const p of this.pending.values()) p.resolve(null)
       this.pending.clear()
-      if (this.busy) {
-        this.busy = false
+      this.clearPlanReview()
+      this.pendingPlan = null
+      this.queue = []
+      if (this.activeTurns > 0) {
+        this.activeTurns = 0
         this.emit({
           t: 'error',
           message: `${this.o.agent} stopped: ${this.stderrTail.trim().split('\n').pop() ?? why}`
@@ -588,6 +640,7 @@ export class AcpSession implements Backend {
     await this.setPermissionMode(this.o.permissionMode()).catch(() => undefined)
     this.publishCapabilities()
     this.o.onModel?.(this.option('model')?.currentValue ?? null)
+    if (this.o.agent === 'agy') void this.syncRemoteStatus()
   }
 
   async open(id: string, cwd: string): Promise<void> {
@@ -711,6 +764,7 @@ export class AcpSession implements Backend {
     const modeId = wanted.find((m) => this.modes.includes(m))
     if (modeId) {
       await this.request('session/set_mode', { sessionId: this.sessionId, modeId })
+      this.currentMode = modeId
       return
     }
     // Some agents (omp) expose the mode as a session config option instead.
@@ -718,6 +772,7 @@ export class AcpSession implements Backend {
     const value = opt?.options?.find((o) => wanted.includes(o.value))?.value
     if (value) {
       await this.setOption('mode', value)
+      this.currentMode = value
       return
     }
     if (this.modes.length || opt) throw new Error(`${this.o.agent} has no "${mode}" mode`)
@@ -726,15 +781,30 @@ export class AcpSession implements Backend {
   /* ----- a turn ----- */
 
   async send(text: string, attachments: Attachment[] = [], echo = true): Promise<void> {
-    if (this.busy) throw new Error(`${this.o.agent} is still working on the last message`)
+    this.clearPlanReview()
     if (!this.running) await this.start({ cwd: this.cwd, resume: this.sessionId ?? undefined })
     const summaries: AttachmentSummary[] = attachments.map((a) => ({ kind: a.kind, name: a.name }))
+    if (this.activeTurns > 0 && this.o.agent !== 'agy') {
+      // Non-agy ACP agents may reject concurrent session/prompt: queue for right after this turn.
+      if (echo)
+        this.emit({ t: 'user', text, ...(summaries.length ? { attachments: summaries } : {}) })
+      this.queue.push({ text, attachments, echo: false })
+      return
+    }
+    if (this.activeTurns > 0) this.flushText()
     if (echo)
       this.emit({ t: 'user', text, ...(summaries.length ? { attachments: summaries } : {}) })
-    this.busy = true
-    this.turnStart = Date.now()
-    this.lastText = ''
-    this.emit({ t: 'busy', busy: true })
+    await this.runTurn(text, attachments)
+  }
+
+  private async runTurn(text: string, attachments: Attachment[]): Promise<void> {
+    const turnStart = Date.now()
+    this.activeTurns++
+    if (this.activeTurns === 1) {
+      this.lastText = ''
+      this.pendingPlan = null
+      this.emit({ t: 'busy', busy: true })
+    }
     // The turns it missed on other engines go in front, once (hidden from the log).
     const prompt: Record<string, unknown>[] = [
       { type: 'text', text: this.brief ? `${this.brief}\n\n${text}` : text }
@@ -772,7 +842,9 @@ export class AcpSession implements Backend {
     }
     this.flushText()
     if (error) this.emit({ t: 'error', message: error })
-    this.busy = false
+    this.activeTurns = Math.max(0, this.activeTurns - 1)
+    // Invalidate quota cache right after a turn finishes so the meters reflect updated usage.
+    this.limitsCache = null
     this.emit({
       t: 'result',
       isError: !!error || stopReason === 'refusal',
@@ -781,24 +853,81 @@ export class AcpSession implements Backend {
       text: this.lastText,
       costUsd: 0,
       turnCostUsd: 0,
-      durationMs: Date.now() - this.turnStart,
+      durationMs: Date.now() - turnStart,
       numTurns: 1,
       ...(tokens ? { tokens } : {}),
       model: this.currentModel()
     })
+    if (this.activeTurns > 0) return
+    const next = this.queue.shift()
+    if (next && !error && stopReason !== 'cancelled') {
+      await this.runTurn(next.text, next.attachments)
+      return
+    }
     this.emit({ t: 'busy', busy: false })
+    if (!error && stopReason === 'end_turn' && this.pendingPlan) this.openPlanReview()
+  }
+
+  /** Bridge Antigravity's RequestFeedback plan artifact into the shared PlanReview dialog. */
+  private openPlanReview(): void {
+    const info = this.pendingPlan
+    this.pendingPlan = null
+    if (!info) return
+    let plan = info.content
+    if (info.path) {
+      try {
+        plan = readFileSync(info.path, 'utf8')
+      } catch {
+        /* fall back to Content from tool_call */
+      }
+    }
+    if (!plan.trim()) return
+    const reqId = `plan-${randomUUID()}`
+    this.planReviewReqId = reqId
+    this.emit({
+      t: 'permission-request',
+      reqId,
+      toolName: 'ExitPlanMode',
+      input: {
+        plan,
+        ...(info.path ? { planFilePath: info.path } : {})
+      }
+    })
   }
 
   async interrupt(): Promise<void> {
+    this.queue = []
+    this.pendingPlan = null
+    this.clearPlanReview()
     for (const [reqId, p] of this.pending) {
       p.resolve(null)
       this.emit({ t: 'permission-resolved', reqId })
     }
     this.pending.clear()
-    if (this.busy && this.sessionId) this.notify('session/cancel', { sessionId: this.sessionId })
+    if (this.activeTurns > 0 && this.sessionId)
+      this.notify('session/cancel', { sessionId: this.sessionId })
   }
 
-  respondPermission(reqId: string, decision: PermissionDecision): void {
+  respondPermission(reqId: string, decision: PermissionDecision, extra?: PermissionExtra): void {
+    if (reqId === this.planReviewReqId) {
+      this.planReviewReqId = null
+      this.emit({ t: 'permission-resolved', reqId })
+      if (decision === 'allow') {
+        const mode = extra?.mode
+        void (async () => {
+          if (mode) await this.setPermissionMode(mode).catch(() => undefined)
+          await this.send('Plan approved. Please proceed with implementing the plan.', [], false)
+        })().catch((err) => this.emit({ t: 'error', message: (err as Error).message }))
+      } else {
+        const notes = extra?.message?.trim()
+        if (notes) {
+          void this.send(notes, [], true).catch((err) =>
+            this.emit({ t: 'error', message: (err as Error).message })
+          )
+        }
+      }
+      return
+    }
     const p = this.pending.get(reqId)
     if (!p) return
     this.pending.delete(reqId)
@@ -814,7 +943,33 @@ export class AcpSession implements Backend {
     this.emit({ t: 'permission-resolved', reqId })
   }
 
-  /* ----- Claude-only ----- */
+  /* ----- Antigravity Remote Control (machine-wide daemon) & Claude-only stubs ----- */
+
+  private runAgy(args: string[], timeout = 20_000): Promise<{ ok: boolean; out: string }> {
+    const env = { ...process.env }
+    delete env.GEMINI_API_KEY
+    return new Promise((resolve) =>
+      execFile(this.o.command, args, { env, timeout }, (err, stdout, stderr) =>
+        resolve({ ok: !err, out: `${stdout ?? ''}\n${stderr ?? ''}`.trim() })
+      )
+    )
+  }
+
+  private async queryRemoteStatus(): Promise<{ active: boolean; detail: string }> {
+    const { ok, out } = await this.runAgy(['remote-control', 'status'], 10_000)
+    if (!ok) return { active: false, detail: '' }
+    const active = /daemon status:\s*(active|running)/i.test(out)
+    const nameMatch = /instance name:\s*(.+)/i.exec(out)
+    const rawName = nameMatch?.[1]?.trim() ?? ''
+    const detail = rawName && !/not assigned yet/i.test(rawName) ? rawName : ''
+    return { active, detail }
+  }
+
+  private async syncRemoteStatus(): Promise<void> {
+    const st = await this.queryRemoteStatus()
+    this.emit({ t: 'remote', state: st.active ? 'ready' : 'off', detail: st.detail || undefined })
+    this.o.onRemote?.(st.active)
+  }
 
   async rewind(): Promise<never> {
     throw claudeOnly('Rewind')
@@ -831,11 +986,27 @@ export class AcpSession implements Backend {
   async reloadPlugins(): Promise<void> {
     // The agent loads its own plugins.
   }
-  async setRemote(): Promise<void> {
-    throw claudeOnly('Remote Control')
+  async setRemote(on: boolean): Promise<void> {
+    if (this.o.agent !== 'agy') throw claudeOnly('Remote Control')
+    if (!on) {
+      const r = await this.runAgy(['remote-control', 'stop'])
+      this.emit({ t: 'remote', state: 'off' })
+      this.o.onRemote?.(false)
+      if (!r.ok) throw new Error(r.out || 'Could not stop Antigravity Remote Control')
+      return
+    }
+    this.emit({ t: 'remote', state: 'connecting' })
+    const r = await this.runAgy(['remote-control', 'start'])
+    if (!r.ok) {
+      this.emit({ t: 'remote', state: 'failed', detail: r.out })
+      throw new Error(r.out || 'Could not start Antigravity Remote Control')
+    }
+    const st = await this.queryRemoteStatus()
+    this.emit({ t: 'remote', state: 'ready', detail: st.detail || undefined })
+    this.o.onRemote?.(true)
   }
   wantRemote(): void {
-    // Remote Control is Claude's.
+    // Antigravity's daemon is machine-wide and managed by systemd; syncRemoteStatus() reads it.
   }
   async setUltracode(): Promise<void> {
     throw claudeOnly('Ultracode')
@@ -843,37 +1014,98 @@ export class AcpSession implements Backend {
   wantUltracode(): void {
     // Ultracode is Claude's.
   }
-  private limitsCache: { at: number; value: Limits | null } | null = null
+
+  private limitsCache: {
+    at: number
+    groups: { name: string; fiveHour: LimitWindow | null; week: LimitWindow | null }[]
+  } | null = null
 
   /**
-   * Antigravity's own quota (`agy usage`: the Gemini models' 5-hour and weekly limits, as
-   * "remaining %"), shown on the same meters as Claude's plan. Other agents have none.
+   * Antigravity's own quota (`agy usage --json`: 5-hour and weekly limits per model group —
+   * Gemini Models vs Claude and GPT models), shown on the same meters as Claude's plan.
    */
   async fetchLimits(): Promise<Limits | null> {
     if (this.o.agent !== 'agy') return null
-    if (this.limitsCache && Date.now() - this.limitsCache.at < 20_000) return this.limitsCache.value
-    const env = { ...process.env }
-    delete env.GEMINI_API_KEY
-    const out = await new Promise<string>((resolve) =>
-      execFile(this.o.command, ['usage'], { env, timeout: 20_000 }, (err, stdout) =>
-        resolve(err ? '' : stdout)
+    let groups =
+      this.limitsCache && Date.now() - this.limitsCache.at < 15_000 ? this.limitsCache.groups : null
+    if (!groups) {
+      const env = { ...process.env }
+      delete env.GEMINI_API_KEY
+      const out = await new Promise<string>((resolve) =>
+        execFile(this.o.command, ['usage', '--json'], { env, timeout: 20_000 }, (err, stdout) =>
+          resolve(err ? '' : stdout)
+        )
       )
-    )
-    const windows: Limits = { fiveHour: null, week: null }
-    for (const line of out.split('\n')) {
-      const [group, label, pct, reset] = line.split('\t')
-      if (!/gemini/i.test(group ?? '') || !pct) continue
-      const remaining = parseFloat(pct)
-      if (!Number.isFinite(remaining)) continue
-      const w = {
-        utilization: Math.min(1, Math.max(0, 1 - remaining / 100)),
-        resetsAt: reset && !reset.startsWith('1970') ? reset.trim() : null
-      }
-      if (/five hour/i.test(label)) windows.fiveHour = w
-      else if (/week/i.test(label)) windows.week = w
+      groups = parseAgyUsage(out)
+      this.limitsCache = { at: Date.now(), groups }
     }
-    const value = windows.fiveHour || windows.week ? windows : null
-    this.limitsCache = { at: Date.now(), value }
-    return value
+    if (!groups.length) return null
+    const modelId = this.option('model')?.currentValue ?? ''
+    const isThirdParty = /claude|gpt/i.test(modelId)
+    const picked =
+      groups.find((g) => (isThirdParty ? /claude|gpt/i.test(g.name) : /gemini/i.test(g.name))) ??
+      groups[0]
+    if (!picked.fiveHour && !picked.week) return null
+    return {
+      fiveHour: picked.fiveHour,
+      week: picked.week,
+      source: isThirdParty ? 'Antigravity · Claude/GPT' : 'Antigravity'
+    }
   }
+}
+
+function parseAgyUsage(
+  raw: string
+): { name: string; fiveHour: LimitWindow | null; week: LimitWindow | null }[] {
+  if (!raw.trim()) return []
+  try {
+    const j = JSON.parse(raw) as {
+      command?: {
+        data?: {
+          groups?: {
+            name?: string
+            buckets?: { window?: string; remaining_fraction?: number; reset_time?: string }[]
+          }[]
+        }
+      }
+    }
+    const groups = j.command?.data?.groups
+    if (Array.isArray(groups)) {
+      return groups.map((g) => {
+        let fiveHour: LimitWindow | null = null
+        let week: LimitWindow | null = null
+        for (const b of g.buckets ?? []) {
+          if (typeof b.remaining_fraction !== 'number') continue
+          const w: LimitWindow = {
+            utilization: Math.min(1, Math.max(0, 1 - b.remaining_fraction)),
+            resetsAt: b.reset_time && !b.reset_time.startsWith('1970') ? b.reset_time : null
+          }
+          if (b.window === '5h') fiveHour = w
+          else if (b.window === 'weekly') week = w
+        }
+        return { name: g.name ?? '', fiveHour, week }
+      })
+    }
+  } catch {
+    /* fall back to plain-text parsing */
+  }
+  const byName = new Map<
+    string,
+    { name: string; fiveHour: LimitWindow | null; week: LimitWindow | null }
+  >()
+  for (const line of raw.split('\n')) {
+    const [group, label, pct, reset] = line.split('\t')
+    if (!group || !pct) continue
+    const remaining = parseFloat(pct)
+    if (!Number.isFinite(remaining)) continue
+    const entry = byName.get(group) ?? { name: group, fiveHour: null, week: null }
+    const w: LimitWindow = {
+      utilization: Math.min(1, Math.max(0, 1 - remaining / 100)),
+      resetsAt: reset && !reset.startsWith('1970') ? reset.trim() : null
+    }
+    if (/five hour/i.test(label ?? '')) entry.fiveHour = w
+    else if (/week/i.test(label ?? '')) entry.week = w
+    byName.set(group, entry)
+  }
+  return [...byName.values()]
 }

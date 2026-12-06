@@ -37,8 +37,8 @@
         "subtitle": "了解，現在開始。"
       },
       {
-        "speech": "Of course. I'll monitor Claude's progress.",
-        "subtitle": "當然，我會監控 Claude 的進度。"
+        "speech": "Of course. I'll monitor the coding agent's progress.",
+        "subtitle": "當然，我會監控 AI Coding Agent 的進度。"
       },
       {
         "speech": "Instruction received. Proceeding.",
@@ -47,8 +47,8 @@
     ],
     "permission": [
       {
-        "speech": "Claude requires your authorization.",
-        "subtitle": "Claude 需要你的授權。"
+        "speech": "The coding agent requires your authorization.",
+        "subtitle": "AI Coding Agent 需要你的授權。"
       },
       {
         "speech": "This decision is yours to make, not mine.",

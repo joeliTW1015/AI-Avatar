@@ -32,8 +32,8 @@
   "lines": {
     "ack": [
       {
-        "speech": "Of course. Let's see what Claude can do.",
-        "subtitle": "當然，來看看 Claude 能做到什麼。"
+        "speech": "Of course. Let's see what the coding agent can do.",
+        "subtitle": "當然，來看看 AI Coding Agent 能做到什麼。"
       },
       {
         "speech": "Understood. Starting now.",
@@ -46,8 +46,8 @@
     ],
     "permission": [
       {
-        "speech": "Claude is asking for your approval.",
-        "subtitle": "Claude 在請求你的批准。"
+        "speech": "The coding agent is asking for your approval.",
+        "subtitle": "AI Coding Agent 在請求你的批准。"
       },
       {
         "speech": "This step needs your decision, not mine.",

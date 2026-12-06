@@ -322,7 +322,7 @@ export function Meters(): React.JSX.Element {
           pct={limits.fiveHour.utilization}
           detail={`${Math.round(limits.fiveHour.utilization * 100)}%`}
           sub={resetAt(limits.fiveHour.resetsAt)}
-          title={`${resetText(limits.fiveHour.resetsAt)}
+          title={`${limits.source ? `${limits.source} · ` : ''}${resetText(limits.fiveHour.resetsAt)}
 Click for usage history`}
           onClick={openUsage}
         />
@@ -333,7 +333,7 @@ Click for usage history`}
           pct={limits.week.utilization}
           detail={`${Math.round(limits.week.utilization * 100)}%`}
           sub={resetAt(limits.week.resetsAt)}
-          title={`${resetText(limits.week.resetsAt)}
+          title={`${limits.source ? `${limits.source} · ` : ''}${resetText(limits.week.resetsAt)}
 Click for usage history`}
           onClick={openUsage}
         />

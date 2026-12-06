@@ -259,7 +259,7 @@ interface State extends LogState {
   talk: 'off' | 'listening' | 'capturing' | 'transcribing'
   /** What talk mode last made of an utterance (shown under the indicator); `n` bumps each time */
   talkNote: TalkNote | null
-  limits: { fiveHour: LimitWindow | null; week: LimitWindow | null }
+  limits: { fiveHour: LimitWindow | null; week: LimitWindow | null; source?: string }
   models: ModelOption[]
   commands: CommandInfo[]
   /** Bumped when the active character is reloaded, so the stage reloads its model */
@@ -791,7 +791,13 @@ export const useStore = create<State>((set, get) => ({
       // Shared across sessions.
       case 'limits':
         // Already merged per window in main (main/claude/limits.ts).
-        set({ limits: { fiveHour: ev.fiveHour, week: ev.week } })
+        set({
+          limits: {
+            fiveHour: ev.fiveHour,
+            week: ev.week,
+            ...(ev.source ? { source: ev.source } : {})
+          }
+        })
         return
       case 'capabilities':
         if (key === s.activeTab) set({ models: ev.models, commands: ev.commands })

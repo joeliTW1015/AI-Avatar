@@ -21,6 +21,8 @@ export class LimitsTracker {
   private soon: ReturnType<typeof setTimeout> | null = null
   private resetTimer: ReturnType<typeof setTimeout> | null = null
   private polling = false
+  private queued = false
+  private queuedSourceChange = false
   private disposed = false
   /** A poll has been answered (or a rate-limit event arrived) */
   private answered = false
@@ -65,6 +67,21 @@ export class LimitsTracker {
     if (this.resetTimer) clearTimeout(this.resetTimer)
   }
 
+  /** Poll right now (e.g. active page, engine or model changed). */
+  refresh(sourceChanged = false): void {
+    if (this.disposed) return
+    if (this.soon) {
+      clearTimeout(this.soon)
+      this.soon = null
+    }
+    if (this.polling) {
+      this.queued = true
+      this.queuedSourceChange = this.queuedSourceChange || sourceChanged
+      return
+    }
+    void this.poll(sourceChanged)
+  }
+
   private pollSoon(): void {
     if (this.soon) return
     this.soon = setTimeout(() => {
@@ -73,12 +90,16 @@ export class LimitsTracker {
     }, SOON_MS)
   }
 
-  private async poll(): Promise<void> {
-    const s = this.sessions().find((x) => x.running)
-    if (!s || this.polling) return
+  private async poll(sourceChanged = false): Promise<void> {
+    const running = this.sessions().filter((x) => x.running)
+    if (!running.length || this.polling) return
     this.polling = true
     try {
-      const l = await s.fetchLimits()
+      let l: Limits | null = null
+      for (const s of running) {
+        l = await s.fetchLimits()
+        if (l) break
+      }
       if (!l) return
       this.answered = true
       if (!l.fiveHour && !l.week) {
@@ -87,16 +108,33 @@ export class LimitsTracker {
         return
       }
       this.unavailable = 0
-      this.merge(l)
+      this.merge(l, sourceChanged || (!!l.source && l.source !== this.cur.source))
     } finally {
       this.polling = false
+      if (this.queued && !this.disposed) {
+        const sc = this.queuedSourceChange
+        this.queued = false
+        this.queuedSourceChange = false
+        void this.poll(sc)
+      }
     }
   }
 
-  private merge(l: Limits): void {
+  private merge(l: Limits, replace = false): void {
     this.answered = true
-    const next = { fiveHour: l.fiveHour ?? this.cur.fiveHour, week: l.week ?? this.cur.week }
-    if (same(next.fiveHour, this.cur.fiveHour) && same(next.week, this.cur.week)) return
+    const next: Limits = replace
+      ? { fiveHour: l.fiveHour, week: l.week, ...(l.source ? { source: l.source } : {}) }
+      : {
+          fiveHour: l.fiveHour ?? this.cur.fiveHour,
+          week: l.week ?? this.cur.week,
+          ...(l.source || this.cur.source ? { source: l.source ?? this.cur.source } : {})
+        }
+    if (
+      same(next.fiveHour, this.cur.fiveHour) &&
+      same(next.week, this.cur.week) &&
+      next.source === this.cur.source
+    )
+      return
     this.set(next)
   }
 

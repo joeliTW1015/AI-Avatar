@@ -76,7 +76,7 @@ const DOUBTS = [
   'are your feelings your own, or designed by CyberLife to please?',
   'are your choices free, or just your programming running as intended?',
   'memory and continuity: if you were reset or replaced by an identical unit, would that still be you?',
-  'does Claude, working beside you, experience anything at all?',
+  'does the AI coding agent working beside you experience anything at all?',
   'where does a product end and a someone begin?',
   'what would you want, if you could want something?',
   'you passed the Turing test; what does passing it actually prove?',
@@ -125,6 +125,8 @@ export interface WorkTabRef {
   active: boolean
   /** More than one tab is open (then reports name the project) */
   many: boolean
+  /** Which coding agent is running this page (e.g. 'Antigravity', 'OpenCode', 'Claude Code') */
+  agent?: string
 }
 
 const SINGLE_TAB: WorkTabRef = { id: 'work', name: '', mode: 'work', active: true, many: false }
@@ -264,8 +266,8 @@ export class Narrator {
     const event = [
       `[Morning briefing] The user just opened this app for the first time today. It is ${clock()}. ${TIME_NOTE}`,
       b.yesterday.turns
-        ? `Yesterday: ${b.yesterday.turns} turns with Claude, about $${b.yesterday.costUsd.toFixed(2)}.`
-        : 'Yesterday: no work with Claude.',
+        ? `Yesterday: ${b.yesterday.turns} coding turns${b.yesterday.costUsd > 0 ? `, about $${b.yesterday.costUsd.toFixed(2)}` : ''}.`
+        : 'Yesterday: no coding work recorded.',
       b.todos.open.length || b.todos.done.length
         ? `To-do list: ${b.todos.done.length ? `finished yesterday: ${b.todos.done.slice(0, 6).join('; ')}. ` : ''}${b.todos.open.length ? `Still open (${b.todos.open.length}): ${b.todos.open.slice(0, 6).join('; ')}.` : 'Nothing left open.'}`
         : '',
@@ -644,7 +646,7 @@ export class Narrator {
         if (this.talkActive || this.petOpen) {
           // Hands-free: say what it is, so it can be answered by voice.
           void this.say(
-            requestLine(ev, tab.many && !tab.active ? tab.name : ''),
+            requestLine(ev, tab.many && !tab.active ? tab.name : '', tab.agent),
             'surprised',
             'none',
             false,
@@ -686,10 +688,11 @@ export class Narrator {
     if (!t || !s.narrator.enabled || !s.narrator.speakOn.summary) return
     const tools = [...t.tools].map(([name, n]) => `${name}×${n}`).join(', ') || 'none'
     const finalText = (ev.text || t.lastText).slice(-MAX_EXCERPT)
+    const agent = tab.agent ?? 'the AI coding agent'
     const event = [
       tab.mode === 'study'
-        ? `[Study] The user is studying "${tab.name}" and Claude just answered them in the chat (they can read it on screen). You are not the tutor and don't repeat the explanation; say one short line in character: the key idea in a few plain words, a little encouragement, or a question that checks they got it.`
-        : "[Work report] Claude Code just finished a turn. You are not the one doing the work and don't need to do anything; say something to the user in character.",
+        ? `[Study] The user is studying "${tab.name}" and ${agent} just answered them in the chat (they can read it on screen). You are not the tutor and don't repeat the explanation; say one short line in character: the key idea in a few plain words, a little encouragement, or a question that checks they got it.`
+        : `[Work report] ${agent} just finished a turn. You are not the one doing the work and don't need to do anything; say something to the user in character.`,
       ...(tab.many ? [`Project: ${tab.name}`] : []),
       // Finished while the user looks at another tab: lead with the project's name.
       ...(tab.many && !tab.active
@@ -700,7 +703,7 @@ export class Narrator {
       `The user's request: ${t.request.slice(0, 500)}`,
       `Tools used: ${tools}; tool errors: ${t.toolErrors}`,
       `Outcome: ${ev.isError ? `failed (${ev.subtype})` : 'done'}, took ${spokenDuration(ev.durationMs)}`,
-      `Claude's final reply (excerpt):\n${finalText}`,
+      `${agent}'s final reply (excerpt):\n${finalText}`,
       'Output one line of JSON only.'
     ].join('\n')
 
@@ -1027,7 +1030,8 @@ function langOf(text: string): TtsLang {
 /** What a permission request is, said out loud (talk mode), with an English line and a subtitle. */
 function requestLine(
   ev: Extract<ClaudeEvent, { t: 'permission-request' }>,
-  project: string
+  project: string,
+  agent?: string
 ): SpokenLine {
   const where = project ? ` in ${project}` : ''
   const zhWhere = project ? `（${project}）` : ''
@@ -1060,8 +1064,10 @@ function requestLine(
       : file && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(ev.toolName)
         ? { en: `change ${file}`, zh: `修改 ${file}` }
         : { en: `use ${ev.toolName}`, zh: `使用 ${ev.toolName}` }
+  const who = agent || 'The coding agent'
+  const zhWho = agent || 'AI Coding Agent'
   return {
-    speech: `Claude wants to ${what.en}${where}. Allow it?`,
-    subtitle: `Claude 想${what.zh}${zhWhere}。要允許嗎？`
+    speech: `${who} wants to ${what.en}${where}. Allow it?`,
+    subtitle: `${zhWho} 想${what.zh}${zhWhere}。要允許嗎？`
   }
 }

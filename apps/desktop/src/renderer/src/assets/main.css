@@ -3568,6 +3568,19 @@ svg[id^='mermaid-'] .label {
   padding: 16px 0 6px;
   border-bottom: 1px solid var(--hairline-soft);
 }
+.usage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.usage-model-src {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--mist);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .usage-chart {
   display: block;
   width: 100%;

@@ -31,11 +31,11 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
   const hasNotes = notes.trim() !== ''
   const keepPlanning = (): void => {
     play('deny')
-    void window.api.respondPermission(req.reqId, 'deny', {
-      message: hasNotes
-        ? `Revise the plan with these notes, then present it again with ExitPlanMode:\n${notes.trim()}`
-        : 'Keep planning; the user wants to revise the plan before approving.'
-    })
+    void window.api.respondPermission(
+      req.reqId,
+      'deny',
+      hasNotes ? { message: notes.trim() } : undefined
+    )
   }
 
   // Ctrl+Enter approves with Accept Edits, or sends the notes when there are some (approving
@@ -90,7 +90,7 @@ function PlanReviewDialog({ req }: { req: PermissionReq }): React.JSX.Element {
             <button
               className={hasNotes ? 'btn btn-primary' : 'btn'}
               onClick={keepPlanning}
-              title={hasNotes ? 'Send the notes; Claude revises the plan (Ctrl+Enter)' : undefined}
+              title={hasNotes ? 'Send the notes to revise the plan (Ctrl+Enter)' : undefined}
             >
               {hasNotes ? 'Revise with notes' : 'Keep planning'}
             </button>

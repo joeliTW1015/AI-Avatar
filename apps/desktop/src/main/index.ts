@@ -47,7 +47,7 @@ import { speakerOf, stripAppPrefix } from '../shared/appPrefix'
 import { folderName } from './music'
 import { APP_NAME } from '../shared/app'
 import { Pages, engineFor, sourceFor, type Page } from './claude/pages'
-import { Transcripts, toolLine, type HandoffTurn } from './backend/handoff'
+import { ENGINE_NAMES, Transcripts, toolLine, type HandoffTurn } from './backend/handoff'
 import { SessionRegistry, ownedFolder } from './sessions/registry'
 import { copyOut, inside, listFiles } from './sessions/files'
 import { STUDY_TOOLS, studySystemPrompt } from './study/prompt'
@@ -580,17 +580,19 @@ app.whenReady().then(() => {
 
   const usage = new UsageLog()
   setHelperUsageSink((u) => usage.recordHelper(u))
-  // Plan usage meters: one tracker fed by every page's session.
+  // Plan usage meters: follow the active page's provider first (Antigravity or Claude), falling
+  // back to any other running page with plan limits when the active page is chat / OpenCode / OMP.
   const limits = new LimitsTracker(
-    // Claude Code pages read the Claude plan; without one, Antigravity pages read agy's quota.
-    () =>
-      [
-        ...pages.all().filter((p) => p.session.kind === 'claude'),
-        ...pages.all().filter((p) => p.session.kind === 'acp')
-      ].map((p) => p.session),
+    () => {
+      const cur = pages.active()
+      const all = pages.all()
+      return [cur, ...all.filter((p) => p !== cur)]
+        .filter((p): p is Page => !!p && (p.session.kind === 'claude' || p.session.kind === 'acp'))
+        .map((p) => p.session)
+    },
     (l) => {
       send('claude:event', { t: 'limits', ...l })
-      usage.recordLimits(l.fiveHour, l.week)
+      usage.recordLimits(l.fiveHour, l.week, l.source)
       checkPlanUsage(l.fiveHour, l.week)
     }
   )
@@ -658,7 +660,8 @@ app.whenReady().then(() => {
       name: s.name,
       mode: s.mode,
       active: page === pages.active(),
-      many: pages.all().length > 1
+      many: pages.all().length > 1,
+      ...(s.mode !== 'chat' ? { agent: ENGINE_NAMES[pages.engineOf(s)] } : {})
     }
   }
 
@@ -810,6 +813,7 @@ app.whenReady().then(() => {
           return study && (cur.doc || cur.folder) ? [studyRoot(cur)] : []
         },
         // omp on a local model (desk/…): load it through llm-ctl while the page is open.
+        // agy: switching between Gemini and Claude/GPT models switches the active quota pool.
         onModel: (id) => {
           const endpoint = settings().local.endpoint
           if (engine === 'omp' && id?.startsWith('desk/'))
@@ -817,7 +821,9 @@ app.whenReady().then(() => {
               console.error('[omp] local model:', (err as Error).message)
             )
           else releaseLocal(pageId, endpoint)
+          if (engine === 'agy' && id && pages.active()?.id === pageId) limits.refresh(true)
         },
+        onRemote: engine === 'agy' ? (on) => pages.syncAgyRemote(on) : undefined,
         handoff: (fresh) => transcripts.handoff(sess(), engine, fresh)
       })
     }
@@ -868,8 +874,8 @@ app.whenReady().then(() => {
       if (s.mode !== 'chat') transcripts.record(s, pages.engineOf(s), ev)
       if (ev.t === 'error') quotaNotice(page, s, ev.message)
       if (ev.t === 'result') {
-        // API chats book their tokens as app usage (no plan, no cost); turns are Claude's.
-        if (page.session.kind === 'claude') usage.recordTurn(ev, s.cwd, page.session.sessionId)
+        const source = s.mode === 'chat' ? pages.sourceOf(s) : pages.engineOf(s)
+        usage.recordTurn(ev, s.cwd, page.session.sessionId, source)
         void checkBudget()
         if (!ev.interrupted) rt.bond.turnDone(!ev.isError)
       }
@@ -1249,12 +1255,14 @@ app.whenReady().then(() => {
   ipcMain.handle('chat:set-source', (_e, source: ChatSource | '', pageId?: string) =>
     pages.setSource(pageId, source)
   )
-  ipcMain.handle('page:set-engine', (_e, engine: WorkEngine | '', pageId?: string) =>
-    pages.setEngine(pageId, engine)
-  )
-  ipcMain.handle('claude:set-model', (_e, model: string, pageId?: string) =>
-    pages.setModel(pageId, model)
-  )
+  ipcMain.handle('page:set-engine', async (_e, engine: WorkEngine | '', pageId?: string) => {
+    await pages.setEngine(pageId, engine)
+    limits.refresh(true)
+  })
+  ipcMain.handle('claude:set-model', async (_e, model: string, pageId?: string) => {
+    await pages.setModel(pageId, model)
+    limits.refresh(true)
+  })
   ipcMain.handle('claude:set-effort', (_e, effort: EffortLevel | '', pageId?: string) =>
     pages.setEffort(pageId, effort)
   )
@@ -1294,7 +1302,8 @@ app.whenReady().then(() => {
   void prepareWake()
   store.onChange((next, prev) => {
     // "No more Claude": Claude pages move to the default agent now (or back).
-    if (next.claude.retired !== prev.claude.retired) void pages.reroute()
+    if (next.claude.retired !== prev.claude.retired)
+      void pages.reroute().then(() => limits.refresh(true))
     if (next.dictation.wake && !prev.dictation.wake) void prepareWake()
   })
   let talkWanted = false
@@ -1413,7 +1422,7 @@ app.whenReady().then(() => {
   ipcMain.handle('claude:limits', () => limits.get())
 
   ipcMain.handle('usage:history', (_e, count: number, unit?: UsageUnit) =>
-    usage.history(count, unit === 'hour' ? 'hour' : 'day')
+    usage.history(count, unit === 'minute' ? 'minute' : unit === 'hour' ? 'hour' : 'day')
   )
   ipcMain.handle('claude:rewind', async (_e, req: RewindRequest) => {
     const res = await pages.activeSession.rewind(req)
@@ -1731,24 +1740,40 @@ app.whenReady().then(() => {
     return (await listClaudeSessions()).filter((s) => !known.has(s.id) && !owned(s.cwd))
   })
   ipcMain.handle('sessions:list', () => registry.list())
-  ipcMain.handle('sessions:create', (_e, req: NewSessionRequest) => pages.create(req))
-  ipcMain.handle('sessions:open', (_e, id: string) => pages.open(id))
+  ipcMain.handle('sessions:create', async (_e, req: NewSessionRequest) => {
+    const id = await pages.create(req)
+    limits.refresh(true)
+    return id
+  })
+  ipcMain.handle('sessions:open', async (_e, id: string) => {
+    const tabId = await pages.open(id)
+    limits.refresh(true)
+    return tabId
+  })
   ipcMain.handle('sessions:rename', (_e, id: string, name: string) => pages.rename(id, name))
   ipcMain.handle('sessions:delete', (_e, id: string) => pages.remove(id))
   ipcMain.handle('tabs:list', () => pages.list())
   ipcMain.handle('tabs:history', (_e, id: string) => pages.replay(id))
   ipcMain.handle('tabs:close', (_e, id: string) => pages.close(id))
-  ipcMain.handle('tabs:activate', (_e, id: string) => pages.activate(id))
+  ipcMain.handle('tabs:activate', async (_e, id: string) => {
+    await pages.activate(id)
+    limits.refresh(true)
+  })
   ipcMain.handle('tabs:reorder', (_e, ids: string[]) => pages.reorder(ids))
   ipcMain.handle('claude:open-terminal', async (_e, pageId?: string) => {
     const page = pages.pick(pageId)
     const s = pages.sessionOf(page)
     if (s.mode !== 'work') throw new Error('Only work pages open in a terminal')
-    if (page.session.kind !== 'claude')
-      throw new Error('Only Claude Code pages continue in a terminal')
-    if (page.session.working) throw new Error('Claude is working; wait for this turn to finish')
-    const id = page.session.sessionId ?? s.claudeSessionId
-    const term = openTerminal(s.cwd, [claudeCli(), ...(id ? ['--resume', id] : [])])
+    const engine = pages.engineOf(s)
+    if (engine !== 'claude' && engine !== 'agy')
+      throw new Error('Only Antigravity and Claude Code pages continue in a terminal')
+    if (page.session.working) throw new Error('The agent is working; wait for this turn to finish')
+    const id =
+      engine === 'agy'
+        ? (page.session.sessionId ?? s.acpSessions?.agy)
+        : (page.session.sessionId ?? s.claudeSessionId)
+    const bin = engine === 'agy' ? agentCommand('agy', settings().agents.agy) : claudeCli()
+    const term = openTerminal(s.cwd, [bin, ...(id ? ['--resume', id] : [])])
     // Two CLIs on one conversation would fork it: the app steps back until the next message.
     if (id) await pages.release(page)
     return term

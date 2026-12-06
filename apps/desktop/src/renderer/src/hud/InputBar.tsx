@@ -6,6 +6,7 @@ import { CommandPalette } from './CommandPalette'
 import { filterCommands, LOCAL_COMMANDS, runLocalCommand } from './commands'
 import { MicButton } from './MicButton'
 import { TalkButton } from './TalkButton'
+import { errText } from './tabs'
 
 const MAX_PASTED_IMAGE = 5 * 1024 * 1024
 /** Stable fallback: a fresh [] in a store selector would re-render forever. */
@@ -110,7 +111,11 @@ export function InputBar(): React.JSX.Element {
     const page = activePage(st)
     const text =
       page?.mode === 'study' && !t.startsWith('/') ? readingPrefix(page, st.studyFocus) + t : t
-    void window.api.send(text, files.length ? files : undefined)
+    void window.api
+      .send(text, files.length ? files : undefined)
+      .catch((err) =>
+        useStore.getState().pushToast({ label: 'SEND', detail: errText(err), tone: 'warn' })
+      )
   }
 
   // Commands whose arguments are all optional run immediately; required ones wait for input.
@@ -295,7 +300,7 @@ export function InputBar(): React.JSX.Element {
                   ? 'Explaining…'
                   : 'Ask about the document · / for commands'
                 : busy
-                  ? 'Working — you can type the next instruction'
+                  ? 'Working — type to steer or add instructions'
                   : `What should ${engine ? ENGINE_NAMES[engine] : 'the agent'} do? Type / for commands`
           }
           onChange={(e) => {
