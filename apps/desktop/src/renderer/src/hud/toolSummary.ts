@@ -28,7 +28,7 @@ export function toolSummary(name: string, input: Record<string, unknown>): strin
     case 'ExitPlanMode':
       return 'Plan ready for review'
     case 'AskUserQuestion':
-      return questionsOf(input)[0]?.question ?? 'Claude has a question'
+      return questionsOf(input)[0]?.question ?? 'Question for you'
     default: {
       const first = Object.values(input).find((v) => typeof v === 'string')
       return typeof first === 'string' ? first : ''

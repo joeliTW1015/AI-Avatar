@@ -154,7 +154,7 @@ function AskDialog({ req }: { req: PermissionReq }): React.JSX.Element {
         </div>
         <footer className="plan-foot">
           <div className="plan-actions">
-            <button className="btn" onClick={skip} title="Let Claude decide">
+            <button className="btn" onClick={skip} title="Let the agent decide">
               Skip
             </button>
             <span className="plan-spacer" />

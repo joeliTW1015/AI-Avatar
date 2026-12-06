@@ -454,6 +454,7 @@ export interface AppNotice {
 /** Normalized events streamed from the Claude session in main to the renderer. */
 export type ClaudeEvent =
   | { t: 'init'; sessionId: string; model: string; cwd: string; permissionMode: string }
+  | { t: 'mode'; mode: PermissionMode }
   | { t: 'busy'; busy: boolean }
   /** The Objective shown top right: the user's request, summarized (not the raw prompt) */
   | { t: 'objective'; text: string }

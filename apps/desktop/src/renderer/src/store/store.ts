@@ -432,6 +432,8 @@ function reduceLog(log: LogState, ev: ClaudeEvent, fx: Effects): LogState {
         cwd: ev.cwd,
         mode: ev.permissionMode as PermissionMode
       }
+    case 'mode':
+      return { ...log, mode: ev.mode }
     case 'busy':
       return { ...log, busy: ev.busy }
     case 'user':

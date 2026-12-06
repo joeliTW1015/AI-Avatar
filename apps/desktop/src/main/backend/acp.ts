@@ -1,7 +1,10 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type {
+  AskQuestion,
   Attachment,
   AttachmentSummary,
   ClaudeEvent,
@@ -101,6 +104,48 @@ const EFFORT_VALUES: Record<EffortLevel, string[]> = {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
+/** ACP mode id → the app's PermissionMode (null when unknown). */
+function acpModeToPermission(modeId: string): PermissionMode | null {
+  const lower = modeId.toLowerCase()
+  for (const [mode, ids] of Object.entries(MODE_IDS) as [PermissionMode, string[]][]) {
+    if (ids.some((id) => id.toLowerCase() === lower)) return mode
+  }
+  return null
+}
+
+/** True when an ACP tool call is Antigravity's interactive ask_question tool. */
+function isAskQuestionTool(tc: ToolCall): boolean {
+  return tc.name === 'ask_question' || /^run\s+ask_question$/i.test(tc.title ?? '')
+}
+
+/** Normalize Antigravity's ask_question args into Claude's AskUserQuestion shape. */
+function normalizeAskQuestions(raw: Record<string, unknown>): AskQuestion[] {
+  if (!Array.isArray(raw.questions)) return []
+  return raw.questions
+    .filter((q): q is Record<string, unknown> => !!q && typeof q === 'object')
+    .map((q) => ({
+      question: str(q.question),
+      header: typeof q.header === 'string' ? q.header : undefined,
+      multiSelect: q.is_multi_select === true || q.multiSelect === true,
+      options: Array.isArray(q.options)
+        ? q.options
+            .map((o) => {
+              if (typeof o === 'string') return { label: o }
+              if (o && typeof o === 'object') {
+                const rec = o as Record<string, unknown>
+                return {
+                  label: str(rec.label),
+                  description: typeof rec.description === 'string' ? rec.description : undefined
+                }
+              }
+              return { label: '' }
+            })
+            .filter((o) => !!o.label)
+        : []
+    }))
+    .filter((q) => !!q.question)
+}
+
 /**
  * agy lists every model once per thinking level (`gemini-4-carbon-high`, …) next to the plain
  * ids its Model option uses: which levels each plain model has. Orchestrator models have none.
@@ -131,7 +176,10 @@ export function modelVariants(ids: string[], bases: string[]): Map<string, Effor
  * canned lines work unchanged. Unknown kinds keep the agent's own title.
  */
 export function mapTool(tc: ToolCall): { name: string; input: Record<string, unknown> } {
-  const raw = tc.rawInput ?? {}
+  const raw: Record<string, unknown> = { ...(tc.rawInput ?? {}), ...(tc.args ?? {}) }
+  if (isAskQuestionTool(tc)) {
+    return { name: 'AskUserQuestion', input: { questions: normalizeAskQuestions(raw) } }
+  }
   const pick = (...keys: string[]): string => {
     for (const k of keys) if (str(raw[k])) return str(raw[k])
     return ''
@@ -220,8 +268,10 @@ export class AcpSession implements Backend {
   private pendingPlan: { path: string; content: string } | null = null
   /** Synthetic ExitPlanMode permission request waiting on PlanReview (agy) */
   private planReviewReqId: string | null = null
-  /** Current mode reported by the agent (e.g. 'default', 'accept-edits', 'plan', 'auto') */
-  private currentMode = 'default'
+  /** Questions raised by ask_question during the current turn (agy) */
+  private pendingAsk: { toolCallId: string; questions: AskQuestion[] } | null = null
+  /** Synthetic AskUserQuestion permission request waiting on AskQuestion (agy) */
+  private askReqId: string | null = null
   private loading = false
   private replay: ClaudeEvent[] = []
   private textKey: string | null = null
@@ -272,17 +322,31 @@ export class AcpSession implements Backend {
   readonly outdated = false
 
   hasPending(reqId: string): boolean {
-    return this.pending.has(reqId) || this.planReviewReqId === reqId
+    return this.pending.has(reqId) || this.planReviewReqId === reqId || this.askReqId === reqId
   }
 
-  private clearPlanReview(): void {
-    const reqId = this.planReviewReqId
-    if (!reqId) return
+  private clearInteractive(): void {
+    for (const reqId of [this.planReviewReqId, this.askReqId]) {
+      if (reqId) this.emit({ t: 'permission-resolved', reqId })
+    }
     this.planReviewReqId = null
-    this.emit({ t: 'permission-resolved', reqId })
+    this.askReqId = null
   }
 
-  /** Detect Antigravity plan artifacts written with RequestFeedback=true (or brain/*plan*.md in plan mode). */
+  /** Capture Antigravity's interactive ask_question calls so they open the AskQuestion modal. */
+  private trackAskQuestion(tc: ToolCall): void {
+    if (this.loading || !isAskQuestionTool(tc)) return
+    // When the user answers, the previous turn's ask_question emits a "completed" update; ignore it.
+    if (tc.status === 'completed' || tc.status === 'failed') {
+      if (this.pendingAsk?.toolCallId === tc.toolCallId) this.pendingAsk = null
+      return
+    }
+    const raw: Record<string, unknown> = { ...(tc.rawInput ?? {}), ...(tc.args ?? {}) }
+    const questions = normalizeAskQuestions(raw)
+    if (questions.length) this.pendingAsk = { toolCallId: tc.toolCallId, questions }
+  }
+
+  /** Detect Antigravity plan artifacts written with RequestFeedback=true or brain/*plan*.md. */
   private trackPlanArtifact(tc: ToolCall): void {
     if (this.loading || this.o.agent !== 'agy') return
     const raw: Record<string, unknown> = { ...(tc.rawInput ?? {}), ...(tc.args ?? {}) }
@@ -297,9 +361,42 @@ export class AcpSession implements Backend {
       diff?.path ||
       ''
     const isPlanFile = /[/\\]brain[/\\][^/\\]+[/\\][^/\\]*plan[^/\\]*\.md$/i.test(path)
-    if (!meta?.RequestFeedback && !(this.currentMode === 'plan' && isPlanFile)) return
+    if (!meta?.RequestFeedback && !isPlanFile) return
     const content = str(raw.Content) || diff?.newText || ''
     if (path || content) this.pendingPlan = { path, content }
+  }
+
+  /** Fallback: check if a brain/*plan*.md file was created/updated during this turn. */
+  private findFreshPlan(turnStart: number): void {
+    if (this.o.agent !== 'agy' || this.pendingPlan) return
+    const candidates: string[] = []
+    const planLink = /file:\/\/(\/[^\s)\]]+brain\/[^/\s)\]]+\/[^/\s)\]]*plan[^/\s)\]]*\.md)/gi
+    for (const m of this.lastText.matchAll(planLink)) {
+      candidates.push(decodeURIComponent(m[1]))
+    }
+    if (this.sessionId) {
+      candidates.push(
+        join(
+          homedir(),
+          '.gemini',
+          'antigravity-cli',
+          'brain',
+          this.sessionId,
+          'implementation_plan.md'
+        )
+      )
+    }
+    for (const path of candidates) {
+      try {
+        const st = statSync(path)
+        if (st.mtimeMs >= turnStart - 2000 && st.size > 0) {
+          this.pendingPlan = { path, content: '' }
+          return
+        }
+      } catch {
+        /* file does not exist */
+      }
+    }
   }
 
   /* ----- JSON-RPC ----- */
@@ -418,6 +515,7 @@ export class AcpSession implements Backend {
       case 'tool_call': {
         this.flushText()
         const tc = u as unknown as ToolCall
+        this.trackAskQuestion(tc)
         this.trackPlanArtifact(tc)
         const { name, input } = mapTool(tc)
         this.tools.set(tc.toolCallId, { name, done: false })
@@ -427,6 +525,7 @@ export class AcpSession implements Backend {
       }
       case 'tool_call_update': {
         const tc = u as unknown as ToolCall
+        this.trackAskQuestion(tc)
         this.trackPlanArtifact(tc)
         if (tc.status === 'completed' || tc.status === 'failed') this.toolDone(tc)
         return
@@ -467,7 +566,8 @@ export class AcpSession implements Backend {
       }
       case 'current_mode_update': {
         const modeId = str(u.currentModeId)
-        if (modeId) this.currentMode = modeId
+        const mapped = modeId ? acpModeToPermission(modeId) : null
+        if (mapped && !this.loading) this.emit({ t: 'mode', mode: mapped })
         return
       }
       case 'config_option_update':
@@ -529,8 +629,9 @@ export class AcpSession implements Backend {
       this.calls.clear()
       for (const p of this.pending.values()) p.resolve(null)
       this.pending.clear()
-      this.clearPlanReview()
+      this.clearInteractive()
       this.pendingPlan = null
+      this.pendingAsk = null
       this.queue = []
       if (this.activeTurns > 0) {
         this.activeTurns = 0
@@ -764,7 +865,6 @@ export class AcpSession implements Backend {
     const modeId = wanted.find((m) => this.modes.includes(m))
     if (modeId) {
       await this.request('session/set_mode', { sessionId: this.sessionId, modeId })
-      this.currentMode = modeId
       return
     }
     // Some agents (omp) expose the mode as a session config option instead.
@@ -772,7 +872,6 @@ export class AcpSession implements Backend {
     const value = opt?.options?.find((o) => wanted.includes(o.value))?.value
     if (value) {
       await this.setOption('mode', value)
-      this.currentMode = value
       return
     }
     if (this.modes.length || opt) throw new Error(`${this.o.agent} has no "${mode}" mode`)
@@ -781,7 +880,7 @@ export class AcpSession implements Backend {
   /* ----- a turn ----- */
 
   async send(text: string, attachments: Attachment[] = [], echo = true): Promise<void> {
-    this.clearPlanReview()
+    this.clearInteractive()
     if (!this.running) await this.start({ cwd: this.cwd, resume: this.sessionId ?? undefined })
     const summaries: AttachmentSummary[] = attachments.map((a) => ({ kind: a.kind, name: a.name }))
     if (this.activeTurns > 0 && this.o.agent !== 'agy') {
@@ -803,6 +902,7 @@ export class AcpSession implements Backend {
     if (this.activeTurns === 1) {
       this.lastText = ''
       this.pendingPlan = null
+      this.pendingAsk = null
       this.emit({ t: 'busy', busy: true })
     }
     // The turns it missed on other engines go in front, once (hidden from the log).
@@ -841,6 +941,20 @@ export class AcpSession implements Backend {
       error = (err as Error).message
     }
     this.flushText()
+    // Antigravity's ask_question ends the turn in status "pending": close the tool card cleanly
+    // so the log doesn't mark it as a failed/unfinished tool error.
+    if (!error && stopReason === 'end_turn' && this.pendingAsk) {
+      const t = this.tools.get(this.pendingAsk.toolCallId)
+      if (t && !t.done) {
+        t.done = true
+        this.emit({
+          t: 'tool-result',
+          toolUseId: this.pendingAsk.toolCallId,
+          content: 'Waiting for your answers',
+          isError: false
+        })
+      }
+    }
     if (error) this.emit({ t: 'error', message: error })
     this.activeTurns = Math.max(0, this.activeTurns - 1)
     // Invalidate quota cache right after a turn finishes so the meters reflect updated usage.
@@ -865,7 +979,29 @@ export class AcpSession implements Backend {
       return
     }
     this.emit({ t: 'busy', busy: false })
-    if (!error && stopReason === 'end_turn' && this.pendingPlan) this.openPlanReview()
+    if (!error && stopReason === 'end_turn') {
+      if (this.pendingAsk) {
+        this.openAskQuestion()
+      } else {
+        this.findFreshPlan(turnStart)
+        if (this.pendingPlan) this.openPlanReview()
+      }
+    }
+  }
+
+  /** Bridge Antigravity's ask_question tool call into the shared AskQuestion dialog. */
+  private openAskQuestion(): void {
+    const info = this.pendingAsk
+    this.pendingAsk = null
+    if (!info?.questions.length) return
+    const reqId = `ask-${randomUUID()}`
+    this.askReqId = reqId
+    this.emit({
+      t: 'permission-request',
+      reqId,
+      toolName: 'AskUserQuestion',
+      input: { questions: info.questions }
+    })
   }
 
   /** Bridge Antigravity's RequestFeedback plan artifact into the shared PlanReview dialog. */
@@ -898,7 +1034,8 @@ export class AcpSession implements Backend {
   async interrupt(): Promise<void> {
     this.queue = []
     this.pendingPlan = null
-    this.clearPlanReview()
+    this.pendingAsk = null
+    this.clearInteractive()
     for (const [reqId, p] of this.pending) {
       p.resolve(null)
       this.emit({ t: 'permission-resolved', reqId })
@@ -909,6 +1046,28 @@ export class AcpSession implements Backend {
   }
 
   respondPermission(reqId: string, decision: PermissionDecision, extra?: PermissionExtra): void {
+    if (reqId === this.askReqId) {
+      this.askReqId = null
+      this.emit({ t: 'permission-resolved', reqId })
+      if (decision === 'allow' && extra?.answers) {
+        const entries = Object.entries(extra.answers)
+        const reply =
+          entries.length === 1
+            ? `${entries[0][0]}\n${entries[0][1]}`
+            : entries.map(([q, a], i) => `${i + 1}. ${q}\n   → ${a}`).join('\n')
+        void this.send(reply, [], true).catch((err) =>
+          this.emit({ t: 'error', message: (err as Error).message })
+        )
+      } else {
+        const msg =
+          extra?.message?.trim() ||
+          'The user skipped these questions. Carry on with your best judgment.'
+        void this.send(msg, [], false).catch((err) =>
+          this.emit({ t: 'error', message: (err as Error).message })
+        )
+      }
+      return
+    }
     if (reqId === this.planReviewReqId) {
       this.planReviewReqId = null
       this.emit({ t: 'permission-resolved', reqId })
