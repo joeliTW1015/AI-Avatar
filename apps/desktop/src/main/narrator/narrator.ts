@@ -603,15 +603,22 @@ export class Narrator {
         const said = stripAppPrefix(ev.text)
         this.memory?.add('user', tab.mode, tab.many ? `[${tab.name}] ${said}` : said)
         this.lastRequest = said
-        this.turns.set(tab.id, {
-          startedAt: Date.now(),
-          toolSpoken: false,
-          request: said,
-          tools: new Map(),
-          toolErrors: 0,
-          lastText: ''
-        })
-        if (n.speakOn.ack && tab.active) this.sayCanned('ack', 'thinking')
+        const existing = this.turns.get(tab.id)
+        if (existing && this.busyTabs.has(tab.id)) {
+          // Mid-turn steering: keep the active turn's tools and start time, fold in the follow-up.
+          existing.request = `${existing.request}\n(Follow-up: ${said})`.slice(-1000)
+          existing.lastText = ''
+        } else {
+          this.turns.set(tab.id, {
+            startedAt: Date.now(),
+            toolSpoken: false,
+            request: said,
+            tools: new Map(),
+            toolErrors: 0,
+            lastText: ''
+          })
+          if (n.speakOn.ack && tab.active) this.sayCanned('ack', 'thinking')
+        }
         break
       }
 
@@ -662,8 +669,8 @@ export class Narrator {
         break
 
       case 'result':
-        // A turn cut off by the usage limit has nothing to report (she already said her line).
-        if (this.limitTabs.delete(tab.id)) this.turns.delete(tab.id)
+        // A turn cut off by the usage limit or user interrupt has nothing extra to report.
+        if (this.limitTabs.delete(tab.id) || ev.interrupted) this.turns.delete(tab.id)
         else void this.summarizeTurn(ev, tab)
         break
 
@@ -687,7 +694,9 @@ export class Narrator {
     const s = this.settings()
     if (!t || !s.narrator.enabled || !s.narrator.speakOn.summary) return
     const tools = [...t.tools].map(([name, n]) => `${name}×${n}`).join(', ') || 'none'
-    const finalText = (ev.text || t.lastText).slice(-MAX_EXCERPT)
+    const finalText = (ev.text || t.lastText).slice(-MAX_EXCERPT).trim()
+    // Never let the narrator invent a summary for an empty non-error turn with no tool output.
+    if (!ev.isError && !finalText && t.tools.size === 0) return
     const agent = tab.agent ?? 'the AI coding agent'
     const event = [
       tab.mode === 'study'
@@ -703,7 +712,7 @@ export class Narrator {
       `The user's request: ${t.request.slice(0, 500)}`,
       `Tools used: ${tools}; tool errors: ${t.toolErrors}`,
       `Outcome: ${ev.isError ? `failed (${ev.subtype})` : 'done'}, took ${spokenDuration(ev.durationMs)}`,
-      `${agent}'s final reply (excerpt):\n${finalText}`,
+      `${agent}'s final reply (excerpt):\n${finalText || '(no text reply — only tool actions ran)'}`,
       'Output one line of JSON only.'
     ].join('\n')
 

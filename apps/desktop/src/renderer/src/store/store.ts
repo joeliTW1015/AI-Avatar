@@ -788,7 +788,18 @@ export const useStore = create<State>((set, get) => ({
     get().showTab(activeId)
     const s = get()
     const stash = Object.fromEntries(Object.entries(s.stash).filter(([k]) => ids.has(k)))
-    set({ tabs, stash })
+    let activeBusy = s.busy
+    for (const t of tabs) {
+      if (!t.working) continue
+      if (t.id === s.activeTab) {
+        if (!activeBusy) activeBusy = true
+      } else if (stash[t.id] && !stash[t.id].busy) {
+        stash[t.id] = { ...stash[t.id], busy: true }
+      } else if (!stash[t.id]) {
+        stash[t.id] = { ...emptyLog(t.cwd), busy: true }
+      }
+    }
+    set({ tabs, stash, ...(activeBusy !== s.busy ? { busy: activeBusy } : {}) })
   },
 
   applyClaude: (ev, page) => {

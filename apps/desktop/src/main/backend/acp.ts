@@ -262,6 +262,10 @@ export class AcpSession implements Backend {
   private pending = new Map<string, PendingPermission>()
   /** Number of in-flight session/prompt turns (>1 during mid-turn steering on agy) */
   private activeTurns = 0
+  /** Start time of the current active turn chain (preserved across mid-turn steering) */
+  private turnStartedAt = 0
+  /** Process generation counter so stale in-flight turns don't emit after stop()/exit */
+  private gen = 0
   /** Messages queued while busy on agents that do not support concurrent session/prompt */
   private queue: { text: string; attachments: Attachment[]; echo: boolean }[] = []
   /** Plan artifact written with RequestFeedback=true during the current turn (agy) */
@@ -626,6 +630,7 @@ export class AcpSession implements Backend {
       env,
       stdio: ['pipe', 'pipe', 'pipe']
     })
+    this.gen++
     this.proc = proc
     this.buf = ''
     proc.stdout.setEncoding('utf8')
@@ -644,6 +649,7 @@ export class AcpSession implements Backend {
     })
     const ended = (why: string): void => {
       if (this.proc !== proc) return
+      this.gen++
       this.proc = null
       this.sessionId = null
       for (const c of this.calls.values()) c.reject(new Error(`${this.o.agent} stopped (${why})`))
@@ -654,6 +660,8 @@ export class AcpSession implements Backend {
       this.pendingPlan = null
       this.pendingAsk = null
       this.queue = []
+      this.textKey = null
+      this.text = ''
       if (this.activeTurns > 0) {
         this.activeTurns = 0
         this.emit({
@@ -778,8 +786,23 @@ export class AcpSession implements Backend {
     const proc = this.proc
     if (!proc) return
     await this.interrupt()
+    this.gen++
     this.proc = null
     this.sessionId = null
+    for (const c of this.calls.values()) c.reject(new Error(`${this.o.agent} stopped`))
+    this.calls.clear()
+    for (const p of this.pending.values()) p.resolve(null)
+    this.pending.clear()
+    this.clearInteractive()
+    this.pendingPlan = null
+    this.pendingAsk = null
+    this.queue = []
+    this.textKey = null
+    this.text = ''
+    if (this.activeTurns > 0) {
+      this.activeTurns = 0
+      this.emit({ t: 'busy', busy: false })
+    }
     proc.kill()
     this.o.onModel?.(null)
   }
@@ -935,16 +958,24 @@ export class AcpSession implements Backend {
       this.queue.push({ text, attachments, echo: false })
       return
     }
-    if (this.activeTurns > 0) this.flushText()
+    if (this.activeTurns > 0) {
+      this.flushText()
+      // Mid-turn steering on agy: pre-steering text and interactive prompts belong to the old path.
+      this.lastText = ''
+      this.pendingPlan = null
+      this.pendingAsk = null
+    }
     if (echo)
       this.emit({ t: 'user', text, ...(summaries.length ? { attachments: summaries } : {}) })
     await this.runTurn(text, attachments)
   }
 
   private async runTurn(text: string, attachments: Attachment[]): Promise<void> {
+    const gen = this.gen
     const turnStart = Date.now()
     this.activeTurns++
     if (this.activeTurns === 1) {
+      this.turnStartedAt = turnStart
       this.lastText = ''
       this.pendingPlan = null
       this.pendingAsk = null
@@ -985,6 +1016,16 @@ export class AcpSession implements Backend {
     } catch (err) {
       error = (err as Error).message
     }
+    // Process was already stopped or crashed and cleaned up by stop()/ended().
+    if (this.gen !== gen) return
+    this.activeTurns = Math.max(0, this.activeTurns - 1)
+    if (this.activeTurns > 0) {
+      // Superseded by a concurrent mid-turn steering prompt (agy immediately resolves the earlier
+      // session/prompt with empty end_turn while keeping the cascade running). Stay busy and wait
+      // for the active steering prompt to finish before emitting result / narrator / busy=false.
+      if (error) this.emit({ t: 'error', message: error })
+      return
+    }
     this.flushText()
     // Antigravity's ask_question ends the turn in status "pending": close the tool card cleanly
     // so the log doesn't mark it as a failed/unfinished tool error.
@@ -1001,9 +1042,9 @@ export class AcpSession implements Backend {
       }
     }
     if (error) this.emit({ t: 'error', message: error })
-    this.activeTurns = Math.max(0, this.activeTurns - 1)
     // Invalidate quota cache right after a turn finishes so the meters reflect updated usage.
     this.limitsCache = null
+    const startedAt = this.turnStartedAt || turnStart
     this.emit({
       t: 'result',
       isError: !!error || stopReason === 'refusal',
@@ -1012,12 +1053,11 @@ export class AcpSession implements Backend {
       text: this.lastText,
       costUsd: 0,
       turnCostUsd: 0,
-      durationMs: Date.now() - turnStart,
+      durationMs: Date.now() - startedAt,
       numTurns: 1,
       ...(tokens ? { tokens } : {}),
       model: this.currentModel()
     })
-    if (this.activeTurns > 0) return
     const next = this.queue.shift()
     if (next && !error && stopReason !== 'cancelled') {
       await this.runTurn(next.text, next.attachments)
@@ -1028,7 +1068,7 @@ export class AcpSession implements Backend {
       if (this.pendingAsk) {
         this.openAskQuestion()
       } else {
-        this.findFreshPlan(turnStart)
+        this.findFreshPlan(startedAt)
         if (this.pendingPlan) this.openPlanReview()
       }
     }

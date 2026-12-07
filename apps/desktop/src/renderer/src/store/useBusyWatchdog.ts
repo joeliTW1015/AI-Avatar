@@ -1,30 +1,36 @@
 import { useEffect } from 'react'
-import { anyBusy, logOf, useStore } from './store'
+import { logOf, useStore } from './store'
 
 const EVERY_MS = 4000
 
 /**
- * The LED and tab dots go amber while a page's log says busy. If that ever outlives the turn (a
- * busy event lost on a restart or a late Remote Control echo), main's own state settles it: a
- * page main reports idle on two checks in a row is set idle here too.
+ * The LED and tab dots go amber while a page's log says busy. If the renderer ever drifts from
+ * main's real working state in either direction (a lost busy event, a restart, or a late Remote
+ * Control echo), two consecutive checks against main settle it.
  */
 export function useBusyWatchdog(): void {
   useEffect(() => {
-    const misses = new Map<string, number>()
+    const drift = new Map<string, { want: boolean; n: number }>()
     const timer = setInterval(async () => {
-      if (!anyBusy(useStore.getState())) return misses.clear()
+      if (!useStore.getState().tabs.length) return drift.clear()
       const { tabs } = await window.api.tabsList()
       const s = useStore.getState()
+      const live = new Set(tabs.map((t) => t.id))
+      for (const id of drift.keys()) if (!live.has(id)) drift.delete(id)
       for (const t of tabs) {
-        if (!logOf(s, t.id).busy || t.working) {
-          misses.delete(t.id)
+        const working = !!t.working
+        const busy = logOf(s, t.id).busy
+        if (busy === working) {
+          drift.delete(t.id)
           continue
         }
-        const n = (misses.get(t.id) ?? 0) + 1
-        misses.set(t.id, n)
+        const prev = drift.get(t.id)
+        const n = prev && prev.want === working ? prev.n + 1 : 1
         if (n >= 2) {
-          misses.delete(t.id)
-          s.applyClaude({ t: 'busy', busy: false }, t.id)
+          drift.delete(t.id)
+          s.applyClaude({ t: 'busy', busy: working }, t.id)
+        } else {
+          drift.set(t.id, { want: working, n })
         }
       }
     }, EVERY_MS)
