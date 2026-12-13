@@ -115,7 +115,16 @@ export class Dictation {
     } catch {
       throw new Error('The speech-to-text service is not running; start it with npm run stt')
     }
-    if (!res.ok) throw new Error(`Transcription failed: HTTP ${res.status}`)
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`
+      try {
+        const body = (await res.json()) as { error?: string }
+        if (body?.error) detail = body.error
+      } catch {
+        /* non-JSON error body */
+      }
+      throw new Error(`Transcription failed: ${detail}`)
+    }
     const raw = ((await res.json()) as { text: string }).text.trim()
     if (!raw || !d.polish || opts.raw) return { raw, text: raw }
     const out = (await this.helper.ask(`<<<${raw}>>>`))?.trim().replace(/^<<<|>>>$/g, '')

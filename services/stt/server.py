@@ -27,6 +27,7 @@ import json
 import math
 import os
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
 from urllib.parse import parse_qs, urlparse
@@ -38,6 +39,7 @@ import torchaudio
 MODEL = os.environ.get("STT_MODEL", "large-v3-turbo")
 PHONEME_MODEL = os.environ.get("PHONEME_MODEL", "facebook/wav2vec2-lv-60-espeak-cv-ft")
 PORT = int(os.environ.get("PORT", "9881"))
+STT_DEVICE = os.environ.get("STT_DEVICE", "auto")  # auto | cuda | cpu
 # Nudges Whisper toward Traditional Chinese output and technical vocabulary.
 PROMPTS = {
     "zh": "以下是繁體中文的語音，內容和寫程式有關，例如 Claude、Git、React、TypeScript。",
@@ -50,15 +52,76 @@ ZH_MIN_PROB = 0.2
 whisper_lock = Lock()
 phoneme_lock = Lock()
 whisper = None
+whisper_device = None
+
+
+def is_cuda_oom(exc: BaseException) -> bool:
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return True
+    msg = str(exc).lower()
+    return "out of memory" in msg or "cuda failed" in msg
+
+
+def cuda_free_mb() -> int:
+    if not torch.cuda.is_available():
+        return 0
+    try:
+        free_bytes, _ = torch.cuda.mem_get_info()
+        return free_bytes // (1024 * 1024)
+    except Exception:
+        return 0
+
+
+def load_whisper(force_cpu: bool = False):
+    global whisper, whisper_device
+    from faster_whisper import WhisperModel
+
+    want_cuda = not force_cpu and STT_DEVICE != "cpu" and torch.cuda.is_available()
+    if want_cuda and STT_DEVICE != "cuda" and cuda_free_mb() < 2000:
+        print(
+            f"[stt] Only {cuda_free_mb()} MiB GPU VRAM free; loading Whisper ({MODEL}) on CPU (int8)",
+            flush=True,
+        )
+        want_cuda = False
+    if want_cuda:
+        try:
+            whisper = WhisperModel(MODEL, device="cuda", compute_type="float16")
+            whisper_device = "cuda"
+            print(f"[stt] Whisper ({MODEL}) loaded on cuda (float16)", flush=True)
+            return whisper
+        except Exception as exc:
+            if STT_DEVICE == "cuda" or not is_cuda_oom(exc):
+                raise
+            print(f"[stt] CUDA OOM loading Whisper ({MODEL}); falling back to CPU (int8): {exc}", flush=True)
+            torch.cuda.empty_cache()
+    whisper = WhisperModel(MODEL, device="cpu", compute_type="int8")
+    whisper_device = "cpu"
+    print(f"[stt] Whisper ({MODEL}) loaded on cpu (int8)", flush=True)
+    return whisper
 
 
 def get_whisper():
-    global whisper
     if whisper is None:
-        from faster_whisper import WhisperModel
-
-        whisper = WhisperModel(MODEL, device="cuda", compute_type="float16")
+        return load_whisper()
     return whisper
+
+
+def run_with_whisper(fn):
+    """Run a Whisper inference callback under whisper_lock, falling back to CPU on CUDA OOM."""
+    global whisper, whisper_device
+    with whisper_lock:
+        model = get_whisper()
+        try:
+            return fn(model)
+        except Exception as exc:
+            if whisper_device != "cuda" or STT_DEVICE == "cuda" or not is_cuda_oom(exc):
+                raise
+            print(f"[stt] CUDA OOM during Whisper inference; reloading on CPU (int8): {exc}", flush=True)
+            whisper = None
+            whisper_device = None
+            torch.cuda.empty_cache()
+            model = load_whisper(force_cpu=True)
+            return fn(model)
 
 
 class Phonemes:
@@ -74,20 +137,47 @@ class Phonemes:
         path = snapshot_download(name, allow_patterns=["*.json", "pytorch_model.bin"])
         with open(os.path.join(path, "vocab.json"), encoding="utf-8") as f:
             self.vocab = {i: tok for tok, i in json.load(f).items()}
-        self.model = Wav2Vec2ForCTC.from_pretrained(path).half().cuda().eval()
-        self.blank = self.model.config.pad_token_id
+        model = Wav2Vec2ForCTC.from_pretrained(path).eval()
+        self.blank = model.config.pad_token_id
         self.skip = {i for i, tok in self.vocab.items() if tok.startswith("<") or tok == "|"}
+        self.device = "cpu"
+        self.dtype = torch.float32
+        want_cuda = STT_DEVICE != "cpu" and torch.cuda.is_available()
+        if want_cuda and STT_DEVICE != "cuda" and cuda_free_mb() < 1100:
+            print(
+                f"[stt] Only {cuda_free_mb()} MiB GPU VRAM free; loading phoneme model on CPU",
+                flush=True,
+            )
+            want_cuda = False
+        if want_cuda:
+            try:
+                self.model = model.half().cuda()
+                self.device = "cuda"
+                self.dtype = torch.float16
+                self.analyze(np.zeros(16000, np.float32), self.RATE, 0)  # warm up the kernels
+                return
+            except Exception as exc:
+                if STT_DEVICE == "cuda" or not is_cuda_oom(exc):
+                    raise
+                print(f"[stt] CUDA OOM loading phoneme model; falling back to CPU: {exc}", flush=True)
+                self.model = None
+                del model
+                self.device = "cpu"
+                self.dtype = torch.float32
+                torch.cuda.empty_cache()
+                model = Wav2Vec2ForCTC.from_pretrained(path).eval()
+        self.model = model.cpu().float()
         self.analyze(np.zeros(16000, np.float32), self.RATE, 0)  # warm up the kernels
 
     @torch.no_grad()
     def analyze(self, pcm, sr, ctx):
-        x = torch.from_numpy(pcm).cuda()
+        x = torch.from_numpy(pcm).to(self.device)
         if sr != self.RATE:
             x = torchaudio.functional.resample(x, sr, self.RATE)
         if x.numel() < 400:
             return [], []
         norm = (x - x.mean()) / (x.std() + 1e-7)
-        ids = self.model(norm[None].half()).logits[0].argmax(-1).tolist()
+        ids = self.model(norm[None].to(self.dtype)).logits[0].argmax(-1).tolist()
         phones, prev = [], None
         for i, k in enumerate(ids):
             if k != prev and k != self.blank and k not in self.skip:
@@ -132,12 +222,33 @@ vad_model = get_vad_model()
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if urlparse(self.path).path == "/warmup":  # load Whisper ahead of talk mode's first utterance
-            with whisper_lock:
-                get_whisper()
-        self.reply(200, {"ok": True, "model": MODEL, "whisper": whisper is not None, "phonemes": PHONEME_MODEL})
+        try:
+            if urlparse(self.path).path == "/warmup":  # load Whisper ahead of talk mode's first utterance
+                with whisper_lock:
+                    get_whisper()
+            self.reply(
+                200,
+                {
+                    "ok": True,
+                    "model": MODEL,
+                    "whisper": whisper is not None,
+                    "whisper_device": whisper_device,
+                    "phonemes": PHONEME_MODEL,
+                    "phoneme_device": phonemes.device,
+                },
+            )
+        except Exception as exc:
+            traceback.print_exc()
+            self.reply(500, {"error": str(exc)})
 
     def do_POST(self):
+        try:
+            self._handle_post()
+        except Exception as exc:
+            traceback.print_exc()
+            self.reply(500, {"error": str(exc)})
+
+    def _handle_post(self):
         url = urlparse(self.path)
         query = parse_qs(url.query)
         data = self.rfile.read(int(self.headers.get("content-length", 0)))
@@ -161,9 +272,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             beam = 5
         t0 = time.time()
-        with whisper_lock:
-            model = get_whisper()
 
+        def infer(model):
             def run(language, prompt):
                 segments, info = model.transcribe(
                     io.BytesIO(data), language=language, initial_prompt=prompt, beam_size=beam, vad_filter=True
@@ -178,16 +288,19 @@ class Handler(BaseHTTPRequestHandler):
                 text, detected, zh = run(None, None)
                 if detected.startswith("zh") or zh > ZH_MIN_PROB:
                     text, detected, _ = run("zh", PROMPTS["zh"])
-            else:
-                text, detected, _ = run(lang, PROMPTS.get(lang))
+                return text, detected
+            text, detected, _ = run(lang, PROMPTS.get(lang))
+            return text, detected
+
+        text, detected = run_with_whisper(infer)
         self.reply(200, {"text": text, "language": detected, "seconds": round(time.time() - t0, 2)})
 
     def wake(self, data, query):
         lang = query.get("language", ["en"])[0]
         prompt = query.get("prompt", [None])[0]
         t0 = time.time()
-        with whisper_lock:
-            model = get_whisper()
+
+        def infer(model):
             segments, _ = model.transcribe(
                 io.BytesIO(data),
                 language=None if lang == "auto" else lang,
@@ -196,7 +309,9 @@ class Handler(BaseHTTPRequestHandler):
                 vad_filter=False,
                 condition_on_previous_text=False,
             )
-            kept = [s for s in segments if s.no_speech_prob <= 0.6]
+            return [s for s in segments if s.no_speech_prob <= 0.6]
+
+        kept = run_with_whisper(infer)
         text = "".join(s.text for s in kept).strip()
         conf = sum(math.exp(s.avg_logprob) for s in kept) / len(kept) if kept else 0.0
         self.reply(200, {"text": text, "conf": round(conf, 3), "seconds": round(time.time() - t0, 2)})
